@@ -671,12 +671,25 @@ function WeeklyEntry({user,year}){
   const base = custFor(year).map(r=>({c:r.c,ch:r.ch}));
   const wkYear = WEEKLY[String(year)]||[];
   wkYear.forEach(w=>{ if(!base.some(b=>b.c===w.c&&b.ch===w.ch)) base.push({c:w.c,ch:w.ch}); });
+  // rows the Manager removed from this entry list (kept in this browser; the Sales customer list is not touched)
+  const HID_KEY="hx_weekly_hidden";
+  const [hidden,setHidden]=useState(()=>{ try{ return JSON.parse(localStorage.getItem(HID_KEY)||"[]"); }catch(e){ return []; } });
+  const saveHidden=(list)=>{ setHidden(list); try{ localStorage.setItem(HID_KEY,JSON.stringify(list)); }catch(e){} };
+  const rk=(r)=>r.c+"||"+r.ch;
   const custs = base
+    .filter(r=> !hidden.includes(rk(r)))
     .filter(r=> efilter==="all" || r.ch===efilter)
     .sort((a,b)=> a.ch===b.ch ? a.c.localeCompare(b.c) : CHANNELS.indexOf(a.ch)-CHANNELS.indexOf(b.ch));
   // ad-hoc new customers added during this session (appear in the grid so you can type their actuals)
   const [extra,setExtra]=useState([]);
-  extra.forEach(e=>{ if(!custs.some(r=>r.c===e.c&&r.ch===e.ch)) custs.push(e); });
+  extra.forEach(e=>{ if(!hidden.includes(rk(e)) && !custs.some(r=>r.c===e.c&&r.ch===e.ch)) custs.push(e); });
+  const removeRow=(r)=>{
+    const has=weeks.some(w=>weeklyUnits(year,r.c,r.ch,"mx7",w.we)||weeklyUnits(year,r.c,r.ch,"mxpro",w.we));
+    if(has){ alert(r.c+" has actuals in "+MONTHS[emonth]+" "+year+". Clear those numbers (MX7 and MX Pro) and save first, then remove the row."); return; }
+    if(!confirm("Remove "+r.c+" ("+r.ch+") from the weekly entry list?\n\nIt stays in the Sales tab and can be restored below.")) return;
+    setExtra(x=>x.filter(e=>rk(e)!==rk(r)));
+    saveHidden(hidden.concat([rk(r)]));
+  };
   const [nc,setNc]=useState({c:"",ch:CHANNELS[0]});
   const addCust=()=>{ const name=nc.c.trim(); if(!name) return;
     if(!custs.some(b=>b.c===name&&b.ch===nc.ch)) setExtra(x=>x.concat([{c:name,ch:nc.ch}]));
@@ -718,7 +731,7 @@ function WeeklyEntry({user,year}){
     h("div",{className:"tbl-wrap"},
       h("table",null,
         h("thead",null,h("tr",null,
-          h("th",{style:{position:"sticky",left:0,background:"var(--surface)",zIndex:2,minWidth:170}},"Customer"),
+          h("th",{style:{position:"sticky",left:0,zIndex:2,minWidth:170}},"Customer"),
           h("th",null,"Segment"),
           weeks.map((w,k)=>h("th",{key:k,style:{textAlign:"center",minWidth:82,whiteSpace:"nowrap"}},
             h("div",{style:{fontWeight:700}}, w.wk, w.partial?h("span",{style:{fontWeight:500}}," (p)"):null),
@@ -728,7 +741,10 @@ function WeeklyEntry({user,year}){
           custs.length? custs.map((r,ri)=>{
             const rowTot=weeks.reduce((a,w)=>a+weeklyUnits(year,r.c,r.ch,pkey,w.we),0);
             return h("tr",{key:ri},
-              h("td",{style:{position:"sticky",left:0,background:"var(--surface)",zIndex:1,whiteSpace:"nowrap"}}, r.c),
+              h("td",{style:{position:"sticky",left:0,background:"var(--surface)",zIndex:1,whiteSpace:"nowrap"}},
+                h("button",{onClick:()=>removeRow(r),title:"Remove "+r.c+" from this list","aria-label":"Remove "+r.c,
+                  style:{border:"1px solid var(--line-strong)",background:"var(--surface)",color:"var(--muted)",borderRadius:5,width:22,height:22,lineHeight:"18px",padding:0,marginRight:8,cursor:"pointer",fontSize:13}},"×"),
+                r.c),
               h("td",{style:{fontSize:11,color:"var(--muted)",whiteSpace:"nowrap"}}, r.ch),
               weeks.map((w,k)=>{
                 const v=weeklyUnits(year,r.c,r.ch,pkey,w.we);
@@ -754,7 +770,13 @@ function WeeklyEntry({user,year}){
         style:{padding:"7px 10px",border:"1px solid var(--line-strong)",borderRadius:7,background:"var(--surface)",color:"var(--ink)",font:"inherit",width:180}}),
       h("select",{value:nc.ch,onChange:e=>setNc({...nc,ch:e.target.value})}, CHANNELS.map(c=>h("option",{key:c,value:c},c))),
       h("button",{className:"go",style:{width:"auto",padding:"7px 14px",fontSize:12},onClick:addCust},"Add"),
-      h("span",{style:{marginLeft:"auto",fontSize:11.5,color:"var(--muted)"}},"Enter one product at a time (MX7 / MX Pro). Saving writes every shown cell, so clearing a cell to 0 removes it."))
+      h("span",{style:{marginLeft:"auto",fontSize:11.5,color:"var(--muted)"}},"Enter one product at a time (MX7 / MX Pro). Saving writes every shown cell, so clearing a cell to 0 removes it. Use × to remove a customer row.")),
+    hidden.length? h("div",{style:{padding:"8px 16px 12px",display:"flex",gap:8,alignItems:"center",flexWrap:"wrap",fontSize:12}},
+      h("span",{style:{color:"var(--muted)"}},"Removed rows:"),
+      hidden.map(k=>{ const [c,ch]=k.split("||");
+        return h("span",{key:k,className:"badge",style:{display:"inline-flex",alignItems:"center",gap:6}}, c+" · "+ch,
+          h("button",{onClick:()=>saveHidden(hidden.filter(x=>x!==k)),style:{border:"none",background:"none",color:"var(--azure)",cursor:"pointer",font:"inherit",fontWeight:600,padding:0}},"Restore")); }))
+    : null
   );
 }
 

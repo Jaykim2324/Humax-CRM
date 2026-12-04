@@ -172,9 +172,9 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v2.4 · 2026-12-04"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v2.5 · 2026-12-04"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
-const OWNER={Retail:"Simon",Automotive:"Matthew","Installer/Reseller":"Niall",eCommerce:"Sabby"};
+const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
 // products — every monthly figure is split MX7 vs MX Pro; "All" sums both
 const PRODUCTS=["MX7","MX Pro"];
@@ -212,10 +212,10 @@ function ProdToggle(prod,setProd){ return h("div",{className:"seg"},
    role: "manager" sees all channels; "rep" sees only their channel. */
 const USERS=[
   {pin:"2026", name:"Manager", role:"manager", channel:null},
-  {pin:"1111", name:"Simon",   role:"rep", channel:"Retail"},
-  {pin:"2222", name:"Matthew", role:"rep", channel:"Automotive"},
-  {pin:"3333", name:"Niall",   role:"rep", channel:"Installer/Reseller"},
-  {pin:"4444", name:"Sabby",   role:"rep", channel:"eCommerce"},
+  {pin:"1111", name:"Retail rep", role:"rep", channel:"Retail"},
+  {pin:"2222", name:"Automotive rep", role:"rep", channel:"Automotive"},
+  {pin:"3333", name:"Installer/Reseller rep", role:"rep", channel:"Installer/Reseller"},
+  {pin:"4444", name:"eCommerce rep", role:"rep", channel:"eCommerce"},
 ];
 const PRICE_BLENDED=384; // £ per unit (from Settings; placeholder)
 const _NOW=new Date();
@@ -1694,7 +1694,9 @@ const TITLES={
 };
 
 function App(){
-  const [user,setUser]=useState(()=>{try{const s=sessionStorage.getItem("hx_pc_user");return s?JSON.parse(s):null}catch(e){return null}});
+  const [user,setUser]=useState(()=>{try{const s=sessionStorage.getItem("hx_pc_user");if(!s)return null;const u=JSON.parse(s);
+    // an older session may hold a personal name: show the role label instead
+    u.name = u.role==="rep" ? ((u.channel||"Sales")+" rep") : (u.role==="manager"?"Manager":u.name); return u;}catch(e){return null}});
   const [tab,setTab]=useState("dashboard");
   const [year,setYear]=useState(CUR_YEAR);
   const [navOpen,setNavOpen]=useState(false);
@@ -1778,7 +1780,10 @@ async function boot(){
 
     // --- Users ---
     if(Array.isArray(data.users) && data.users.length){
-      USERS.length=0; data.users.forEach(u=>USERS.push({pin:String(u.pin),name:u.name,role:u.role,channel:u.channel||null}));
+      USERS.length=0; data.users.forEach(u=>USERS.push({pin:String(u.pin),
+        // reps are shown by channel, never by personal name
+        name: u.role==="rep" ? ((u.channel||"Sales")+" rep") : (u.role==="manager" ? "Manager" : (u.role==="admin" ? "Sales Admin" : "User")),
+        role:u.role,channel:u.channel||null}));
     }
 
     // --- Pipeline, per year (each deal has m:{mx7:[12],mxpro:[12]}) ---

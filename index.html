@@ -172,7 +172,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v2.5 · 2026-12-04"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v2.6 · 2026-12-04"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -1391,7 +1391,7 @@ async function downloadCSV(filename, rows){
 }
 function PerfTab({user,year}){
   const role=user.role, channel=user.channel;
-  const [repCh,setRepCh]=useState(role==="rep"?channel:CHANNELS[0]); // the Sales rep this report is about
+  const [repCh,setRepCh]=useState(role==="rep"?channel:"all"); // the Sales rep this report is about
   const [period,setPeriod]=useState("ytd"); // "ytd" or a month index (0..CUR_MONTH)
   const [prod,setProd]=useState("All");
   const [unit,setUnit]=useState("units");
@@ -1403,7 +1403,9 @@ function PerfTab({user,year}){
   const ytdTo=(arr,to)=>{ let s=0; for(let i=0;i<=to;i++) s+=arr[i]||0; return s; };
 
   // the selected rep's monthly BP/FCST/Actual (product-filtered)
-  const repRows = custFor(year).filter(r=>r.ch===repCh);
+  const repRows = custFor(year).filter(r=> repCh==="all" || r.ch===repCh);
+  const chLabel = repCh==="all" ? "All segments" : repCh;
+  const ownerLabel = repCh==="all" ? "All reps" : OWNER[repCh];
   const S={bp:Array(12).fill(0),fc:Array(12).fill(0),ac:Array(12).fill(0)};
   repRows.forEach(r=>MONTHS.forEach((_,i)=>{S.bp[i]+=pv(r,"bp")[i];S.fc[i]+=pv(r,"fc")[i];S.ac[i]+=pv(r,"ac")[i];}));
 
@@ -1424,7 +1426,7 @@ function PerfTab({user,year}){
   // detail CSV (the chosen period)
   const exportDetail=()=>{
     const head=["Humax EV — Sales rep performance","",""];
-    const meta=[repCh+" · "+OWNER[repCh]+" · "+prod+" · "+periodLabel, "", ""];
+    const meta=[chLabel+" · "+ownerLabel+" · "+prod+" · "+periodLabel, "", ""];
     const cols=["Customer/Branch","BP (units)","FCST (units)","Actual (units)","vs BP %","vs FCST %","Actual revenue £"];
     const body=detail.map(r=>[r.c,Math.round(r.bp),Math.round(r.fc),Math.round(r.ac),pct(r.ac,r.bp),pct(r.ac,r.fc),Math.round(r.ac*price)]);
     const tB=detail.reduce((a,r)=>a+r.bp,0),tF=detail.reduce((a,r)=>a+r.fc,0),tA=detail.reduce((a,r)=>a+r.ac,0);
@@ -1434,7 +1436,7 @@ function PerfTab({user,year}){
   // full 12-month report CSV (units + revenue, vs BP + vs FCST)
   const exportMonthly=()=>{
     const head=["Humax EV — Monthly performance report","",""];
-    const meta=[repCh+" · "+OWNER[repCh]+" · "+prod+" · "+year, "", ""];
+    const meta=[chLabel+" · "+ownerLabel+" · "+prod+" · "+year, "", ""];
     const cols=["Month","BP units","Actual units","vs BP % (units)","FCST units","vs FCST % (units)","BP £","Actual £","FCST £"];
     const body=MONTHS.map((mm,i)=>[mm+" "+year,Math.round(S.bp[i]),Math.round(S.ac[i]),pct(S.ac[i],S.bp[i]),
       Math.round(S.fc[i]),pct(S.ac[i],S.fc[i]),Math.round(S.bp[i]*price),Math.round(S.ac[i]*price),Math.round(S.fc[i]*price)]);
@@ -1448,6 +1450,7 @@ function PerfTab({user,year}){
     h("div",{className:"toolbar"},
       role!=="rep"
         ? h("select",{value:repCh,onChange:e=>setRepCh(e.target.value)},
+            h("option",{value:"all"},"All segments"),
             CHANNELS.map(c=>h("option",{key:c,value:c}, c)))
         : h("span",{className:"badge",style:{background:"var(--surface-2)"}}, channel+" · "+OWNER[channel]),
       h("select",{value:period,onChange:e=>setPeriod(e.target.value)},
@@ -1464,7 +1467,7 @@ function PerfTab({user,year}){
     h("div",{className:"welcome",style:{marginBottom:14}},
       h("div",{className:"wav"},"◈"),
       h("div",null,
-        h("div",{className:"wt"}, repCh+" — "+OWNER[repCh]),
+        h("div",{className:"wt"}, chLabel+" — "+ownerLabel),
         h("div",{className:"ws"}, periodLabel+" · "+prod+" · "+(isMonth?"monthly summary":"year-to-date performance"))),
       h("div",{className:"wseg"}, h("span",{className:"wd",style:{background:CH_COLOR[repCh]||"var(--indigo)"}}), prod)
     ),
@@ -1492,7 +1495,7 @@ function PerfTab({user,year}){
     // combo trend chart — monthly bars (BP/FCST/Actual) + achievement line (vs BP %)
     h("div",{className:"card",style:{marginBottom:14}},
       h("div",{style:{display:"flex",justifyContent:"space-between",flexWrap:"wrap",gap:8,marginBottom:12}},
-        h("div",null,h("h3",null,"Monthly trend — "+repCh),
+        h("div",null,h("h3",null,"Monthly trend — "+chLabel),
           h("div",{className:"csub",style:{margin:0}},"Bars: BP / FCST / Actual ("+(unit==="value"?"£":"units")+") · Line: vs BP % achievement · "+prod)),
         h("div",{className:"legend"},
           h("span",null,h("i",{style:{background:"var(--blue-pale)"}}),"BP"),
@@ -1525,7 +1528,7 @@ function PerfTab({user,year}){
     h("div",{className:"card",style:{padding:0,overflow:"hidden",marginBottom:14}},
       h("div",{style:{padding:"13px 16px"}},
         h("h3",null,"Customer detail — "+periodLabel),
-        h("div",{className:"csub",style:{margin:0}}, detail.length+" customers in "+repCh+" · sorted by Actual · revenue last")),
+        h("div",{className:"csub",style:{margin:0}}, detail.length+" customers in "+chLabel+" · sorted by Actual · revenue last")),
       h("div",{className:"tbl-wrap"},
         h("table",null,
           h("thead",null,h("tr",null,
@@ -1561,7 +1564,7 @@ function PerfTab({user,year}){
     h("div",{className:"card",style:{padding:0,overflow:"hidden"}},
       h("div",{style:{padding:"13px 16px",display:"flex",justifyContent:"space-between",flexWrap:"wrap",gap:10,alignItems:"center"}},
         h("div",null,
-          h("h3",null,"Monthly report — "+repCh+" · "+year),
+          h("h3",null,"Monthly report — "+chLabel+" · "+year),
           h("div",{className:"csub",style:{margin:0}},"Every month vs BP and vs FCST · "+(unit==="value"?"revenue £":"units")+" · "+prod)),
         h("button",{className:"go",style:{width:"auto",padding:"8px 14px",fontSize:12},onClick:exportMonthly},"⤓ Download full report")),
       h("div",{className:"tbl-wrap"},

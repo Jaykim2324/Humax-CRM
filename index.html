@@ -172,7 +172,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v3.2 · 2026-12-04"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v3.3 · 2026-12-04"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -455,7 +455,7 @@ function Dashboard({year,setYear,user}){
     .filter(s=>s.u>0);
   // selected-month customer detail (replaces the old this-week table; week lives in the tile panel)
   // breakdown period: the selected month, year to date, or the whole year (Total)
-  const [bdp,setBdp]=useState("month");
+  const [bdp,setBdp]=useState("year");
   const range = bdp==="month" ? [m] : bdp==="ytd" ? MONTHS.map((_,i)=>i).filter(i=>i<=m) : MONTHS.map((_,i)=>i);
   const rsum = arr => range.reduce((a,i)=>a+(arr[i]||0),0);
   const bdLabel = bdp==="month" ? MONTHS[m]+" "+year : bdp==="ytd" ? "YTD Jan–"+MONTHS[m]+" "+year : "Total "+year+" (Jan–Dec)";

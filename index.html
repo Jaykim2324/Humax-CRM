@@ -172,7 +172,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v3.7 · 2026-12-04"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v3.8 · 2026-12-04"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -465,6 +465,13 @@ const pad2=n=>String(n).padStart(2,"0");
 const ymd=d=>d.getFullYear()+"-"+pad2(d.getMonth()+1)+"-"+pad2(d.getDate());
 // the week-ending Sundays that fall inside (year, monthIdx0). Weeks are Mon–Sun;
 // a week belongs to the month its Sunday lands in. Returns [{we, label, start}].
+// ISO week number of a yyyy-MM-dd date (weeks start Monday; week 1 holds the first Thursday)
+function isoWeek(iso){
+  const d=new Date(iso+"T00:00:00Z"); const day=(d.getUTCDay()+6)%7; // Mon=0
+  d.setUTCDate(d.getUTCDate()-day+3); // Thursday of this week
+  const y=d.getUTCFullYear(), jan4=new Date(Date.UTC(y,0,4));
+  return 1+Math.round(((d-jan4)/864e5-3+((jan4.getUTCDay()+6)%7))/7);
+}
 function weeksOfMonth(year,m){
   const first=new Date(year,m,1), last=new Date(year,m+1,0);
   const weeks=[]; let d=new Date(first);
@@ -483,8 +490,8 @@ function weeksOfMonth(year,m){
     weeks.push({we:ymd(sun), start:ymd(mon), partial:true,
       range:pad2(mon.getDate())+" "+MONTHS[mon.getMonth()].slice(0,3)+"–"+pad2(sun.getDate())+" "+MONTHS[sun.getMonth()].slice(0,3)});
   }
-  // number them WK1, WK2… in order
-  weeks.forEach((w,i)=>{ w.wk="WK"+(i+1); w.label="WK"+(i+1)+(w.partial?" (partial)":""); });
+  // label with the real week number of the year (ISO 8601, Mon–Sun — same as the Weekly Sales Report: w/e 29 Nov 2026 = WK48)
+  weeks.forEach(w=>{ const n=isoWeek(w.start); w.wkNo=n; w.wk="WK"+n; w.label="WK"+n+(w.partial?" (partial)":""); });
   return weeks;
 }
 function weeklyUnits(year,c,ch,product,we){

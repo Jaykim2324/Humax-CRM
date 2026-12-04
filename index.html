@@ -172,7 +172,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v3.0 · 2026-12-04"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v3.1 · 2026-12-04"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -462,15 +462,20 @@ function Dashboard({year,setYear,user}){
     .filter(r=> role==="rep" ? r.ch===channel : true)
     .map(r=>({c:r.c, ch:r.ch, bp:rsum(r.bp), fc:rsum(r.fc), ac:rsum(r.ac)}))
     .sort((a,b)=>b.ac-a.ac);
-  // pies: units by model SKU, by segment, by customer (actuals in the period)
+  // pies: units by model SKU, by segment, by customer — own period switch, Total year by default
+  const [pp,setPp]=useState("year");
+  const prange = pp==="month" ? [m] : pp==="ytd" ? MONTHS.map((_,i)=>i).filter(i=>i<=m) : MONTHS.map((_,i)=>i);
+  const psum = arr => prange.reduce((a,i)=>a+(arr[i]||0),0);
+  const ppLabel = pp==="month" ? MONTHS[m]+" "+year : pp==="ytd" ? "YTD Jan–"+MONTHS[m]+" "+year : "Total "+year+" (Jan–Dec)";
+  const pieCustAll = custFor(year).filter(r=> role==="rep" ? r.ch===channel : true).map(r=>({c:r.c,ch:r.ch,ac:psum(r.ac)}));
   const skuRows=(SKU_BY_YEAR[String(year)]||[]).filter(r=> role==="rep" ? r.ch===channel : true);
-  const bySku={}; skuRows.forEach(r=>{ bySku[r.sku]=(bySku[r.sku]||0)+rsum(r.ac); });
-  const acTotal=monthCust.reduce((a,r)=>a+r.ac,0);
+  const bySku={}; skuRows.forEach(r=>{ bySku[r.sku]=(bySku[r.sku]||0)+psum(r.ac); });
+  const acTotal=pieCustAll.reduce((a,r)=>a+r.ac,0);
   const skuKnown=Object.values(bySku).reduce((a,v)=>a+v,0);
   if(acTotal-skuKnown>0) bySku["SKU not recorded"]=acTotal-skuKnown;
   const pieSku=Object.entries(bySku).map(([l,v])=>({l,v})).filter(x=>x.v>0).sort((a,b)=>b.v-a.v);
-  const pieSeg=CHANNELS.map(ch=>({l:ch,v:monthCust.filter(r=>r.ch===ch).reduce((a,r)=>a+r.ac,0),color:CH_COLOR[ch]})).filter(x=>x.v>0);
-  const custSorted=monthCust.filter(r=>r.ac>0).map(r=>({l:r.c,v:r.ac}));
+  const pieSeg=CHANNELS.map(ch=>({l:ch,v:pieCustAll.filter(r=>r.ch===ch).reduce((a,r)=>a+r.ac,0),color:CH_COLOR[ch]})).filter(x=>x.v>0);
+  const custSorted=pieCustAll.filter(r=>r.ac>0).sort((a,b)=>b.ac-a.ac).map(r=>({l:r.c,v:r.ac}));
   const pieCust=custSorted.length>7 ? custSorted.slice(0,6).concat([{l:"Others ("+(custSorted.length-6)+")",v:custSorted.slice(6).reduce((a,x)=>a+x.v,0)}]) : custSorted;
   const mcTot={bp:monthCust.reduce((a,r)=>a+r.bp,0), fc:monthCust.reduce((a,r)=>a+r.fc,0), ac:monthCust.reduce((a,r)=>a+r.ac,0)};
   // group customers under their segment; achievement (vs BP) is shown at segment level, not per customer
@@ -484,6 +489,10 @@ function Dashboard({year,setYear,user}){
     h("button",{className:bdp==="month"?"on":"",onClick:()=>setBdp("month")}, MONTHS[m].slice(0,3)),
     h("button",{className:bdp==="ytd"?"on":"",onClick:()=>setBdp("ytd")},"YTD"),
     h("button",{className:bdp==="year"?"on":"",onClick:()=>setBdp("year")},"Total year"));
+  const ppToggle=h("div",{className:"seg"},
+    h("button",{className:pp==="month"?"on":"",onClick:()=>setPp("month")}, MONTHS[m].slice(0,3)),
+    h("button",{className:pp==="ytd"?"on":"",onClick:()=>setPp("ytd")},"YTD"),
+    h("button",{className:pp==="year"?"on":"",onClick:()=>setPp("year")},"Total year"));
   // chart max
   const tMax=Math.max(1,...MONTHS.map((_,i)=>Math.max(bp[i],dm[i],ac[i])));
   // actual-trend line points (through current month, this year)
@@ -561,14 +570,14 @@ function Dashboard({year,setYear,user}){
     h("div",{className:"card",style:{marginTop:14}},
       h("div",{style:{display:"flex",justifyContent:"space-between",flexWrap:"wrap",gap:8,alignItems:"flex-start",marginBottom:6}},
         h("div",null,
-          h("h3",null,"Units sold — "+bdLabel),
+          h("h3",null,"Units sold — "+ppLabel),
           h("div",{className:"csub",style:{margin:0}},"Actual units by model SKU, segment and customer"+(role==="rep"?" · "+channel:""))),
-        bdToggle),
+        ppToggle),
       acTotal? h("div",{style:{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(260px,1fr))",gap:18,marginTop:8}},
         h(Donut,{title:"By model SKU",items:pieSku,total:acTotal}),
         h(Donut,{title:"By segment",items:pieSeg,total:acTotal}),
         h(Donut,{title:"By customer",items:pieCust,total:acTotal}))
-      : h("div",{className:"muted",style:{padding:"22px",textAlign:"center"}},"No actual units recorded for "+bdLabel+".")
+      : h("div",{className:"muted",style:{padding:"22px",textAlign:"center"}},"No actual units recorded for "+ppLabel+".")
     ),
     h("div",{className:"grid",style:{gridTemplateColumns:"1fr",marginTop:14}},
       h("div",{className:"card"},

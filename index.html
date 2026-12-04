@@ -172,7 +172,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v2.8 · 2026-12-04"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v2.9 · 2026-12-04"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -1165,7 +1165,7 @@ function FcstTab({user,year}){
               MONTHS.map((_,i)=>{ const st=status(fyear,i); const ro=!editable||st==="closed"||st==="fixed"; const v=val(d,i);
                 return h("td",{key:i,style:{padding:"3px 2px",textAlign:"center",background:st==="fixing"?"rgba(183,121,31,.07)":undefined}},
                   ro ? h("span",{className:"tnum",style:{fontSize:11.5,color:st==="open"?"var(--ink)":"var(--muted)",fontVariantNumeric:"tabular-nums"}}, v||"–")
-                     : h("input",{type:"number",min:0,value:v,onChange:e=>setVal(d,i,e.target.value),"aria-label":d.c+" "+MONTHS[i],
+                     : h("input",{type:"number",min:0,value:v||"",onFocus:e=>e.target.select(),placeholder:"0",onChange:e=>setVal(d,i,e.target.value),"aria-label":d.c+" "+MONTHS[i],
                          style:{width:54,textAlign:"right",padding:"4px 4px",border:"1px solid "+(st==="fixing"?"var(--warn)":"var(--line)"),
                            borderRadius:5,background:"var(--surface)",color:"var(--ink)",font:"inherit",fontSize:11.5,fontWeight:st==="fixing"?700:500,fontVariantNumeric:"tabular-nums"}})); }),
               h("td",{className:"tnum",style:{textAlign:"right",fontWeight:700}}, fmt(sum(pm(d.m,prod))))
@@ -1321,7 +1321,7 @@ function BpTab({user}){
               MONTHS.map((_,i)=>{ const v=marr(ver,seg)[i];
                 return h("td",{key:i,style:{padding:"3px 2px",textAlign:"center"}},
                 editable
-                  ? h("input",{type:"number",min:0,value:v,onChange:e=>setCell(seg,i,e.target.value),
+                  ? h("input",{type:"number",min:0,value:v||"",onFocus:e=>e.target.select(),placeholder:"0",onChange:e=>setCell(seg,i,e.target.value),
                       style:{width:34,textAlign:"right",padding:"4px 3px",border:"1px solid var(--line)",borderRadius:5,
                         background:"var(--surface)",color:"var(--ink)",font:"inherit",fontSize:11.5,fontWeight:500,fontVariantNumeric:"tabular-nums"}})
                   : h("span",{className:"tnum",style:{fontSize:11.5,fontVariantNumeric:"tabular-nums"}}, fmt(v))); }),
@@ -1604,7 +1604,7 @@ function SettingsTab({user}){
   const row=(label,node,hint)=>h("div",{style:{display:"flex",justifyContent:"space-between",alignItems:"center",gap:16,padding:"13px 0",borderBottom:"1px solid var(--line)"}},
     h("div",null,h("div",{style:{fontWeight:600,fontSize:13.5}},label), hint?h("div",{className:"muted",style:{fontSize:11.5,marginTop:2}},hint):null),
     node);
-  const numIn=(v,set)=>h("input",{type:"number",min:0,value:v,disabled:ro,onChange:e=>set(+e.target.value||0),
+  const numIn=(v,set)=>h("input",{type:"number",min:0,value:v||"",onFocus:e=>e.target.select(),placeholder:"0",disabled:ro,onChange:e=>set(+e.target.value||0),
     style:{width:120,textAlign:"right",padding:"8px 10px",border:"1px solid var(--line-strong)",borderRadius:8,
       background:ro?"var(--surface-2)":"var(--surface)",color:"var(--ink)",font:"inherit",fontWeight:600}});
   return h("div",null,

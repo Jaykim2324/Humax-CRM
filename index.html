@@ -172,7 +172,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v3.8 · 2026-12-04"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v3.9 · 2026-12-04"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -427,22 +427,26 @@ const SALES_BY_YEAR = {};
 // Units by customer × model SKU (Weekly Sales Report WK48, Jan–Nov 2026). Months not in here show as "SKU not recorded".
 const SKU_BY_YEAR = {"2026":[{"c":"CEF","ch":"Retail","sku":"MX7 7.5m","ac":[0,0,0,0,0,8,0,0,4,0,0,0]},{"c":"CEF","ch":"Retail","sku":"MX7 5m","ac":[1,0,0,1,1,4,0,1,3,0,1,0]},{"c":"CEF","ch":"Retail","sku":"MX7 Socket","ac":[0,0,1,0,3,14,0,0,3,0,0,0]},{"c":"Yesss","ch":"Retail","sku":"MX7 7.5m","ac":[2,1,5,1,6,1,5,0,2,2,2,0]},{"c":"Yesss","ch":"Retail","sku":"MX7 5m","ac":[4,1,9,4,3,6,3,0,5,0,0,0]},{"c":"Yesss","ch":"Retail","sku":"MX7 Socket","ac":[6,7,20,3,9,0,4,0,3,0,0,0]},{"c":"Kelvelec","ch":"Retail","sku":"EQ7 4m","ac":[0,0,0,0,0,1,0,0,1,0,0,0]},{"c":"Kelvelec","ch":"Retail","sku":"EQ7 7m","ac":[2,2,0,4,2,1,0,0,3,1,0,0]},{"c":"Kelvelec","ch":"Retail","sku":"MX7 7.5m","ac":[0,0,0,0,0,0,0,0,0,4,4,0]},{"c":"Kelvelec","ch":"Retail","sku":"MX7 Socket","ac":[0,0,0,0,0,0,10,0,0,0,0,0]},{"c":"Stearn","ch":"Retail","sku":"MX7 7.5m","ac":[0,0,0,16,6,0,2,0,0,6,0,0]},{"c":"Stearn","ch":"Retail","sku":"MX7 5m","ac":[0,0,0,16,6,0,4,0,0,5,0,0]},{"c":"Stearn","ch":"Retail","sku":"MX7 Socket","ac":[0,0,0,16,6,0,0,0,7,12,0,0]},{"c":"Argos","ch":"Retail","sku":"EQ7 4m","ac":[0,0,0,0,1,1,2,1,0,0,0,0]},{"c":"Argos","ch":"Retail","sku":"EQ7 7m","ac":[0,0,0,0,0,0,0,0,0,0,1,0]},{"c":"Argos","ch":"Retail","sku":"MX7 7.5m","ac":[0,0,0,0,0,1,1,1,3,0,1,0]},{"c":"Argos","ch":"Retail","sku":"MX7 5m","ac":[0,0,0,0,0,0,0,1,0,0,0,0]},{"c":"Argos","ch":"Retail","sku":"MX7 Socket","ac":[0,0,0,0,0,0,2,0,1,0,1,0]},{"c":"Humax Direct (online)","ch":"eCommerce","sku":"EQ7 4m","ac":[0,1,0,0,0,0,0,0,0,0,0,0]},{"c":"Humax Direct (online)","ch":"eCommerce","sku":"MX7 7.5m","ac":[1,2,0,2,0,0,2,1,1,1,2,0]},{"c":"Humax Direct (online)","ch":"eCommerce","sku":"MX7 5m","ac":[2,0,1,0,1,0,0,1,1,0,0,0]},{"c":"Humax Direct (online)","ch":"eCommerce","sku":"MX7 Socket","ac":[2,0,1,1,4,0,0,1,0,0,0,0]},{"c":"BYD Harmony","ch":"Automotive","sku":"MX7 7.5m","ac":[0,0,0,2,9,5,9,2,3,3,2,0]},{"c":"BYD Harmony","ch":"Automotive","sku":"MX7 5m","ac":[0,0,0,4,3,5,3,5,1,1,0,0]},{"c":"BYD Harmony","ch":"Automotive","sku":"MX7 Socket","ac":[0,0,0,8,5,13,5,4,2,3,1,0]},{"c":"ChargedEV","ch":"Automotive","sku":"MX7 7.5m","ac":[5,3,0,0,0,7,0,0,0,0,0,0]},{"c":"TGB-OCS (Toyota)","ch":"Automotive","sku":"MX7 7.5m","ac":[0,0,0,0,0,0,0,0,0,0,8,0]},{"c":"ChargedEV","ch":"Automotive","sku":"MX7 5m","ac":[18,0,0,0,0,0,0,0,0,0,0,0]},{"c":"TGB-OCS (Toyota)","ch":"Automotive","sku":"MX7 5m","ac":[0,0,0,0,0,0,0,0,0,0,4,0]},{"c":"ChargedEV","ch":"Automotive","sku":"MX7 Socket","ac":[30,0,0,0,0,0,0,0,0,0,0,0]},{"c":"TGB-OCS (Toyota)","ch":"Automotive","sku":"MX7 Socket","ac":[0,0,0,0,0,0,0,0,0,0,38,0]}]};
 const DEMO_SALES = new Set(["Yesss|[21,9,10,27,31,53,70,88,19,22,0,0]","CEF|[1,0,1,1,4,26,0,1,10,25,0,0]","Argos|[0,1,2,3,5,2,5,2,0,1,0,0]","BYD Harmony|[53,3,0,20,54,44,108,126,29,31,0,0]","BYD CG|[0,0,0,0,25,25,25,0,0,0,0,0]","Novuna|[0,0,0,0,0,0,0,0,32,38,0,0]","ChargedEV|[30,3,0,0,0,7,0,0,10,20,0,0]","Online (reseller)|[0,0,2,1,3,2,3,2,5,5,0,0]","eCommerce store|[4,3,2,9,9,10,10,9,10,11,0,0]"]); // {2025:[...customers], 2026:[...], ...} filled at boot in LIVE mode
-// Monthly actuals in the seed / Sales tabs already include every week up to this week-ending
-// (Weekly Sales Report WK48, w/e 29 Nov 2026). Weekly entries for later weeks are added on top.
-const ACTUALS_THRU="2026-11-29";
 function custBase(year){
   const y = SALES_BY_YEAR[year] || SALES_BY_YEAR[String(year)];
   if(y && y.length) return y;
   return String(year)==="2026" ? SAMPLE.customers : []; // only 2026 has built-in data
 }
-// Customer rows for a year, with weekly actuals rolled into the month their week ends in.
-// r.wk[m] = units that came from weekly entry; r.wk7/r.wkPro split those by product.
+// Weekly actuals are the source of truth for every month that has weekly entries:
+// in such a month a customer's Actual = the sum of its weeks (0 if none). Months with no weekly
+// entries at all keep the monthly figure (Sales tab / seed). A week counts in the month its
+// week-ending date falls in (a week split across months has a partial row in each).
+// r.wk[m] = units from weekly entry; r.wk7/r.wkPro split those by product.
+function weeklyMonths(yr){ const set=new Set();
+  (WEEKLY[String(yr)]||[]).forEach(w=>{ if(w.units>0 && w.we.slice(0,4)===String(yr)) set.add(+w.we.slice(5,7)-1); });
+  return set; }
 function custFor(year){
   const yr=String(year), base=custBase(year);
-  const wk=(WEEKLY[yr]||[]).filter(w=>w.we>ACTUALS_THRU && w.we.slice(0,4)===yr && w.units>0);
+  const wk=(WEEKLY[yr]||[]).filter(w=>w.we.slice(0,4)===yr && w.units>0);
   if(!wk.length) return base;
+  const covered=weeklyMonths(yr);
   const z=()=>Array(12).fill(0), arr=a=>MONTHS.map((_,i)=>(a&&a[i])||0);
-  const rows=base.map(r=>Object.assign({},r,{bp:arr(r.bp),fc:arr(r.fc),ac:arr(r.ac),wk:z(),wk7:z(),wkPro:z()}));
+  const rows=base.map(r=>Object.assign({},r,{bp:arr(r.bp),fc:arr(r.fc),ac:arr(r.ac).map((v,i)=>covered.has(i)?0:v),wk:z(),wk7:z(),wkPro:z()}));
   wk.forEach(w=>{
     const mi=+w.we.slice(5,7)-1;
     let r=rows.find(x=>x.c===w.c&&x.ch===w.ch);
@@ -452,10 +456,14 @@ function custFor(year){
   });
   return rows;
 }
+// 2026 weekly actuals by customer, from the Weekly Sales Report WK48 ("Sales by customer unit", WK1–WK49).
+// EQ7 counted as MX7; "ETC (B2B)" = ChargedEV (Jan/Feb/Jun) and TGB-OCS (Toyota, Nov). Sums equal the monthly actuals.
+const SEED_WEEKLY = {"2026":[{"c":"Yesss","ch":"Retail","product":"mx7","we":"2026-01-18","units":1},{"c":"Yesss","ch":"Retail","product":"mx7","we":"2026-01-25","units":1},{"c":"CEF","ch":"Retail","product":"mx7","we":"2026-01-31","units":1},{"c":"ChargedEV","ch":"Automotive","product":"mx7","we":"2026-01-31","units":53},{"c":"Humax Direct (online)","ch":"eCommerce","product":"mx7","we":"2026-01-31","units":5},{"c":"Kelvelec","ch":"Retail","product":"mx7","we":"2026-01-31","units":2},{"c":"Yesss","ch":"Retail","product":"mx7","we":"2026-01-31","units":10},{"c":"ChargedEV","ch":"Automotive","product":"mx7","we":"2026-02-08","units":1},{"c":"ChargedEV","ch":"Automotive","product":"mx7","we":"2026-02-15","units":2},{"c":"Kelvelec","ch":"Retail","product":"mx7","we":"2026-02-15","units":1},{"c":"Yesss","ch":"Retail","product":"mx7","we":"2026-02-22","units":9},{"c":"Humax Direct (online)","ch":"eCommerce","product":"mx7","we":"2026-02-28","units":3},{"c":"Kelvelec","ch":"Retail","product":"mx7","we":"2026-02-28","units":1},{"c":"Yesss","ch":"Retail","product":"mx7","we":"2026-03-08","units":25},{"c":"Yesss","ch":"Retail","product":"mx7","we":"2026-03-15","units":2},{"c":"CEF","ch":"Retail","product":"mx7","we":"2026-03-29","units":1},{"c":"Humax Direct (online)","ch":"eCommerce","product":"mx7","we":"2026-03-29","units":2},{"c":"Yesss","ch":"Retail","product":"mx7","we":"2026-03-29","units":7},{"c":"BYD Harmony","ch":"Automotive","product":"mx7","we":"2026-04-05","units":3},{"c":"Kelvelec","ch":"Retail","product":"mx7","we":"2026-04-05","units":1},{"c":"Yesss","ch":"Retail","product":"mx7","we":"2026-04-05","units":5},{"c":"BYD Harmony","ch":"Automotive","product":"mx7","we":"2026-04-12","units":1},{"c":"Kelvelec","ch":"Retail","product":"mx7","we":"2026-04-12","units":2},{"c":"BYD Harmony","ch":"Automotive","product":"mx7","we":"2026-04-19","units":4},{"c":"Yesss","ch":"Retail","product":"mx7","we":"2026-04-19","units":2},{"c":"BYD Harmony","ch":"Automotive","product":"mx7","we":"2026-04-26","units":4},{"c":"Yesss","ch":"Retail","product":"mx7","we":"2026-04-26","units":1},{"c":"BYD Harmony","ch":"Automotive","product":"mx7","we":"2026-04-30","units":2},{"c":"CEF","ch":"Retail","product":"mx7","we":"2026-04-30","units":1},{"c":"Humax Direct (online)","ch":"eCommerce","product":"mx7","we":"2026-04-30","units":3},{"c":"Kelvelec","ch":"Retail","product":"mx7","we":"2026-04-30","units":1},{"c":"Stearn","ch":"Retail","product":"mx7","we":"2026-04-30","units":48},{"c":"BYD Harmony","ch":"Automotive","product":"mx7","we":"2026-05-10","units":5},{"c":"CEF","ch":"Retail","product":"mx7","we":"2026-05-10","units":2},{"c":"Stearn","ch":"Retail","product":"mx7","we":"2026-05-10","units":12},{"c":"Yesss","ch":"Retail","product":"mx7","we":"2026-05-10","units":3},{"c":"Argos","ch":"Retail","product":"mx7","we":"2026-05-17","units":1},{"c":"BYD Harmony","ch":"Automotive","product":"mx7","we":"2026-05-17","units":4},{"c":"Stearn","ch":"Retail","product":"mx7","we":"2026-05-17","units":6},{"c":"Yesss","ch":"Retail","product":"mx7","we":"2026-05-17","units":2},{"c":"BYD Harmony","ch":"Automotive","product":"mx7","we":"2026-05-24","units":6},{"c":"Kelvelec","ch":"Retail","product":"mx7","we":"2026-05-24","units":1},{"c":"Yesss","ch":"Retail","product":"mx7","we":"2026-05-24","units":13},{"c":"BYD Harmony","ch":"Automotive","product":"mx7","we":"2026-05-31","units":2},{"c":"CEF","ch":"Retail","product":"mx7","we":"2026-05-31","units":2},{"c":"Humax Direct (online)","ch":"eCommerce","product":"mx7","we":"2026-05-31","units":5},{"c":"Kelvelec","ch":"Retail","product":"mx7","we":"2026-05-31","units":1},{"c":"BYD Harmony","ch":"Automotive","product":"mx7","we":"2026-06-07","units":9},{"c":"CEF","ch":"Retail","product":"mx7","we":"2026-06-07","units":1},{"c":"Yesss","ch":"Retail","product":"mx7","we":"2026-06-07","units":6},{"c":"BYD Harmony","ch":"Automotive","product":"mx7","we":"2026-06-14","units":7},{"c":"Argos","ch":"Retail","product":"mx7","we":"2026-06-21","units":1},{"c":"BYD Harmony","ch":"Automotive","product":"mx7","we":"2026-06-21","units":4},{"c":"CEF","ch":"Retail","product":"mx7","we":"2026-06-21","units":23},{"c":"Kelvelec","ch":"Retail","product":"mx7","we":"2026-06-21","units":2},{"c":"Argos","ch":"Retail","product":"mx7","we":"2026-06-28","units":1},{"c":"BYD Harmony","ch":"Automotive","product":"mx7","we":"2026-06-28","units":3},{"c":"CEF","ch":"Retail","product":"mx7","we":"2026-06-28","units":2},{"c":"ChargedEV","ch":"Automotive","product":"mx7","we":"2026-06-28","units":7},{"c":"Yesss","ch":"Retail","product":"mx7","we":"2026-06-28","units":1},{"c":"BYD Harmony","ch":"Automotive","product":"mx7","we":"2026-07-05","units":1},{"c":"Argos","ch":"Retail","product":"mx7","we":"2026-07-12","units":2},{"c":"BYD Harmony","ch":"Automotive","product":"mx7","we":"2026-07-12","units":6},{"c":"BYD Harmony","ch":"Automotive","product":"mx7","we":"2026-07-19","units":4},{"c":"Humax Direct (online)","ch":"eCommerce","product":"mx7","we":"2026-07-19","units":2},{"c":"Stearn","ch":"Retail","product":"mx7","we":"2026-07-19","units":6},{"c":"Yesss","ch":"Retail","product":"mx7","we":"2026-07-19","units":7},{"c":"Argos","ch":"Retail","product":"mx7","we":"2026-07-26","units":2},{"c":"BYD Harmony","ch":"Automotive","product":"mx7","we":"2026-07-26","units":3},{"c":"Kelvelec","ch":"Retail","product":"mx7","we":"2026-07-26","units":10},{"c":"Yesss","ch":"Retail","product":"mx7","we":"2026-07-26","units":2},{"c":"Argos","ch":"Retail","product":"mx7","we":"2026-07-31","units":1},{"c":"BYD Harmony","ch":"Automotive","product":"mx7","we":"2026-07-31","units":3},{"c":"Yesss","ch":"Retail","product":"mx7","we":"2026-07-31","units":3},{"c":"BYD Harmony","ch":"Automotive","product":"mx7","we":"2026-08-09","units":2},{"c":"CEF","ch":"Retail","product":"mx7","we":"2026-08-09","units":1},{"c":"Argos","ch":"Retail","product":"mx7","we":"2026-08-16","units":2},{"c":"BYD Harmony","ch":"Automotive","product":"mx7","we":"2026-08-16","units":3},{"c":"BYD Harmony","ch":"Automotive","product":"mx7","we":"2026-08-23","units":5},{"c":"Humax Direct (online)","ch":"eCommerce","product":"mx7","we":"2026-08-23","units":1},{"c":"Argos","ch":"Retail","product":"mx7","we":"2026-08-30","units":1},{"c":"BYD Harmony","ch":"Automotive","product":"mx7","we":"2026-08-30","units":1},{"c":"Humax Direct (online)","ch":"eCommerce","product":"mx7","we":"2026-08-30","units":1},{"c":"Humax Direct (online)","ch":"eCommerce","product":"mx7","we":"2026-08-31","units":1},{"c":"Argos","ch":"Retail","product":"mx7","we":"2026-09-06","units":1},{"c":"BYD Harmony","ch":"Automotive","product":"mx7","we":"2026-09-06","units":1},{"c":"Kelvelec","ch":"Retail","product":"mx7","we":"2026-09-06","units":1},{"c":"Stearn","ch":"Retail","product":"mx7","we":"2026-09-06","units":7},{"c":"Argos","ch":"Retail","product":"mx7","we":"2026-09-13","units":1},{"c":"Humax Direct (online)","ch":"eCommerce","product":"mx7","we":"2026-09-13","units":1},{"c":"Kelvelec","ch":"Retail","product":"mx7","we":"2026-09-13","units":1},{"c":"BYD Harmony","ch":"Automotive","product":"mx7","we":"2026-09-20","units":3},{"c":"CEF","ch":"Retail","product":"mx7","we":"2026-09-20","units":10},{"c":"Kelvelec","ch":"Retail","product":"mx7","we":"2026-09-20","units":2},{"c":"Argos","ch":"Retail","product":"mx7","we":"2026-09-27","units":2},{"c":"BYD Harmony","ch":"Automotive","product":"mx7","we":"2026-09-27","units":2},{"c":"Humax Direct (online)","ch":"eCommerce","product":"mx7","we":"2026-09-27","units":1},{"c":"Yesss","ch":"Retail","product":"mx7","we":"2026-09-27","units":6},{"c":"Yesss","ch":"Retail","product":"mx7","we":"2026-09-30","units":4},{"c":"Kelvelec","ch":"Retail","product":"mx7","we":"2026-10-11","units":1},{"c":"BYD Harmony","ch":"Automotive","product":"mx7","we":"2026-10-18","units":4},{"c":"Humax Direct (online)","ch":"eCommerce","product":"mx7","we":"2026-10-18","units":1},{"c":"BYD Harmony","ch":"Automotive","product":"mx7","we":"2026-10-25","units":1},{"c":"Kelvelec","ch":"Retail","product":"mx7","we":"2026-10-25","units":4},{"c":"Stearn","ch":"Retail","product":"mx7","we":"2026-10-25","units":5},{"c":"BYD Harmony","ch":"Automotive","product":"mx7","we":"2026-10-31","units":2},{"c":"Stearn","ch":"Retail","product":"mx7","we":"2026-10-31","units":18},{"c":"Yesss","ch":"Retail","product":"mx7","we":"2026-10-31","units":2},{"c":"Argos","ch":"Retail","product":"mx7","we":"2026-11-08","units":1},{"c":"BYD Harmony","ch":"Automotive","product":"mx7","we":"2026-11-15","units":1},{"c":"Humax Direct (online)","ch":"eCommerce","product":"mx7","we":"2026-11-15","units":1},{"c":"Kelvelec","ch":"Retail","product":"mx7","we":"2026-11-15","units":4},{"c":"Yesss","ch":"Retail","product":"mx7","we":"2026-11-15","units":2},{"c":"Argos","ch":"Retail","product":"mx7","we":"2026-11-22","units":2},{"c":"BYD Harmony","ch":"Automotive","product":"mx7","we":"2026-11-22","units":2},{"c":"CEF","ch":"Retail","product":"mx7","we":"2026-11-22","units":1},{"c":"Humax Direct (online)","ch":"eCommerce","product":"mx7","we":"2026-11-22","units":1},{"c":"TGB-OCS (Toyota)","ch":"Automotive","product":"mx7","we":"2026-11-29","units":50}]};
 
 /* ---- Weekly actuals store (Manager enters Actual week by week per customer) ----
    WEEKLY[year] = [{c, ch, product:'mx7'|'mxpro', we:'yyyy-MM-dd'(Sunday), units}] */
 const WEEKLY = {};
+Object.entries(SEED_WEEKLY).forEach(([yr,rows])=>{ WEEKLY[yr]=rows.map(w=>Object.assign({},w)); });
 let WEEKLY_VER=0; const weeklySubs=new Set();
 function bumpWeekly(){ WEEKLY_VER++; weeklySubs.forEach(fn=>fn(WEEKLY_VER)); }
 function useWeekly(){ const [,set]=useState(WEEKLY_VER);
@@ -568,18 +576,20 @@ function dashModel(year, role, channel){
   segs.forEach(sg=>add(bp,bpSeg[sg])); rows.forEach(r=>{ add(fc,r.fc); add(ac,r.ac); });
   return {segs, rows, bpSeg, bp, fc, ac, fcLabel: fromDm ? "FCST (DM)" : "FCST"};
 }
-// "This week": the latest week-ending that has weekly entries; before any entry, the last weekly report
+// "This week": the latest week (by ISO week) that has weekly entries, both parts of a week split across months
+const mondayOf = iso => { const d=new Date(iso+"T00:00:00"); d.setDate(d.getDate()-((d.getDay()+6)%7)); return ymd(d); };
 function weekModel(year, role, channel){
   // "this week" is about now, not the selected year: look across every year's entries
-  const list=[].concat(...Object.values(WEEKLY)).filter(w=>w && w.units>0 && w.we>ACTUALS_THRU);
+  const today=ymd(new Date());
+  const list=[].concat(...Object.values(WEEKLY)).filter(w=>w && w.units>0 && mondayOf(w.we)<=today);
   if(list.length){
-    const we=list.reduce((m,w)=>w.we>m?w.we:m, "");
+    const mon=list.reduce((m,w)=>{ const k=mondayOf(w.we); return k>m?k:m; }, "");
     const by={};
-    list.filter(w=>w.we===we && (role!=="rep"||w.ch===channel)).forEach(w=>{
+    list.filter(w=>mondayOf(w.we)===mon && (role!=="rep"||w.ch===channel)).forEach(w=>{
       const k=w.c+"||"+w.ch; if(!by[k]) by[k]={c:w.c,ch:w.ch,u:0,r:0};
       by[k].u+=w.units; by[k].r+=w.units*(w.product==="mxpro"?PRICE.mxpro:PRICE.mx7)/1000; });
-    const d=new Date(we+"T00:00:00");
-    return {rows:Object.values(by).sort((a,b)=>b.u-a.u), label:"w/e "+pad2(d.getDate())+" "+MONTHS[d.getMonth()].slice(0,3), fromEntry:true};
+    const sun=new Date(mon+"T00:00:00"); sun.setDate(sun.getDate()+6);
+    return {rows:Object.values(by).sort((a,b)=>b.u-a.u), label:"WK"+isoWeek(mon)+" · w/e "+pad2(sun.getDate())+" "+MONTHS[sun.getMonth()].slice(0,3), fromEntry:true};
   }
   return {rows: role==="rep" ? SAMPLE.week.filter(x=>x.ch===channel) : SAMPLE.week, label:"WK48 report (w/e 29 Nov)", fromEntry:false};
 }
@@ -622,8 +632,10 @@ function Dashboard({year,setYear,user}){
   const skuRows=(SKU_BY_YEAR[String(year)]||[]).filter(r=> role==="rep" ? r.ch===channel : true);
   const bySku={}; skuRows.forEach(r=>{ bySku[r.sku]=(bySku[r.sku]||0)+psum(r.ac); });
   // weekly entries know the product (MX7 / MX Pro) but not the cable/socket SKU
+  const skuMonths=new Set(); (SKU_BY_YEAR[String(year)]||[]).forEach(r=>r.ac.forEach((v,i)=>{ if(v) skuMonths.add(i); }));
+  const psumNoSku = arr => prange.reduce((a,i)=>a+(skuMonths.has(i)?0:(arr[i]||0)),0);
   custFor(year).filter(r=>r.wk && (role!=="rep"||r.ch===channel)).forEach(r=>{
-    const a=psum(r.wk7), b=psum(r.wkPro);
+    const a=psumNoSku(r.wk7), b=psumNoSku(r.wkPro);
     if(a) bySku["MX7 · weekly entry"]=(bySku["MX7 · weekly entry"]||0)+a;
     if(b) bySku["MX Pro · weekly entry"]=(bySku["MX Pro · weekly entry"]||0)+b; });
   const acTotal=pieCustAll.reduce((a,r)=>a+r.ac,0);
@@ -913,7 +925,7 @@ function WeeklyEntry({user,year}){
     h("div",{style:{padding:"13px 16px",display:"flex",flexWrap:"wrap",gap:10,alignItems:"center"}},
       h("div",null,
         h("h3",{style:{margin:0}},"Weekly actuals entry"),
-        h("div",{className:"csub",style:{margin:0}},"Enter Actual units by customer, week by week. Weeks after w/e 29 Nov (WK48 report) add to the month in Sales, Dashboard and Performance. "+eprod+" · "+MONTHS[emonth]+" "+year)),
+        h("div",{className:"csub",style:{margin:0}},"Actual units by customer, week by week (2026 to WK48 loaded from the Weekly Sales Report). A month's weeks make its Actual in Sales, Dashboard and Performance. "+eprod+" · "+MONTHS[emonth]+" "+year)),
       h("div",{style:{marginLeft:"auto",display:"flex",gap:10,alignItems:"center",flexWrap:"wrap"}},
         h("select",{value:emonth,onChange:e=>setEmonth(+e.target.value)},
           MONTHS.map((mm,i)=>h("option",{key:i,value:i}, mm+" "+year))),
@@ -2090,9 +2102,13 @@ async function boot(){
 
     // --- Weekly actuals (Sales_Weekly tab → WEEKLY[year] rows) ---
     if(data.weekly && typeof data.weekly==="object"){
-      Object.keys(WEEKLY).forEach(k=>delete WEEKLY[k]);
       Object.entries(data.weekly).forEach(([yr,rows])=>{
-        if(Array.isArray(rows)) WEEKLY[yr]=rows.map(w=>({c:w.c,ch:w.ch,product:w.product||"mx7",we:w.we,units:+w.units||0}));
+        if(!Array.isArray(rows)) return;
+        const list=rows.map(w=>({c:w.c,ch:w.ch,product:w.product||"mx7",we:String(w.we).slice(0,10),units:+w.units||0}));
+        // the Sheet wins for any month it holds rows for; other months keep the built-in weekly report
+        const sheetMonths=new Set(list.map(w=>w.we.slice(0,7)));
+        (SEED_WEEKLY[yr]||[]).forEach(w=>{ if(!sheetMonths.has(w.we.slice(0,7))) list.push(Object.assign({},w)); });
+        WEEKLY[yr]=list;
       });
       bumpWeekly();
     }

@@ -172,7 +172,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v2.3 · 2026-12-04"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v2.4 · 2026-12-04"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Simon",Automotive:"Matthew","Installer/Reseller":"Niall",eCommerce:"Sabby"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -302,8 +302,9 @@ const SAMPLE = {
   fcst2026:[71,19,38,86,100,190,270,340,390,510,525,587],
   // per-customer monthly BP / FCST / Actual (units), year 2026 demo.
   // Actual filled Jan..Oct (idx 0..9), later months 0. FCST only meaningful for near months.
-  // 2026 actual units by customer (Weekly Sales Report WK48, Jan–Nov; EQ7 counted with MX7). Per-customer BP not set.
-  customers:[{"c":"CEF","ch":"Retail","bp":[0,0,0,0,0,0,0,0,0,0,0,0],"fc":[0,0,0,0,0,0,0,0,0,0,0,0],"ac":[1,0,1,1,4,26,0,1,10,0,1,0]},{"c":"Yesss","ch":"Retail","bp":[0,0,0,0,0,0,0,0,0,0,0,0],"fc":[0,0,0,0,0,0,0,0,0,0,0,0],"ac":[12,9,34,8,18,7,12,0,10,2,2,0]},{"c":"Kelvelec","ch":"Retail","bp":[0,0,0,0,0,0,0,0,0,0,0,0],"fc":[0,0,0,0,0,0,0,0,0,0,0,0],"ac":[2,2,0,4,2,2,10,0,4,5,4,0]},{"c":"Stearn","ch":"Retail","bp":[0,0,0,0,0,0,0,0,0,0,0,0],"fc":[0,0,0,0,0,0,0,0,0,0,0,0],"ac":[0,0,0,48,18,0,6,0,7,23,0,0]},{"c":"Argos","ch":"Retail","bp":[0,0,0,0,0,0,0,0,0,0,0,0],"fc":[0,0,0,0,0,0,0,0,0,0,0,0],"ac":[0,0,0,0,1,2,5,3,4,0,3,0]},{"c":"Humax Direct (online)","ch":"eCommerce","bp":[0,0,0,0,0,0,0,0,0,0,0,0],"fc":[0,0,0,0,0,0,0,0,0,0,0,0],"ac":[5,3,2,3,5,0,2,3,2,1,2,0]},{"c":"BYD Harmony","ch":"Automotive","bp":[0,0,0,0,0,0,0,0,0,0,0,0],"fc":[0,0,0,0,0,0,0,0,0,0,0,0],"ac":[0,0,0,14,17,23,17,11,6,7,3,0]},{"c":"ETC (B2B)","ch":"Automotive","bp":[0,0,0,0,0,0,0,0,0,0,0,0],"fc":[0,0,0,0,0,0,0,0,0,0,0,0],"ac":[53,3,0,0,0,7,0,0,0,0,50,0]}]
+  // 2026 actual units by customer (Weekly Sales Report WK48, Jan–Nov; EQ7 counted with MX7).
+  // bp = 2026 KPI (Sales Dashboard) by channel, split across that channel's customers by their Jan–Nov actual share; fc = DM (Sales Dashboard), split the same way.
+  customers:[{"c":"CEF","ch":"Retail","bp":[2,2,5,11,32,44,57,68,84,99,125,122],"fc":[2,2,5,11,13,19,21,29,33,40,40,46],"ac":[1,0,1,1,4,26,0,1,10,0,1,0]},{"c":"Yesss","ch":"Retail","bp":[5,4,12,28,81,113,146,172,213,252,318,308],"fc":[5,4,12,28,33,48,54,73,83,102,102,117],"ac":[12,9,34,8,18,7,12,0,10,2,2,0]},{"c":"Kelvelec","ch":"Retail","bp":[2,1,3,8,25,35,45,53,65,77,98,94],"fc":[2,1,3,8,10,15,17,22,26,31,31,36],"ac":[2,2,0,4,2,2,10,0,4,5,4,0]},{"c":"Stearn","ch":"Retail","bp":[4,3,11,25,72,101,130,153,190,225,285,276],"fc":[4,3,11,25,29,42,49,65,75,91,91,105],"ac":[0,0,0,48,18,0,6,0,7,23,0,0]},{"c":"Argos","ch":"Retail","bp":[1,1,2,4,13,18,23,27,34,40,50,49],"fc":[1,1,2,4,5,7,9,11,13,16,16,18],"ac":[0,0,0,0,1,2,5,3,4,0,3,0]},{"c":"Humax Direct (online)","ch":"eCommerce","bp":[5,3,2,19,19,20,24,24,24,31,31,29],"fc":[4,5,5,10,10,10,10,10,10,10,15,15],"ac":[5,3,2,3,5,0,2,3,2,1,2,0]},{"c":"BYD Harmony","ch":"Automotive","bp":[25,1,0,9,49,60,98,132,188,332,365,418],"fc":[25,1,0,0,0,23,51,60,70,102,107,116],"ac":[0,0,0,14,17,23,17,11,6,7,3,0]},{"c":"ETC (B2B)","ch":"Automotive","bp":[28,2,0,11,56,70,112,153,217,383,420,482],"fc":[28,2,0,0,0,26,59,70,80,118,123,134],"ac":[53,3,0,0,0,7,0,0,0,0,50,0]}]
 };
 
 function gbpK(n){ const a=Math.abs(n); if(a>=1e6)return "£"+(n/1e6).toFixed(2)+"M"; if(a>=1e3)return "£"+(n/1e3).toFixed(1)+"k"; return "£"+Math.round(n); }

@@ -172,7 +172,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v3.3 · 2026-12-04"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v3.4 · 2026-12-04"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -502,7 +502,7 @@ function Dashboard({year,setYear,user}){
   return h("div",null,
     // toolbar: year + month + scope
     h("div",{className:"toolbar"},
-      h("div",{className:"seg"}, [2025,2026,2027].map(yy=>
+      h("div",{className:"seg"}, [2026,2027].map(yy=>
         h("button",{key:yy,className:year===yy?"on":"",onClick:()=>setYear(yy)},yy))),
       h("select",{value:selM,onChange:e=>setSelM(+e.target.value),title:"Select month"},
         MONTHS.map((mm,i)=>h("option",{key:i,value:i}, mm+" "+year))),
@@ -1746,7 +1746,7 @@ const NAV=[
   {id:"settings",ic:"⚙",name:"Settings"},
 ];
 const TITLES={
-  dashboard:["Dashboard","Year 2025/2026/2027 · this week & MTD first"],
+  dashboard:["Dashboard","Year 2026/2027 · this week & MTD first"],
   sales:["Sales","Monthly BP / FCST / Actual by customer"],
   fcst:["FCST","Live / Contract / Awarded · annual by month · next month fixed after first weekend"],
   pipeline:["Pipeline","Stage by deal — Suspect to Live"],

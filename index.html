@@ -172,7 +172,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v3.4 · 2026-12-04"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v3.5 · 2026-12-04"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -238,6 +238,78 @@ async function pushToSheet(type, payload){
       body: JSON.stringify(Object.assign({type}, payload)) });
     return await res.json();
   }catch(e){ return {ok:false, error:String(e)}; }
+}
+
+/* ---- Unsynced saves ----
+   A save the Sheet did not accept is kept in this browser (localStorage), re-applied on every load
+   so the numbers don't vanish on refresh, and retried from the banner. A later save of the same
+   thing (same year · month · product, or same pipeline year) replaces the older copy. */
+const PENDING_KEY="hx_pending_v1";
+let PENDING_VER=0; const pendingSubs=new Set();
+let LOAD_STATE = "demo"; // live | failed | demo — how the last Sheet read went
+function readPending(){ try{ const o=JSON.parse(localStorage.getItem(PENDING_KEY)||"{}"); return (o&&typeof o==="object")?o:{}; }catch(e){ return {}; } }
+function writePending(o){ let ok=true;
+  try{ if(Object.keys(o).length) localStorage.setItem(PENDING_KEY, JSON.stringify(o)); else localStorage.removeItem(PENDING_KEY); }catch(e){ ok=false; }
+  PENDING_VER++; pendingSubs.forEach(fn=>fn(PENDING_VER)); return ok; }
+function usePending(){ const [,set]=useState(PENDING_VER);
+  useEffect(()=>{ pendingSubs.add(set); return ()=>pendingSubs.delete(set); },[]);
+  return readPending(); }
+function pendingKey(type,payload){
+  if(type==="weekly"){ const r=(payload.rows||[])[0]||{}; return "weekly:"+r.year+":"+String(r.we||"").slice(0,7)+":"+r.product; }
+  return type+":"+payload.year; }
+function pendingLabel(k){ const p=k.split(":");
+  if(p[0]==="weekly"){ const mi=+String(p[2]).slice(5,7)-1; return "Weekly actuals · "+(MONTHS[mi]||"?")+" "+p[1]+" · "+(p[3]==="mxpro"?"MX Pro":"MX7"); }
+  if(p[0]==="pipeline") return "Pipeline / FCST · "+p[1];
+  return k; }
+// save to the Sheet; on failure keep a local copy (res.kept tells the caller whether that worked)
+async function saveToSheet(type,payload){
+  const key=pendingKey(type,payload);
+  const res=(await pushToSheet(type,payload))||{ok:false,error:"no response"};
+  const p=readPending();
+  if(res.ok){ if(p[key]){ delete p[key]; writePending(p); } }
+  else { p[key]={type,payload,at:new Date().toISOString(),error:res.demo?"demo mode":String(res.error||"unknown")}; res.kept=writePending(p); }
+  return res;
+}
+function failMsg(res,what){
+  return (res.kept ? "Kept in this browser — NOT yet in the Google Sheet.\nIt stays after a refresh; use \"Retry\" in the yellow banner to send it.\n\n"
+                   : "Could not save — and this browser could not keep a copy. Note your numbers before leaving the page.\n\n")
+    + (res.demo ? "Demo mode — no Sheet connected." : "Reason: "+(res.error||"unknown")) + (what?"\n("+what+")":""); }
+// put kept saves back into the in-memory stores (runs after the Sheet load, so local edits win)
+function applyPending(){
+  const list=Object.values(readPending()).sort((a,b)=>String(a.at).localeCompare(String(b.at)));
+  let w=false, pp=false;
+  list.forEach(e=>{
+    if(e.type==="weekly") (e.payload.rows||[]).forEach(r=>{
+      const yr=String(r.year); if(!WEEKLY[yr]) WEEKLY[yr]=[];
+      const L=WEEKLY[yr], i=L.findIndex(x=>x.c===r.c&&x.ch===r.ch&&x.product===r.product&&x.we===r.we), u=+r.units||0;
+      if(i>=0){ if(u) L[i].units=u; else L.splice(i,1); } else if(u) L.push({c:r.c,ch:r.ch,product:r.product,we:r.we,units:u});
+      w=true; });
+    if(e.type==="pipeline" && Array.isArray(e.payload.rows)){
+      PIPE_BY_YEAR[String(e.payload.year)] = e.payload.rows.map(d=>({c:d.c,ch:d.ch,stage:normStage(d.stage),isNew:!!d.isNew,
+        m:{mx7:((d.m&&d.m.mx7)||Array(12).fill(0)).slice(), mxpro:((d.m&&d.m.mxpro)||Array(12).fill(0)).slice()}}));
+      pp=true; }
+  });
+  if(w) bumpWeekly(); if(pp) bumpPipe();
+}
+async function retryPending(){
+  const p=readPending(); let ok=0, fail=0, last="";
+  for(const k of Object.keys(p)){
+    const e=p[k]; const res=(await pushToSheet(e.type,e.payload))||{};
+    if(res.ok){ ok++; delete p[k]; } else { fail++; last=res.demo?"demo mode":String(res.error||"unknown"); p[k].error=last; }
+  }
+  writePending(p); return {ok,fail,last};
+}
+function PendingBanner(){
+  const p=usePending(); const keys=Object.keys(p);
+  const [busy,setBusy]=useState(false);
+  if(!keys.length) return null;
+  const retry=async()=>{ setBusy(true); const r=await retryPending(); setBusy(false);
+    alert(r.fail ? ("Sent "+r.ok+", still not saved "+r.fail+".\nReason: "+r.last) : ("All "+r.ok+" kept save(s) are now in the Google Sheet.")); };
+  return h("div",{className:"card",role:"status",style:{marginBottom:14,borderColor:"var(--warn)",background:"var(--warn-bg,#fff7e0)",padding:"10px 14px",display:"flex",gap:12,alignItems:"center",flexWrap:"wrap"}},
+    h("div",{style:{flex:1,minWidth:220}},
+      h("b",null, keys.length+" save"+(keys.length>1?"s":"")+" kept in this browser — not yet in the Google Sheet"),
+      h("div",{className:"muted",style:{fontSize:12,marginTop:2}}, keys.map(pendingLabel).join(" · ")+" · Others can't see these numbers until they're sent.")),
+    h("button",{className:"btn pri",disabled:busy,onClick:retry}, busy?"Sending…":"Retry now"));
 }
 
 /* ============================== SAMPLE DATA ============================== */
@@ -341,10 +413,30 @@ const SALES_BY_YEAR = {};
 // Units by customer × model SKU (Weekly Sales Report WK48, Jan–Nov 2026). Months not in here show as "SKU not recorded".
 const SKU_BY_YEAR = {"2026":[{"c":"CEF","ch":"Retail","sku":"MX7 7.5m","ac":[0,0,0,0,0,8,0,0,4,0,0,0]},{"c":"CEF","ch":"Retail","sku":"MX7 5m","ac":[1,0,0,1,1,4,0,1,3,0,1,0]},{"c":"CEF","ch":"Retail","sku":"MX7 Socket","ac":[0,0,1,0,3,14,0,0,3,0,0,0]},{"c":"Yesss","ch":"Retail","sku":"MX7 7.5m","ac":[2,1,5,1,6,1,5,0,2,2,2,0]},{"c":"Yesss","ch":"Retail","sku":"MX7 5m","ac":[4,1,9,4,3,6,3,0,5,0,0,0]},{"c":"Yesss","ch":"Retail","sku":"MX7 Socket","ac":[6,7,20,3,9,0,4,0,3,0,0,0]},{"c":"Kelvelec","ch":"Retail","sku":"EQ7 4m","ac":[0,0,0,0,0,1,0,0,1,0,0,0]},{"c":"Kelvelec","ch":"Retail","sku":"EQ7 7m","ac":[2,2,0,4,2,1,0,0,3,1,0,0]},{"c":"Kelvelec","ch":"Retail","sku":"MX7 7.5m","ac":[0,0,0,0,0,0,0,0,0,4,4,0]},{"c":"Kelvelec","ch":"Retail","sku":"MX7 Socket","ac":[0,0,0,0,0,0,10,0,0,0,0,0]},{"c":"Stearn","ch":"Retail","sku":"MX7 7.5m","ac":[0,0,0,16,6,0,2,0,0,6,0,0]},{"c":"Stearn","ch":"Retail","sku":"MX7 5m","ac":[0,0,0,16,6,0,4,0,0,5,0,0]},{"c":"Stearn","ch":"Retail","sku":"MX7 Socket","ac":[0,0,0,16,6,0,0,0,7,12,0,0]},{"c":"Argos","ch":"Retail","sku":"EQ7 4m","ac":[0,0,0,0,1,1,2,1,0,0,0,0]},{"c":"Argos","ch":"Retail","sku":"EQ7 7m","ac":[0,0,0,0,0,0,0,0,0,0,1,0]},{"c":"Argos","ch":"Retail","sku":"MX7 7.5m","ac":[0,0,0,0,0,1,1,1,3,0,1,0]},{"c":"Argos","ch":"Retail","sku":"MX7 5m","ac":[0,0,0,0,0,0,0,1,0,0,0,0]},{"c":"Argos","ch":"Retail","sku":"MX7 Socket","ac":[0,0,0,0,0,0,2,0,1,0,1,0]},{"c":"Humax Direct (online)","ch":"eCommerce","sku":"EQ7 4m","ac":[0,1,0,0,0,0,0,0,0,0,0,0]},{"c":"Humax Direct (online)","ch":"eCommerce","sku":"MX7 7.5m","ac":[1,2,0,2,0,0,2,1,1,1,2,0]},{"c":"Humax Direct (online)","ch":"eCommerce","sku":"MX7 5m","ac":[2,0,1,0,1,0,0,1,1,0,0,0]},{"c":"Humax Direct (online)","ch":"eCommerce","sku":"MX7 Socket","ac":[2,0,1,1,4,0,0,1,0,0,0,0]},{"c":"BYD Harmony","ch":"Automotive","sku":"MX7 7.5m","ac":[0,0,0,2,9,5,9,2,3,3,2,0]},{"c":"BYD Harmony","ch":"Automotive","sku":"MX7 5m","ac":[0,0,0,4,3,5,3,5,1,1,0,0]},{"c":"BYD Harmony","ch":"Automotive","sku":"MX7 Socket","ac":[0,0,0,8,5,13,5,4,2,3,1,0]},{"c":"ChargedEV","ch":"Automotive","sku":"MX7 7.5m","ac":[5,3,0,0,0,7,0,0,0,0,0,0]},{"c":"TGB-OCS (Toyota)","ch":"Automotive","sku":"MX7 7.5m","ac":[0,0,0,0,0,0,0,0,0,0,8,0]},{"c":"ChargedEV","ch":"Automotive","sku":"MX7 5m","ac":[18,0,0,0,0,0,0,0,0,0,0,0]},{"c":"TGB-OCS (Toyota)","ch":"Automotive","sku":"MX7 5m","ac":[0,0,0,0,0,0,0,0,0,0,4,0]},{"c":"ChargedEV","ch":"Automotive","sku":"MX7 Socket","ac":[30,0,0,0,0,0,0,0,0,0,0,0]},{"c":"TGB-OCS (Toyota)","ch":"Automotive","sku":"MX7 Socket","ac":[0,0,0,0,0,0,0,0,0,0,38,0]}]};
 const DEMO_SALES = new Set(["Yesss|[21,9,10,27,31,53,70,88,19,22,0,0]","CEF|[1,0,1,1,4,26,0,1,10,25,0,0]","Argos|[0,1,2,3,5,2,5,2,0,1,0,0]","BYD Harmony|[53,3,0,20,54,44,108,126,29,31,0,0]","BYD CG|[0,0,0,0,25,25,25,0,0,0,0,0]","Novuna|[0,0,0,0,0,0,0,0,32,38,0,0]","ChargedEV|[30,3,0,0,0,7,0,0,10,20,0,0]","Online (reseller)|[0,0,2,1,3,2,3,2,5,5,0,0]","eCommerce store|[4,3,2,9,9,10,10,9,10,11,0,0]"]); // {2025:[...customers], 2026:[...], ...} filled at boot in LIVE mode
-function custFor(year){
+// Monthly actuals in the seed / Sales tabs already include every week up to this week-ending
+// (Weekly Sales Report WK48, w/e 29 Nov 2026). Weekly entries for later weeks are added on top.
+const ACTUALS_THRU="2026-11-29";
+function custBase(year){
   const y = SALES_BY_YEAR[year] || SALES_BY_YEAR[String(year)];
   if(y && y.length) return y;
   return String(year)==="2026" ? SAMPLE.customers : []; // only 2026 has built-in data
+}
+// Customer rows for a year, with weekly actuals rolled into the month their week ends in.
+// r.wk[m] = units that came from weekly entry; r.wk7/r.wkPro split those by product.
+function custFor(year){
+  const yr=String(year), base=custBase(year);
+  const wk=(WEEKLY[yr]||[]).filter(w=>w.we>ACTUALS_THRU && w.we.slice(0,4)===yr && w.units>0);
+  if(!wk.length) return base;
+  const z=()=>Array(12).fill(0), arr=a=>MONTHS.map((_,i)=>(a&&a[i])||0);
+  const rows=base.map(r=>Object.assign({},r,{bp:arr(r.bp),fc:arr(r.fc),ac:arr(r.ac),wk:z(),wk7:z(),wkPro:z()}));
+  wk.forEach(w=>{
+    const mi=+w.we.slice(5,7)-1;
+    let r=rows.find(x=>x.c===w.c&&x.ch===w.ch);
+    if(!r){ r={c:w.c,ch:w.ch,bp:z(),fc:z(),ac:z(),wk:z(),wk7:z(),wkPro:z(),wkOnly:true}; rows.push(r); }
+    r.ac[mi]+=w.units; r.wk[mi]+=w.units;
+    if(w.product==="mxpro") r.wkPro[mi]+=w.units; else r.wk7[mi]+=w.units;
+  });
+  return rows;
 }
 
 /* ---- Weekly actuals store (Manager enters Actual week by week per customer) ----
@@ -426,19 +518,57 @@ function Gate({onEnter}){
 }
 
 /* ============================== DASHBOARD ============================== */
-// channel share of total (demo split; real data comes per-channel from the Sheet)
-const CH_SHARE={Retail:0.42,Automotive:0.34,"Installer/Reseller":0.16,eCommerce:0.08};
+// Everything on the Dashboard is built from the same rows the Sales tab shows:
+//   Actual = customer actuals (+ weekly entries) · BP = active Business Plan version by segment
+//   FCST   = 2026: DM split by customer (no FCST tab data that year) · 2027+: FCST tab (Live/Contract/Awarded deals)
+const FC_FROM_DM = y => String(y)==="2026";
+function dashModel(year, role, channel){
+  const segs = role==="rep" ? [channel] : CHANNELS;
+  const inScope = ch => segs.indexOf(ch)>=0;
+  const z=()=>Array(12).fill(0), add=(t,a)=>MONTHS.forEach((_,i)=>{ t[i]+=(a&&a[i])||0; });
+  const fromDm = FC_FROM_DM(year);
+  // customer rows
+  const rows = custFor(year).filter(r=>inScope(r.ch))
+    .map(r=>({c:r.c, ch:r.ch, bp:MONTHS.map((_,i)=>(r.bp&&r.bp[i])||0), fc: fromDm ? MONTHS.map((_,i)=>(r.fc&&r.fc[i])||0) : z(), ac:MONTHS.map((_,i)=>(r.ac&&r.ac[i])||0)}));
+  if(!fromDm){
+    pipeFor(year).filter(d=>FC_STAGES.indexOf(normStage(d.stage))>=0 && inScope(d.ch)).forEach(d=>{
+      let r=rows.find(x=>x.c===d.c&&x.ch===d.ch);
+      if(!r){ r={c:d.c,ch:d.ch,bp:z(),fc:z(),ac:z()}; rows.push(r); }
+      add(r.fc,d.m&&d.m.mx7); add(r.fc,d.m&&d.m.mxpro);
+    });
+  }
+  // BP by segment from the active version; customer split only if the year has no plan
+  const ab=activeBp(year), bpSeg={};
+  segs.forEach(sg=>{ const t=z();
+    if(ab && ab.data[sg]){ add(t,ab.data[sg].mx7); add(t,ab.data[sg].mxpro); }
+    else rows.filter(r=>r.ch===sg).forEach(r=>add(t,r.bp));
+    bpSeg[sg]=t; });
+  const bp=z(), fc=z(), ac=z();
+  segs.forEach(sg=>add(bp,bpSeg[sg])); rows.forEach(r=>{ add(fc,r.fc); add(ac,r.ac); });
+  return {segs, rows, bpSeg, bp, fc, ac, fcLabel: fromDm ? "FCST (DM)" : "FCST"};
+}
+// "This week": the latest week-ending that has weekly entries; before any entry, the last weekly report
+function weekModel(year, role, channel){
+  // "this week" is about now, not the selected year: look across every year's entries
+  const list=[].concat(...Object.values(WEEKLY)).filter(w=>w && w.units>0 && w.we>ACTUALS_THRU);
+  if(list.length){
+    const we=list.reduce((m,w)=>w.we>m?w.we:m, "");
+    const by={};
+    list.filter(w=>w.we===we && (role!=="rep"||w.ch===channel)).forEach(w=>{
+      const k=w.c+"||"+w.ch; if(!by[k]) by[k]={c:w.c,ch:w.ch,u:0,r:0};
+      by[k].u+=w.units; by[k].r+=w.units*(w.product==="mxpro"?PRICE.mxpro:PRICE.mx7)/1000; });
+    const d=new Date(we+"T00:00:00");
+    return {rows:Object.values(by).sort((a,b)=>b.u-a.u), label:"w/e "+pad2(d.getDate())+" "+MONTHS[d.getMonth()].slice(0,3), fromEntry:true};
+  }
+  return {rows: role==="rep" ? SAMPLE.week.filter(x=>x.ch===channel) : SAMPLE.week, label:"WK48 report (w/e 29 Nov)", fromEntry:false};
+}
 function Dashboard({year,setYear,user}){
   const role=user.role, channel=user.channel;
+  useWeekly(); usePipe(); useBpv(); // re-render when actuals, FCST or BP change
   const [scope,setScope]=useState("MTD"); // MTD | YTD
   const [selM,setSelM]=useState(CUR_MONTH); // selected month (0-idx)
-  const Y=SAMPLE.years[year];
-  // scale to the signed-in rep's channel; managers see the whole company
-  const share = role==="rep" ? (CH_SHARE[channel]||0) : 1;
-  const scale = arr => arr.map(v=>Math.round(v*share));
-  const bp=scale(Y.bp), dm=scale(Y.dm), ac=scale(Y.ac);
-  const fcstBase = year===2026 ? SAMPLE.fcst2026 : Y.bp.map((v,i)=>Math.round(v*0.95));
-  const fcst = scale(fcstBase);
+  const D=dashModel(year, role, channel);
+  const bp=D.bp, fcst=D.fc, ac=D.ac;
   const m=selM;
   // MTD vs YTD figures
   const isMTD = scope==="MTD";
@@ -446,7 +576,7 @@ function Dashboard({year,setYear,user}){
   const bpU = isMTD ? (bp[m]||0) : sum(bp,m);
   const fcU = isMTD ? (fcst[m]||0) : sum(fcst,m);
   const acR=acU*PRICE_BLENDED, bpR=bpU*PRICE_BLENDED, fcR=fcU*PRICE_BLENDED;
-  const week = role==="rep" ? SAMPLE.week.filter(x=>x.ch===channel) : SAMPLE.week;
+  const WM=weekModel(year, role, channel), week=WM.rows;
   const weekU=week.reduce((a,x)=>a+x.u,0), weekR=week.reduce((a,x)=>a+x.r,0)*1000;
   const [showWeek,setShowWeek]=useState(false); // This-week segment breakdown panel
   // group this week's sales by segment (channel)
@@ -459,8 +589,7 @@ function Dashboard({year,setYear,user}){
   const range = bdp==="month" ? [m] : bdp==="ytd" ? MONTHS.map((_,i)=>i).filter(i=>i<=m) : MONTHS.map((_,i)=>i);
   const rsum = arr => range.reduce((a,i)=>a+(arr[i]||0),0);
   const bdLabel = bdp==="month" ? MONTHS[m]+" "+year : bdp==="ytd" ? "YTD Jan–"+MONTHS[m]+" "+year : "Total "+year+" (Jan–Dec)";
-  const monthCust = custFor(year)
-    .filter(r=> role==="rep" ? r.ch===channel : true)
+  const monthCust = D.rows
     .map(r=>({c:r.c, ch:r.ch, bp:rsum(r.bp), fc:rsum(r.fc), ac:rsum(r.ac)}))
     .sort((a,b)=>b.ac-a.ac);
   // pies: units by model SKU, by segment, by customer — own period switch, Total year by default
@@ -468,9 +597,14 @@ function Dashboard({year,setYear,user}){
   const prange = pp==="month" ? [m] : pp==="ytd" ? MONTHS.map((_,i)=>i).filter(i=>i<=m) : MONTHS.map((_,i)=>i);
   const psum = arr => prange.reduce((a,i)=>a+(arr[i]||0),0);
   const ppLabel = pp==="month" ? MONTHS[m]+" "+year : pp==="ytd" ? "YTD Jan–"+MONTHS[m]+" "+year : "Total "+year+" (Jan–Dec)";
-  const pieCustAll = custFor(year).filter(r=> role==="rep" ? r.ch===channel : true).map(r=>({c:r.c,ch:r.ch,ac:psum(r.ac)}));
+  const pieCustAll = D.rows.map(r=>({c:r.c,ch:r.ch,ac:psum(r.ac)}));
   const skuRows=(SKU_BY_YEAR[String(year)]||[]).filter(r=> role==="rep" ? r.ch===channel : true);
   const bySku={}; skuRows.forEach(r=>{ bySku[r.sku]=(bySku[r.sku]||0)+psum(r.ac); });
+  // weekly entries know the product (MX7 / MX Pro) but not the cable/socket SKU
+  custFor(year).filter(r=>r.wk && (role!=="rep"||r.ch===channel)).forEach(r=>{
+    const a=psum(r.wk7), b=psum(r.wkPro);
+    if(a) bySku["MX7 · weekly entry"]=(bySku["MX7 · weekly entry"]||0)+a;
+    if(b) bySku["MX Pro · weekly entry"]=(bySku["MX Pro · weekly entry"]||0)+b; });
   const acTotal=pieCustAll.reduce((a,r)=>a+r.ac,0);
   const skuKnown=Object.values(bySku).reduce((a,v)=>a+v,0);
   if(acTotal-skuKnown>0) bySku["SKU not recorded"]=acTotal-skuKnown;
@@ -478,13 +612,14 @@ function Dashboard({year,setYear,user}){
   const pieSeg=CHANNELS.map(ch=>({l:ch,v:pieCustAll.filter(r=>r.ch===ch).reduce((a,r)=>a+r.ac,0),color:CH_COLOR[ch]})).filter(x=>x.v>0);
   const custSorted=pieCustAll.filter(r=>r.ac>0).sort((a,b)=>b.ac-a.ac).map(r=>({l:r.c,v:r.ac}));
   const pieCust=custSorted.length>7 ? custSorted.slice(0,6).concat([{l:"Others ("+(custSorted.length-6)+")",v:custSorted.slice(6).reduce((a,x)=>a+x.v,0)}]) : custSorted;
-  const mcTot={bp:monthCust.reduce((a,r)=>a+r.bp,0), fc:monthCust.reduce((a,r)=>a+r.fc,0), ac:monthCust.reduce((a,r)=>a+r.ac,0)};
-  // group customers under their segment; achievement (vs BP) is shown at segment level, not per customer
-  const monthSegs = (role==="rep"?[channel]:CHANNELS)
+  // group customers under their segment; achievement (vs BP) is shown at segment level, not per customer.
+  // Segment BP = active Business Plan version (same number as the BP tab and the tiles above).
+  const monthSegs = D.segs
     .map(seg=>{ const rows=monthCust.filter(r=>r.ch===seg);
       return {seg, rows,
-        bp:rows.reduce((a,r)=>a+r.bp,0), fc:rows.reduce((a,r)=>a+r.fc,0), ac:rows.reduce((a,r)=>a+r.ac,0)}; })
+        bp:rsum(D.bpSeg[seg]), fc:rows.reduce((a,r)=>a+r.fc,0), ac:rows.reduce((a,r)=>a+r.ac,0)}; })
     .filter(s=>s.rows.length || s.bp>0);
+  const mcTot={bp:monthSegs.reduce((a,r)=>a+r.bp,0), fc:monthSegs.reduce((a,r)=>a+r.fc,0), ac:monthSegs.reduce((a,r)=>a+r.ac,0)};
 
   const bdToggle=h("div",{className:"seg"},
     h("button",{className:bdp==="month"?"on":"",onClick:()=>setBdp("month")}, MONTHS[m].slice(0,3)),
@@ -495,7 +630,7 @@ function Dashboard({year,setYear,user}){
     h("button",{className:pp==="ytd"?"on":"",onClick:()=>setPp("ytd")},"YTD"),
     h("button",{className:pp==="year"?"on":"",onClick:()=>setPp("year")},"Total year"));
   // chart max
-  const tMax=Math.max(1,...MONTHS.map((_,i)=>Math.max(bp[i],dm[i],ac[i])));
+  const tMax=Math.max(1,...MONTHS.map((_,i)=>Math.max(bp[i],fcst[i],ac[i])));
   // actual-trend line points (through current month, this year)
   const lineMax=Math.max(1,...ac.slice(0,m+1));
 
@@ -521,7 +656,7 @@ function Dashboard({year,setYear,user}){
           h("div",null, h("div",{className:"hk2"},"Units"), h("div",{className:"hv2 tnum"}, acU.toLocaleString()+" / "+bpU.toLocaleString())),
           h("div",null, h("div",{className:"hk2"},"Revenue"), h("div",{className:"hv2 tnum "+(pct(acR,bpR)>=100?"up":"dn")}, pct(acR,bpR)+"% · "+gbpK(acR))))),
       h("div",{className:"hlc fc"},
-        h("div",{className:"hk"},"vs Forecast · "+scope),
+        h("div",{className:"hk"},"vs "+D.fcLabel+" · "+scope),
         h("div",{className:"hbig "+(pct(acU,fcU)>=100?"up":"dn")}, pct(acU,fcU)+"%"),
         h("div",{className:"hrow"},
           h("div",null, h("div",{className:"hk2"},"Units"), h("div",{className:"hv2 tnum"}, acU.toLocaleString()+" / "+fcU.toLocaleString())),
@@ -532,13 +667,13 @@ function Dashboard({year,setYear,user}){
     h("div",{className:"tiles",style:{marginTop:14}},
       h(TileAch,{l:scope+" Units · vs BP", act:acU, tgt:bpU, kind:"u"}),
       h(TileAch,{l:scope+" Revenue · vs BP", act:acR, tgt:bpR, kind:"r"}),
-      h(TileAch,{l:scope+" Units · vs FCST", act:acU, tgt:fcU, kind:"u"}),
-      h(TileAch,{l:scope+" Revenue · vs FCST", act:acR, tgt:fcR, kind:"r"}),
+      h(TileAch,{l:scope+" Units · vs "+D.fcLabel, act:acU, tgt:fcU, kind:"u"}),
+      h(TileAch,{l:scope+" Revenue · vs "+D.fcLabel, act:acR, tgt:fcR, kind:"r"}),
       h("div",{className:"tile",onClick:()=>setShowWeek(v=>!v),
         style:{cursor:"pointer",borderColor:showWeek?"var(--azure)":"var(--line)",boxShadow:showWeek?"0 0 0 1px var(--azure)":"none"},
         title:"Click for this week's sales by segment"},
         h("div",{className:"tl",style:{display:"flex",justifyContent:"space-between"}},
-          h("span",null,"This Week"), h("span",{style:{color:"var(--azure)",fontWeight:700}}, showWeek?"▲":"▼")),
+          h("span",null,"This Week · "+WM.label), h("span",{style:{color:"var(--azure)",fontWeight:700}}, showWeek?"▲":"▼")),
         h("div",{className:"tv tnum"}, weekU),
         h("div",{className:"td"}, gbpK(weekR), h("span",{className:"muted",style:{marginLeft:6,fontSize:11}},"· by segment")))
     ),
@@ -546,8 +681,8 @@ function Dashboard({year,setYear,user}){
     // This-week segment breakdown (opens on tile click)
     showWeek? h("div",{className:"card",style:{marginTop:14,borderColor:"var(--azure)"}},
       h("div",{style:{display:"flex",justifyContent:"space-between",flexWrap:"wrap",gap:8,marginBottom:10,alignItems:"center"}},
-        h("div",null,h("h3",null,"This week — by customer segment"),
-          h("div",{className:"csub",style:{margin:0}},"Confirmed sales this week, grouped by segment ("+(role==="manager"?"all channels":channel)+")")),
+        h("div",null,h("h3",null,"This week ("+WM.label+") — by customer segment"),
+          h("div",{className:"csub",style:{margin:0}},(WM.fromEntry?"From weekly actuals entry":"From the last Weekly Sales Report — no weekly entry after it yet")+", grouped by segment ("+(role==="manager"?"all channels":channel)+")")),
         h("a",{onClick:()=>setShowWeek(false),style:{fontSize:12}},"Hide")),
       weekBySeg.length? h("div",{style:{display:"flex",flexDirection:"column",gap:10}},
         weekBySeg.map(s=>h("div",{key:s.ch,style:{border:"1px solid var(--line)",borderRadius:10,overflow:"hidden"}},
@@ -585,7 +720,7 @@ function Dashboard({year,setYear,user}){
         h("div",{style:{display:"flex",justifyContent:"space-between",flexWrap:"wrap",gap:8,alignItems:"flex-start"}},
           h("div",null,
             h("h3",null, bdLabel+" — by segment & customer"),
-            h("div",{className:"csub"},"BP / FCST / Actual"+(role==="rep"?" · "+channel:"")+" · vs BP shown per segment")),
+            h("div",{className:"csub"},"BP / "+D.fcLabel+" / Actual"+(role==="rep"?" · "+channel:"")+" · vs BP shown per segment · segment BP = active plan version")),
           bdToggle),
         h("div",{className:"tbl-wrap"},
           h("table",null,
@@ -608,7 +743,7 @@ function Dashboard({year,setYear,user}){
                   // customer detail rows (no vs BP — rolls up to segment)
                   h("tr",{key:"seg"+si+"c"+i},
                     h("td",{style:{paddingLeft:24,color:"var(--muted)"}}, r.c),
-                    h("td",{className:"tnum",style:{textAlign:"right",color:"var(--muted)"}}, Math.round(r.bp).toLocaleString()),
+                    h("td",{className:"tnum",style:{textAlign:"right",color:"var(--muted)"}}, r.bp? Math.round(r.bp).toLocaleString() : "—"),
                     h("td",{className:"tnum",style:{textAlign:"right",color:"var(--blue)"}}, Math.round(r.fc).toLocaleString()),
                     h("td",{className:"tnum",style:{textAlign:"right",fontWeight:600}}, Math.round(r.ac).toLocaleString()),
                     h("td",{className:"tnum",style:{textAlign:"right",color:"var(--muted)"}}, "—"))
@@ -625,10 +760,10 @@ function Dashboard({year,setYear,user}){
       // EV monthly chart
       h("div",{className:"card"},
         h("div",{style:{display:"flex",justifyContent:"space-between",flexWrap:"wrap",gap:8,marginBottom:12}},
-          h("div",null,h("h3",null,"EV Monthly — BP vs DM vs Actual"),h("div",{className:"csub",style:{margin:0}},"units · "+year)),
+          h("div",null,h("h3",null,"EV Monthly — BP vs "+D.fcLabel+" vs Actual"),h("div",{className:"csub",style:{margin:0}},"units · "+year)),
           h("div",{className:"legend"},
             h("span",null,h("i",{style:{background:"var(--blue-pale)"}}),"BP"),
-            h("span",null,h("i",{style:{background:"var(--blue)"}}),"DM"),
+            h("span",null,h("i",{style:{background:"var(--blue)"}}),D.fcLabel),
             h("span",null,h("i",{style:{background:"var(--sun)"}}),"Actual"),
             h("span",null,h("i",{style:{background:"var(--indigo)",width:14,height:3,borderRadius:2}}),"Actual trend"))),
         // single SVG: BP/DM/Actual bars + Actual trend line (exact alignment)
@@ -643,7 +778,7 @@ function Dashboard({year,setYear,user}){
           const path=pts.map((p,k)=>(k?"L":"M")+p[0].toFixed(1)+" "+p[1].toFixed(1)).join(" ");
           return h("svg",{viewBox:"0 0 "+W+" "+H,width:"100%",style:{display:"block"},preserveAspectRatio:"none"},
             MONTHS.map((mm,i)=>h("g",{key:i},
-              bar(i,bp[i],"var(--blue-pale)",0), bar(i,dm[i],"var(--blue)",1), bar(i,ac[i],"var(--sun)",2),
+              bar(i,bp[i],"var(--blue-pale)",0), bar(i,fcst[i],"var(--blue)",1), bar(i,ac[i],"var(--sun)",2),
               i===m? h("rect",{x:padL+iw*i,y:padT,width:iw,height:plotH,fill:"var(--azure)",opacity:.06}):null,
               h("text",{x:cx(i),y:H-padB+14,textAnchor:"middle",fontSize:9.5,
                 fill:i===m?"var(--azure)":"var(--muted)",fontWeight:i===m?700:400}, mm),
@@ -709,7 +844,7 @@ function WeeklyEntry({user,year}){
   const pkey = eprod==="MX Pro" ? "mxpro" : "mx7";
   const weeks = weeksOfMonth(year, emonth);
   // customer list for entry: existing sales customers + any already in weekly for this year
-  const base = custFor(year).map(r=>({c:r.c,ch:r.ch}));
+  const base = custBase(year).map(r=>({c:r.c,ch:r.ch}));
   const wkYear = WEEKLY[String(year)]||[];
   wkYear.forEach(w=>{ if(!base.some(b=>b.c===w.c&&b.ch===w.ch)) base.push({c:w.c,ch:w.ch}); });
   // rows the Manager removed from this entry list (kept in this browser; the Sales customer list is not touched)
@@ -745,10 +880,11 @@ function WeeklyEntry({user,year}){
     custs.forEach(r=> weeks.forEach(w=>{
       rows.push({year:String(year), c:r.c, ch:r.ch, product:pkey, we:w.we, units:weeklyUnits(year,r.c,r.ch,pkey,w.we)});
     }));
-    const res=await pushToSheet("weekly",{rows});
+    if(!rows.length){ setSaving(false); alert("Nothing to save for "+MONTHS[emonth]+"."); return; }
+    const res=await saveToSheet("weekly",{rows});
     setSaving(false);
-    alert(res.ok ? ("Saved weekly actuals for "+MONTHS[emonth]+" "+year+" ("+eprod+").")
-                 : ("Saved locally.\n\n"+(res.demo?"Demo mode — set LIVE=true to write to the Sheet.":"Sheet write failed: "+(res.error||"unknown"))));
+    alert(res.ok ? ("Saved weekly actuals for "+MONTHS[emonth]+" "+year+" ("+eprod+") to the Google Sheet.")
+                 : failMsg(res,"Weekly actuals · "+MONTHS[emonth]+" "+year+" · "+eprod));
     setDirty(0);
   };
 
@@ -756,7 +892,7 @@ function WeeklyEntry({user,year}){
     h("div",{style:{padding:"13px 16px",display:"flex",flexWrap:"wrap",gap:10,alignItems:"center"}},
       h("div",null,
         h("h3",{style:{margin:0}},"Weekly actuals entry"),
-        h("div",{className:"csub",style:{margin:0}},"Enter Actual units by customer, week by week. Weeks roll up into the month total. "+eprod+" · "+MONTHS[emonth]+" "+year)),
+        h("div",{className:"csub",style:{margin:0}},"Enter Actual units by customer, week by week. Weeks after w/e 29 Nov (WK48 report) add to the month in Sales, Dashboard and Performance. "+eprod+" · "+MONTHS[emonth]+" "+year)),
       h("div",{style:{marginLeft:"auto",display:"flex",gap:10,alignItems:"center",flexWrap:"wrap"}},
         h("select",{value:emonth,onChange:e=>setEmonth(+e.target.value)},
           MONTHS.map((mm,i)=>h("option",{key:i,value:i}, mm+" "+year))),
@@ -830,7 +966,12 @@ function SalesTab({user,year}){
   useWeekly(); // re-render when weekly actuals change
   const all=custFor(year);
   // product-filtered view of each customer's bp/fc/ac
-  const pv=(r,f)=> prod==="All" ? r[f] : splitByProduct(r[f], r.ch)[PKEY[prod]];
+  // weekly-entered actuals carry their real product; only the older monthly totals are split by ratio
+  const pv=(r,f)=>{
+    if(prod==="All") return r[f];
+    if(f==="ac" && r.wk){ const k=PKEY[prod], rest=splitByProduct(r.ac.map((v,i)=>v-r.wk[i]), r.ch)[k];
+      return rest.map((v,i)=>v+(k==="mxpro"?r.wkPro[i]:r.wk7[i])); }
+    return splitByProduct(r[f], r.ch)[PKEY[prod]]; };
   const rows = all.filter(r=> role==="rep" ? r.ch===channel : (chFilter==="all"||r.ch===chFilter));
   const m=selM;
   const price=priceFor(prod);
@@ -969,9 +1110,9 @@ function PipelineTab({user,year}){
   const annual=(d)=> sum(pm(d.m,"All"));
 
   const save=async ()=>{
-    const r = await pushToSheet("pipeline", { year:String(pyear), rows: pipe.map(d=>({c:d.c,ch:d.ch,stage:d.stage,isNew:d.isNew,m:d.m})) });
+    const r = await saveToSheet("pipeline", { year:String(pyear), rows: pipe.map(d=>({c:d.c,ch:d.ch,stage:d.stage,isNew:d.isNew,m:d.m})) });
     alert(r.ok ? ("Saved "+dirty+" change(s) to Pipeline_"+pyear+".")
-               : ("Saved "+dirty+" change(s) locally.\n\n"+(r.demo?"Demo mode — set LIVE=true and paste the Web App URL to write to the Sheet.":"Sheet write failed: "+(r.error||"unknown"))));
+               : failMsg(r,"Pipeline "+pyear));
     setDirty(0);
   };
   const setDealStage=(d,v)=>{ d.stage=v; setDirty(x=>x+1); bumpPipe(); };
@@ -1151,11 +1292,11 @@ function FcstTab({user,year}){
     const years=Object.keys(touched).length?Object.keys(touched):[String(fyear)];
     let ok=true, msg=[];
     for(const yr of years){
-      const r=await pushToSheet("pipeline",{ year:String(yr), rows: pipeFor(yr).map(d=>({c:d.c,ch:d.ch,stage:d.stage,isNew:d.isNew,m:d.m})) });
-      if(!r.ok){ ok=false; msg.push("Pipeline_"+yr+": "+(r.demo?"demo mode":(r.error||"failed"))); }
+      const r=await saveToSheet("pipeline",{ year:String(yr), rows: pipeFor(yr).map(d=>({c:d.c,ch:d.ch,stage:d.stage,isNew:d.isNew,m:d.m})) });
+      if(!r.ok){ ok=false; msg.push("Pipeline_"+yr+": "+(r.demo?"demo mode":(r.error||"failed"))+(r.kept?" — kept in this browser":" — NOT kept")); }
     }
     setSaving(false); if(ok) setTouched({});
-    alert(ok? ("Saved forecast to Pipeline_"+years.join(" & ")+".") : ("Some saves failed:\n"+msg.join("\n")));
+    alert(ok? ("Saved forecast to Pipeline_"+years.join(" & ")+".") : ("Not saved to the Google Sheet:\n"+msg.join("\n")+"\n\nKept copies stay after a refresh — use \"Retry now\" in the yellow banner."));
   };
   const head=(mi)=>{ const st=status(fyear,mi);
     return st==="closed"?"Fixed":st==="fixed"?"Fixed":st==="fixing"?"Fix by "+FIX_DEADLINE.getDate()+" "+MONTHS[FIX_DEADLINE.getMonth()].slice(0,3):"Open"; };
@@ -1457,7 +1598,12 @@ function PerfTab({user,year}){
   const price=priceFor(prod);
   const isMonth = period!=="ytd";
   const m = isMonth ? +period : CUR_MONTH; // month in focus (for month view) or latest actual (ytd)
-  const pv=(r,f)=> prod==="All" ? r[f] : splitByProduct(r[f], r.ch)[PKEY[prod]];
+  // weekly-entered actuals carry their real product; only the older monthly totals are split by ratio
+  const pv=(r,f)=>{
+    if(prod==="All") return r[f];
+    if(f==="ac" && r.wk){ const k=PKEY[prod], rest=splitByProduct(r.ac.map((v,i)=>v-r.wk[i]), r.ch)[k];
+      return rest.map((v,i)=>v+(k==="mxpro"?r.wkPro[i]:r.wk7[i])); }
+    return splitByProduct(r[f], r.ch)[PKEY[prod]]; };
   const fmt=v=> unit==="value" ? gbpK(v*price) : Math.round(v).toLocaleString();
   const ytdTo=(arr,to)=>{ let s=0; for(let i=0;i<=to;i++) s+=arr[i]||0; return s; };
 
@@ -1707,7 +1853,10 @@ function SettingsTab({user}){
     h("div",{className:"card",style:{marginBottom:14}},
       h("h3",null,"Data connection"),
       h("div",{className:"csub"},"The console reads and writes to one Google Sheet via an Apps Script Web App."),
-      row("Google Sheet", h("span",{className:"badge",style:{background:"var(--good-bg)",color:"var(--good)",borderColor:"var(--good)"}},"● connected (demo)"), "Native Google Sheet — required for write-back"),
+      row("Google Sheet", LOAD_STATE==="live"
+        ? h("span",{className:"badge",style:{background:"var(--good-bg)",color:"var(--good)",borderColor:"var(--good)"}},"● connected — loaded on open")
+        : h("span",{className:"badge",style:{background:"var(--bad-bg,#fdecea)",color:"var(--bad)",borderColor:"var(--bad)"}}, LOAD_STATE==="failed"?"● not reached — showing built-in data":"● not connected (demo)"),
+        "Native Google Sheet — required for write-back"),
       row("Apps Script Web App", h("span",{className:"badge"},"deploy URL set at go-live"), "Receives console edits and writes rows"),
       row("Refresh", h("span",{className:"muted",style:{fontSize:12}},"on load + manual"), "Published CSV is re-read when the console opens")
     ),
@@ -1807,6 +1956,7 @@ function App(){
           ThemeToggle,
           h("span",{className:"badge"}, role==="manager"?"Manager · all channels":(user.name+" · "+channel)))),
       h("div",{className:"content"},
+        h(PendingBanner),
         tab==="dashboard" ? h(Welcome,{user}) : null,
         body)
     )
@@ -1820,7 +1970,7 @@ const _root = ReactDOM.createRoot(document.getElementById("root"));
 function _render(){ var o=document.getElementById("_loading"); if(o) o.remove(); _root.render(h(App)); }
 
 async function boot(){
-  if(!LIVE || !API_URL || API_URL.indexOf("PASTE_")===0){ _render(); return; }
+  if(!LIVE || !API_URL || API_URL.indexOf("PASTE_")===0){ applyPending(); _render(); return; }
   // show a tiny loading overlay (outside #root so React fully owns #root on render)
   try{ var ov=document.createElement("div"); ov.id="_loading";
     ov.style.cssText="position:fixed;inset:0;display:flex;align-items:center;justify-content:center;color:var(--muted);font:14px system-ui;background:var(--bg);z-index:50";
@@ -1828,6 +1978,7 @@ async function boot(){
   try{
     const res = await fetch(API_URL, { method:"GET" });
     const data = await res.json();
+    LOAD_STATE = "live";
 
     // --- Config → prices / dates ---
     const cfg = data.config||{};
@@ -1911,8 +2062,10 @@ async function boot(){
     }
   }catch(err){
     // network/JSON failure → keep sample data, let the user know once
+    LOAD_STATE = "failed";
     try{ console.error("Live load failed, using sample:", err); }catch(e){}
   }
+  applyPending();
   _render();
 }
 boot();

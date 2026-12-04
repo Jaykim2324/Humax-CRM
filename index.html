@@ -172,7 +172,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v2.9 · 2026-12-04"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v3.0 · 2026-12-04"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -337,6 +337,8 @@ function pipeFor(year){
 /* Sales customers are kept per year (live data comes from Sales_<year> tabs).
    Years without live data fall back to the demo customers so the UI isn't blank. */
 const SALES_BY_YEAR = {};
+// Units by customer × model SKU (Weekly Sales Report WK48, Jan–Nov 2026). Months not in here show as "SKU not recorded".
+const SKU_BY_YEAR = {"2026":[{"c":"CEF","ch":"Retail","sku":"MX7 7.5m","ac":[0,0,0,0,0,8,0,0,4,0,0,0]},{"c":"CEF","ch":"Retail","sku":"MX7 5m","ac":[1,0,0,1,1,4,0,1,3,0,1,0]},{"c":"CEF","ch":"Retail","sku":"MX7 Socket","ac":[0,0,1,0,3,14,0,0,3,0,0,0]},{"c":"Yesss","ch":"Retail","sku":"MX7 7.5m","ac":[2,1,5,1,6,1,5,0,2,2,2,0]},{"c":"Yesss","ch":"Retail","sku":"MX7 5m","ac":[4,1,9,4,3,6,3,0,5,0,0,0]},{"c":"Yesss","ch":"Retail","sku":"MX7 Socket","ac":[6,7,20,3,9,0,4,0,3,0,0,0]},{"c":"Kelvelec","ch":"Retail","sku":"EQ7 4m","ac":[0,0,0,0,0,1,0,0,1,0,0,0]},{"c":"Kelvelec","ch":"Retail","sku":"EQ7 7m","ac":[2,2,0,4,2,1,0,0,3,1,0,0]},{"c":"Kelvelec","ch":"Retail","sku":"MX7 7.5m","ac":[0,0,0,0,0,0,0,0,0,4,4,0]},{"c":"Kelvelec","ch":"Retail","sku":"MX7 Socket","ac":[0,0,0,0,0,0,10,0,0,0,0,0]},{"c":"Stearn","ch":"Retail","sku":"MX7 7.5m","ac":[0,0,0,16,6,0,2,0,0,6,0,0]},{"c":"Stearn","ch":"Retail","sku":"MX7 5m","ac":[0,0,0,16,6,0,4,0,0,5,0,0]},{"c":"Stearn","ch":"Retail","sku":"MX7 Socket","ac":[0,0,0,16,6,0,0,0,7,12,0,0]},{"c":"Argos","ch":"Retail","sku":"EQ7 4m","ac":[0,0,0,0,1,1,2,1,0,0,0,0]},{"c":"Argos","ch":"Retail","sku":"EQ7 7m","ac":[0,0,0,0,0,0,0,0,0,0,1,0]},{"c":"Argos","ch":"Retail","sku":"MX7 7.5m","ac":[0,0,0,0,0,1,1,1,3,0,1,0]},{"c":"Argos","ch":"Retail","sku":"MX7 5m","ac":[0,0,0,0,0,0,0,1,0,0,0,0]},{"c":"Argos","ch":"Retail","sku":"MX7 Socket","ac":[0,0,0,0,0,0,2,0,1,0,1,0]},{"c":"Humax Direct (online)","ch":"eCommerce","sku":"EQ7 4m","ac":[0,1,0,0,0,0,0,0,0,0,0,0]},{"c":"Humax Direct (online)","ch":"eCommerce","sku":"MX7 7.5m","ac":[1,2,0,2,0,0,2,1,1,1,2,0]},{"c":"Humax Direct (online)","ch":"eCommerce","sku":"MX7 5m","ac":[2,0,1,0,1,0,0,1,1,0,0,0]},{"c":"Humax Direct (online)","ch":"eCommerce","sku":"MX7 Socket","ac":[2,0,1,1,4,0,0,1,0,0,0,0]},{"c":"BYD Harmony","ch":"Automotive","sku":"MX7 7.5m","ac":[0,0,0,2,9,5,9,2,3,3,2,0]},{"c":"BYD Harmony","ch":"Automotive","sku":"MX7 5m","ac":[0,0,0,4,3,5,3,5,1,1,0,0]},{"c":"BYD Harmony","ch":"Automotive","sku":"MX7 Socket","ac":[0,0,0,8,5,13,5,4,2,3,1,0]},{"c":"ETC (B2B)","ch":"Automotive","sku":"MX7 7.5m","ac":[5,3,0,0,0,7,0,0,0,0,8,0]},{"c":"ETC (B2B)","ch":"Automotive","sku":"MX7 5m","ac":[18,0,0,0,0,0,0,0,0,0,4,0]},{"c":"ETC (B2B)","ch":"Automotive","sku":"MX7 Socket","ac":[30,0,0,0,0,0,0,0,0,0,38,0]}]};
 const DEMO_SALES = new Set(["Yesss|[21,9,10,27,31,53,70,88,19,22,0,0]","CEF|[1,0,1,1,4,26,0,1,10,25,0,0]","Argos|[0,1,2,3,5,2,5,2,0,1,0,0]","BYD Harmony|[53,3,0,20,54,44,108,126,29,31,0,0]","BYD CG|[0,0,0,0,25,25,25,0,0,0,0,0]","Novuna|[0,0,0,0,0,0,0,0,32,38,0,0]","ChargedEV|[30,3,0,0,0,7,0,0,10,20,0,0]","Online (reseller)|[0,0,2,1,3,2,3,2,5,5,0,0]","eCommerce store|[4,3,2,9,9,10,10,9,10,11,0,0]"]); // {2025:[...customers], 2026:[...], ...} filled at boot in LIVE mode
 function custFor(year){
   const y = SALES_BY_YEAR[year] || SALES_BY_YEAR[String(year)];
@@ -451,10 +453,25 @@ function Dashboard({year,setYear,user}){
     return {ch, n:rows.length, u:rows.reduce((a,x)=>a+x.u,0), r:rows.reduce((a,x)=>a+x.r,0)*1000, rows}; })
     .filter(s=>s.u>0);
   // selected-month customer detail (replaces the old this-week table; week lives in the tile panel)
+  // breakdown period: the selected month, year to date, or the whole year (Total)
+  const [bdp,setBdp]=useState("month");
+  const range = bdp==="month" ? [m] : bdp==="ytd" ? MONTHS.map((_,i)=>i).filter(i=>i<=m) : MONTHS.map((_,i)=>i);
+  const rsum = arr => range.reduce((a,i)=>a+(arr[i]||0),0);
+  const bdLabel = bdp==="month" ? MONTHS[m]+" "+year : bdp==="ytd" ? "YTD Jan–"+MONTHS[m]+" "+year : "Total "+year+" (Jan–Dec)";
   const monthCust = custFor(year)
     .filter(r=> role==="rep" ? r.ch===channel : true)
-    .map(r=>({c:r.c, ch:r.ch, bp:(r.bp[m]||0), fc:(r.fc[m]||0), ac:(r.ac[m]||0)}))
+    .map(r=>({c:r.c, ch:r.ch, bp:rsum(r.bp), fc:rsum(r.fc), ac:rsum(r.ac)}))
     .sort((a,b)=>b.ac-a.ac);
+  // pies: units by model SKU, by segment, by customer (actuals in the period)
+  const skuRows=(SKU_BY_YEAR[String(year)]||[]).filter(r=> role==="rep" ? r.ch===channel : true);
+  const bySku={}; skuRows.forEach(r=>{ bySku[r.sku]=(bySku[r.sku]||0)+rsum(r.ac); });
+  const acTotal=monthCust.reduce((a,r)=>a+r.ac,0);
+  const skuKnown=Object.values(bySku).reduce((a,v)=>a+v,0);
+  if(acTotal-skuKnown>0) bySku["SKU not recorded"]=acTotal-skuKnown;
+  const pieSku=Object.entries(bySku).map(([l,v])=>({l,v})).filter(x=>x.v>0).sort((a,b)=>b.v-a.v);
+  const pieSeg=CHANNELS.map(ch=>({l:ch,v:monthCust.filter(r=>r.ch===ch).reduce((a,r)=>a+r.ac,0),color:CH_COLOR[ch]})).filter(x=>x.v>0);
+  const custSorted=monthCust.filter(r=>r.ac>0).map(r=>({l:r.c,v:r.ac}));
+  const pieCust=custSorted.length>7 ? custSorted.slice(0,6).concat([{l:"Others ("+(custSorted.length-6)+")",v:custSorted.slice(6).reduce((a,x)=>a+x.v,0)}]) : custSorted;
   const mcTot={bp:monthCust.reduce((a,r)=>a+r.bp,0), fc:monthCust.reduce((a,r)=>a+r.fc,0), ac:monthCust.reduce((a,r)=>a+r.ac,0)};
   // group customers under their segment; achievement (vs BP) is shown at segment level, not per customer
   const monthSegs = (role==="rep"?[channel]:CHANNELS)
@@ -463,6 +480,10 @@ function Dashboard({year,setYear,user}){
         bp:rows.reduce((a,r)=>a+r.bp,0), fc:rows.reduce((a,r)=>a+r.fc,0), ac:rows.reduce((a,r)=>a+r.ac,0)}; })
     .filter(s=>s.rows.length || s.bp>0);
 
+  const bdToggle=h("div",{className:"seg"},
+    h("button",{className:bdp==="month"?"on":"",onClick:()=>setBdp("month")}, MONTHS[m].slice(0,3)),
+    h("button",{className:bdp==="ytd"?"on":"",onClick:()=>setBdp("ytd")},"YTD"),
+    h("button",{className:bdp==="year"?"on":"",onClick:()=>setBdp("year")},"Total year"));
   // chart max
   const tMax=Math.max(1,...MONTHS.map((_,i)=>Math.max(bp[i],dm[i],ac[i])));
   // actual-trend line points (through current month, this year)
@@ -537,10 +558,25 @@ function Dashboard({year,setYear,user}){
     ):null,
 
     // two-col: this-week by customer + EV monthly chart
+    h("div",{className:"card",style:{marginTop:14}},
+      h("div",{style:{display:"flex",justifyContent:"space-between",flexWrap:"wrap",gap:8,alignItems:"flex-start",marginBottom:6}},
+        h("div",null,
+          h("h3",null,"Units sold — "+bdLabel),
+          h("div",{className:"csub",style:{margin:0}},"Actual units by model SKU, segment and customer"+(role==="rep"?" · "+channel:""))),
+        bdToggle),
+      acTotal? h("div",{style:{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(260px,1fr))",gap:18,marginTop:8}},
+        h(Donut,{title:"By model SKU",items:pieSku,total:acTotal}),
+        h(Donut,{title:"By segment",items:pieSeg,total:acTotal}),
+        h(Donut,{title:"By customer",items:pieCust,total:acTotal}))
+      : h("div",{className:"muted",style:{padding:"22px",textAlign:"center"}},"No actual units recorded for "+bdLabel+".")
+    ),
     h("div",{className:"grid",style:{gridTemplateColumns:"1fr",marginTop:14}},
       h("div",{className:"card"},
-        h("h3",null, MONTHS[m]+" "+year+" — by segment & customer"),
-        h("div",{className:"csub"},"BP / FCST / Actual for the selected month"+(role==="rep"?" · "+channel:"")+" · vs BP shown per segment"),
+        h("div",{style:{display:"flex",justifyContent:"space-between",flexWrap:"wrap",gap:8,alignItems:"flex-start"}},
+          h("div",null,
+            h("h3",null, bdLabel+" — by segment & customer"),
+            h("div",{className:"csub"},"BP / FCST / Actual"+(role==="rep"?" · "+channel:"")+" · vs BP shown per segment")),
+          bdToggle),
         h("div",{className:"tbl-wrap"},
           h("table",null,
             h("thead",null,h("tr",null,
@@ -569,7 +605,7 @@ function Dashboard({year,setYear,user}){
                 ))))
                 : [h("tr",{key:"empty"},h("td",{colSpan:5,className:"muted",style:{textAlign:"center",padding:"18px"}},"No customer data for "+MONTHS[m]))],
               h("tr",{className:"tot"},
-                h("td",null,"Total "+MONTHS[m]),
+                h("td",null,"Total — "+bdLabel),
                 h("td",{className:"tnum",style:{textAlign:"right"}}, Math.round(mcTot.bp).toLocaleString()),
                 h("td",{className:"tnum",style:{textAlign:"right"}}, Math.round(mcTot.fc).toLocaleString()),
                 h("td",{className:"tnum",style:{textAlign:"right"}}, Math.round(mcTot.ac).toLocaleString()),
@@ -609,6 +645,32 @@ function Dashboard({year,setYear,user}){
       )
     )
   );
+}
+// donut chart with a legend: units and share per slice
+const PIE_COLORS=["#0b3a75","#0bb3a2","#e0a800","#6b5fb5","#2f6fb0","#d0643b","#7aa95c","#9aa7b8"];
+function Donut({title,items,total}){
+  const R=62, r=38, C=80; let a0=-Math.PI/2;
+  const col=(it,i)=> it.color || (it.l==="SKU not recorded"||it.l.startsWith("Others")? "#c3ccd6" : PIE_COLORS[i%PIE_COLORS.length]);
+  const arcs=items.map((it,i)=>{ const frac=it.v/total; const a1=a0+frac*Math.PI*2;
+    const big=frac>0.5?1:0, p=(ang,rad)=>[C+rad*Math.cos(ang),C+rad*Math.sin(ang)];
+    const [x0,y0]=p(a0,R),[x1,y1]=p(a1,R),[x2,y2]=p(a1,r),[x3,y3]=p(a0,r);
+    const d = frac>=0.9999
+      ? "M"+(C-R)+" "+C+"A"+R+" "+R+" 0 1 1 "+(C+R)+" "+C+"A"+R+" "+R+" 0 1 1 "+(C-R)+" "+C+"M"+(C-r)+" "+C+"A"+r+" "+r+" 0 1 0 "+(C+r)+" "+C+"A"+r+" "+r+" 0 1 0 "+(C-r)+" "+C+"Z"
+      : "M"+x0+" "+y0+"A"+R+" "+R+" 0 "+big+" 1 "+x1+" "+y1+"L"+x2+" "+y2+"A"+r+" "+r+" 0 "+big+" 0 "+x3+" "+y3+"Z";
+    a0=a1; return h("path",{key:i,d,fill:col(it,i),stroke:"var(--surface)",strokeWidth:1.5,fillRule:"evenodd"},h("title",null,it.l+": "+it.v+" units")); });
+  return h("div",{style:{display:"flex",gap:14,alignItems:"center",minWidth:0}},
+    h("div",{style:{flex:"none",textAlign:"center"}},
+      h("div",{style:{fontSize:12,fontWeight:700,marginBottom:4}},title),
+      h("svg",{viewBox:"0 0 160 160",width:150,height:150,role:"img","aria-label":title},
+        arcs,
+        h("text",{x:C,y:C-2,textAnchor:"middle",fontSize:20,fontWeight:700,fill:"var(--ink)"}, total.toLocaleString()),
+        h("text",{x:C,y:C+15,textAnchor:"middle",fontSize:10,fill:"var(--muted)"},"units"))),
+    h("div",{style:{flex:1,minWidth:0,display:"flex",flexDirection:"column",gap:5,fontSize:12}},
+      items.map((it,i)=>h("div",{key:i,style:{display:"flex",alignItems:"center",gap:6,minWidth:0}},
+        h("span",{style:{width:9,height:9,borderRadius:2,background:col(it,i),flex:"none"}}),
+        h("span",{style:{flex:1,minWidth:0,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"},title:it.l}, it.l),
+        h("span",{className:"tnum",style:{fontWeight:600}}, it.v.toLocaleString()),
+        h("span",{className:"tnum muted",style:{width:34,textAlign:"right"}}, Math.round(it.v/total*100)+"%")))));
 }
 function Tile({l,v,d,up}){ return h("div",{className:"tile"},
   h("div",{className:"tl"},l), h("div",{className:"tv tnum"},v),

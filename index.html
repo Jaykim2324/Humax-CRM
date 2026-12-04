@@ -172,7 +172,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v2.2 · 2026-12-02"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v2.3 · 2026-12-04"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Simon",Automotive:"Matthew","Installer/Reseller":"Niall",eCommerce:"Sabby"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -247,13 +247,12 @@ const SAMPLE = {
   // monthly totals per year: BP / DM / Actual (units)
   years:{
     2025:{ bp:[60,55,70,80,95,110,120,130,140,150,160,170], dm:[58,52,66,76,90,104,112,122,130,140,150,158], ac:[55,50,64,72,88,100,108,118,126,135,146,150] },
-    2026:{ bp:[75,25,40,90,105,195,275,345,70,75,80,90], dm:[71,19,38,86,100,190,270,340,65,70,72,80], ac:[72,17,30,71,63,67,79,54,61,79,0,0] },
+    2026:{ bp:[72,17,35,115,347,461,635,782,1015,1439,1692,1778], dm:[71,19,38,86,100,190,270,340,390,510,525,587], ac:[73,17,37,78,65,67,52,18,43,38,65,0] }, // KPI & DM: Sales Dashboard · Actual: Weekly Sales Report WK48 (to Nov)
     2027:{ bp:[102,88,160,216,245,311,355,430,480,555,575,642], dm:[0,0,0,0,0,0,0,0,0,0,0,0], ac:[0,0,0,0,0,0,0,0,0,0,0,0] }
   },
   // this-week by customer (demo) — with channel for rep filtering
-  week:[ {c:"BYD Harmony",ch:"Automotive",u:8,r:3.1}, {c:"Yesss",ch:"Retail",u:6,r:2.3},
-         {c:"ChargedEV",ch:"Installer/Reseller",u:5,r:1.9}, {c:"CEF",ch:"Retail",u:4,r:1.5},
-         {c:"Online store",ch:"eCommerce",u:3,r:1.1} ],
+  // WK48 units by customer (Weekly Sales Report), £k at MX7 blended price
+  week:[{"c":"ETC (B2B)","ch":"Automotive","u":50,"r":19.2}],
   // pipeline deals — segment × status, with MONTHLY expected quantities (m[12]).
   // stage ∈ Suspect|Prospect|Proposal|Contract|FCST|Live. m[] = expected units by month (Jan..Dec).
   // Annual FCST = sum(m). For FCST/Live deals, the current month + next 2 feed the FCST tab's 3-month view.
@@ -283,14 +282,7 @@ const SAMPLE = {
   // MX7 = Home charger, MX Pro = Commercial 22kW. Each year keeps its own version history;
   // within a year the whole plan re-compares against that year's active version.
   bpVersions:{
-    2026:[
-      { v:1, date:"2025-11-10", note:"2026 plan — locked at year start", active:true,
-        data:{
-          "Retail":             {mx7:[48,20,32,72,84,156,220,276,56,60,64,72], mxpro:[12,5,8,18,21,39,55,69,14,15,16,18]},
-          "Automotive":         {mx7:[20,10,15,30,35,70,95,125,25,25,25,28], mxpro:[18,8,12,24,28,56,76,100,20,20,20,22]},
-          "Installer/Reseller": {mx7:[8,3,4,9,10,18,24,30,7,8,8,9], mxpro:[3,1,2,4,4,8,10,13,3,3,3,4]},
-          "eCommerce":          {mx7:[6,2,3,8,9,16,22,27,6,6,7,7], mxpro:[1,0,1,1,1,2,3,3,1,1,1,1]} } },
-    ],
+    2026:[{"v":1,"date":"2026-07-01","note":"2026 KPI (New Plan) — from Sales Dashboard. Retail Commercial / B2B Commercial = MX Pro","active":true,"data":{"Retail":{"mx7":[14,11,33,76,214,301,391,463,541,603,716,659],"mxpro":[0,0,0,0,9,10,10,10,45,90,160,190]},"Automotive":{"mx7":[53,3,0,20,105,130,210,270,345,555,575,540],"mxpro":[0,0,0,0,0,0,0,15,60,160,210,360]},"Installer/Reseller":{"mx7":[0,0,0,0,0,0,0,0,0,0,0,0],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]},"eCommerce":{"mx7":[5,3,2,19,19,20,24,24,24,31,31,29],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}}},{"v":2,"date":"2026-11-30","note":"Demand Plan re-forecast (DM) — from Sales Dashboard","active":false,"data":{"Retail":{"mx7":[14,11,33,76,90,131,150,200,230,250,250,280],"mxpro":[0,0,0,0,0,0,0,0,0,30,30,42]},"Automotive":{"mx7":[53,3,0,0,0,49,110,130,150,170,180,200],"mxpro":[0,0,0,0,0,0,0,0,0,50,50,50]},"Installer/Reseller":{"mx7":[0,0,0,0,0,0,0,0,0,0,0,0],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]},"eCommerce":{"mx7":[4,5,5,10,10,10,10,10,10,10,15,15],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}}}],
     2027:[
       { v:1, date:"2026-09-15", note:"Initial 2027 plan — bottom-up from channel owners", active:false,
         data:{
@@ -307,29 +299,11 @@ const SAMPLE = {
     ],
   },
   // FCST monthly totals (3-month) for current year
-  fcst2026:[72,71,115,347,461,635,782,1015,1439,76,82,90],
+  fcst2026:[71,19,38,86,100,190,270,340,390,510,525,587],
   // per-customer monthly BP / FCST / Actual (units), year 2026 demo.
   // Actual filled Jan..Oct (idx 0..9), later months 0. FCST only meaningful for near months.
-  customers:[
-    {c:"Yesss",ch:"Retail",
-      bp:[20,8,12,26,30,55,75,95,20,22,24,26], fc:[19,7,11,24,28,52,72,92,18,20,22,24], ac:[21,9,10,27,31,53,70,88,19,22,0,0]},
-    {c:"CEF",ch:"Retail",
-      bp:[1,0,1,1,4,26,0,1,10,25,20,0], fc:[1,0,1,1,4,24,0,1,9,24,20,0], ac:[1,0,1,1,4,26,0,1,10,25,0,0]},
-    {c:"Argos",ch:"Retail",
-      bp:[0,1,2,3,5,2,5,2,0,1,2,2], fc:[0,1,2,3,5,2,5,2,0,1,2,2], ac:[0,1,2,3,5,2,5,2,0,1,0,0]},
-    {c:"BYD Harmony",ch:"Automotive",
-      bp:[53,3,0,20,55,45,110,130,30,35,30,30], fc:[50,3,0,18,52,43,108,128,28,32,28,28], ac:[53,3,0,20,54,44,108,126,29,31,0,0]},
-    {c:"BYD CG",ch:"Automotive",
-      bp:[0,0,0,0,25,25,25,25,25,25,25,25], fc:[0,0,0,0,24,24,24,0,0,0,0,0], ac:[0,0,0,0,25,25,25,0,0,0,0,0]},
-    {c:"Novuna",ch:"Automotive",
-      bp:[0,0,0,0,0,0,0,0,0,0,0,0], fc:[0,0,0,0,0,0,0,0,30,40,40,40], ac:[0,0,0,0,0,0,0,0,32,38,0,0]},
-    {c:"ChargedEV",ch:"Installer/Reseller",
-      bp:[30,3,0,0,0,7,0,0,10,20,20,20], fc:[28,3,0,0,0,7,0,0,9,20,20,20], ac:[30,3,0,0,0,7,0,0,10,20,0,0]},
-    {c:"Online (reseller)",ch:"Installer/Reseller",
-      bp:[0,0,2,1,3,2,3,2,5,5,5,5], fc:[0,0,2,1,3,2,3,2,5,5,5,5], ac:[0,0,2,1,3,2,3,2,5,5,0,0]},
-    {c:"eCommerce store",ch:"eCommerce",
-      bp:[5,3,2,10,10,10,10,10,10,10,15,15], fc:[4,3,2,9,10,10,10,10,10,10,14,14], ac:[4,3,2,9,9,10,10,9,10,11,0,0]},
-  ]
+  // 2026 actual units by customer (Weekly Sales Report WK48, Jan–Nov; EQ7 counted with MX7). Per-customer BP not set.
+  customers:[{"c":"CEF","ch":"Retail","bp":[0,0,0,0,0,0,0,0,0,0,0,0],"fc":[0,0,0,0,0,0,0,0,0,0,0,0],"ac":[1,0,1,1,4,26,0,1,10,0,1,0]},{"c":"Yesss","ch":"Retail","bp":[0,0,0,0,0,0,0,0,0,0,0,0],"fc":[0,0,0,0,0,0,0,0,0,0,0,0],"ac":[12,9,34,8,18,7,12,0,10,2,2,0]},{"c":"Kelvelec","ch":"Retail","bp":[0,0,0,0,0,0,0,0,0,0,0,0],"fc":[0,0,0,0,0,0,0,0,0,0,0,0],"ac":[2,2,0,4,2,2,10,0,4,5,4,0]},{"c":"Stearn","ch":"Retail","bp":[0,0,0,0,0,0,0,0,0,0,0,0],"fc":[0,0,0,0,0,0,0,0,0,0,0,0],"ac":[0,0,0,48,18,0,6,0,7,23,0,0]},{"c":"Argos","ch":"Retail","bp":[0,0,0,0,0,0,0,0,0,0,0,0],"fc":[0,0,0,0,0,0,0,0,0,0,0,0],"ac":[0,0,0,0,1,2,5,3,4,0,3,0]},{"c":"Humax Direct (online)","ch":"eCommerce","bp":[0,0,0,0,0,0,0,0,0,0,0,0],"fc":[0,0,0,0,0,0,0,0,0,0,0,0],"ac":[5,3,2,3,5,0,2,3,2,1,2,0]},{"c":"BYD Harmony","ch":"Automotive","bp":[0,0,0,0,0,0,0,0,0,0,0,0],"fc":[0,0,0,0,0,0,0,0,0,0,0,0],"ac":[0,0,0,14,17,23,17,11,6,7,3,0]},{"c":"ETC (B2B)","ch":"Automotive","bp":[0,0,0,0,0,0,0,0,0,0,0,0],"fc":[0,0,0,0,0,0,0,0,0,0,0,0],"ac":[53,3,0,0,0,7,0,0,0,0,50,0]}]
 };
 
 function gbpK(n){ const a=Math.abs(n); if(a>=1e6)return "£"+(n/1e6).toFixed(2)+"M"; if(a>=1e3)return "£"+(n/1e3).toFixed(1)+"k"; return "£"+Math.round(n); }
@@ -360,7 +334,12 @@ function splitByProduct(arr, key){
 const NEW_STAGES=["Live","Contract","Awarded","Proposal","RFP","Prospect","Suspect"];
 function normStage(st){ if(st==="FCST") return "Awarded"; return NEW_STAGES.includes(st)?st:"Suspect"; }
 const PIPE_BY_YEAR = {};
-PIPE_BY_YEAR[String(CUR_YEAR)] = SAMPLE.pipeline.map(d=>({c:d.c,ch:d.ch,stage:normStage(d.stage),isNew:d.isNew, m:splitByProduct(d.m, d.ch)}));
+// Pipeline seed from HUK_Deal_Pipeline_Simulation.xlsx (Deal Pipeline + 2027 FCST sheets, Dec 2026).
+// Used when the Sheet has no pipeline yet (or only the old demo rows).
+const SEED_PIPE = {"2026":[{"c":"Stearn/Wholesaler","ch":"Retail","stage":"Live","isNew":false,"m":{"mx7":[0,0,0,0,0,0,0,0,0,0,0,0],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"eCommerce and Retailer","ch":"eCommerce","stage":"Live","isNew":false,"m":{"mx7":[0,0,0,0,0,0,0,0,0,0,0,0],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"BYD (Harmony)","ch":"Automotive","stage":"Live","isNew":false,"m":{"mx7":[0,0,0,0,0,0,0,0,0,0,0,0],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"Toyota (OCS + ETC)","ch":"Automotive","stage":"Live","isNew":false,"m":{"mx7":[0,0,0,0,0,0,0,0,0,0,50,50],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"NZHC - Electric Car Scheme","ch":"Automotive","stage":"Live","isNew":false,"m":{"mx7":[0,0,0,0,0,0,0,0,0,0,0,0],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"Fleet Operations - Fleet","ch":"Automotive","stage":"Live","isNew":false,"m":{"mx7":[0,0,0,0,0,0,0,0,0,0,0,0],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"Fleet Operations - Sal Sac","ch":"Automotive","stage":"Live","isNew":false,"m":{"mx7":[0,0,0,0,0,0,0,0,0,0,0,0],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}}],
+"2027":[{"c":"Stearn/Wholesaler","ch":"Retail","stage":"Live","isNew":false,"m":{"mx7":[50,120,180,240,180,120,240,240,240,180,180,180],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"eCommerce and Retailer","ch":"eCommerce","stage":"Live","isNew":false,"m":{"mx7":[5,30,50,50,50,50,100,100,100,100,100,100],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"BYD (Harmony)","ch":"Automotive","stage":"Live","isNew":false,"m":{"mx7":[15,20,35,30,35,40,40,35,70,65,65,50],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"Toyota (OCS + ETC)","ch":"Automotive","stage":"Live","isNew":false,"m":{"mx7":[50,50,67,30,30,30,30,30,30,30,30,30],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"NZHC - Electric Car Scheme","ch":"Automotive","stage":"Live","isNew":false,"m":{"mx7":[15,20,35,30,35,40,40,35,70,65,65,50],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"Fleet Operations - Fleet","ch":"Automotive","stage":"Live","isNew":false,"m":{"mx7":[30,40,70,60,70,80,80,70,140,130,130,100],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"Fleet Operations - Sal Sac","ch":"Automotive","stage":"Live","isNew":false,"m":{"mx7":[30,40,70,60,70,80,80,70,140,130,130,100],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"Radius","ch":"Automotive","stage":"Awarded","isNew":true,"m":{"mx7":[9,12,21,18,21,24,24,21,42,39,39,30],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"Novuna Vehicle Solution","ch":"Automotive","stage":"Awarded","isNew":true,"m":{"mx7":[15,20,35,30,35,40,40,35,70,65,65,50],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"VW Employees","ch":"Automotive","stage":"Awarded","isNew":true,"m":{"mx7":[12,16,28,24,28,32,32,28,56,52,52,40],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"Powerverse","ch":"Automotive","stage":"Contract","isNew":true,"m":{"mx7":[15,20,35,30,35,40,40,35,70,65,65,50],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"Volkswagen Group","ch":"Automotive","stage":"RFP","isNew":true,"m":{"mx7":[0,0,0,60,70,80,80,70,140,130,130,100],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"Northgate","ch":"Automotive","stage":"RFP","isNew":true,"m":{"mx7":[0,0,0,60,70,80,80,70,140,130,130,100],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"OVO","ch":"Automotive","stage":"RFP","isNew":true,"m":{"mx7":[0,0,0,0,0,175,40,35,70,65,65,50],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"Allstar","ch":"Automotive","stage":"Proposal","isNew":true,"m":{"mx7":[9,12,21,18,21,24,24,21,42,39,39,30],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"NIUKS - Dirver","ch":"Automotive","stage":"Proposal","isNew":true,"m":{"mx7":[5,5,5,5,5,5,5,5,5,5,5,5],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"Octopus Fleet","ch":"Automotive","stage":"Proposal","isNew":true,"m":{"mx7":[15,20,35,30,35,40,40,35,70,65,65,50],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"WPYC - Fleet co","ch":"Installer/Reseller","stage":"Proposal","isNew":true,"m":{"mx7":[30,40,70,60,70,80,80,70,140,130,130,100],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"Toyota - Fleet","ch":"Automotive","stage":"Proposal","isNew":true,"m":{"mx7":[30,40,70,60,70,80,80,70,140,130,130,100],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"Stearn/Wholesaler · MX Pro","ch":"Retail","stage":"Proposal","isNew":true,"m":{"mx7":[0,0,0,0,0,0,0,0,0,0,0,0],"mxpro":[0,0,0,0,10,20,30,40,50,50,50,50]}},{"c":"Mer UK · MX Pro","ch":"Automotive","stage":"RFP","isNew":true,"m":{"mx7":[0,0,0,0,0,0,0,0,0,0,0,0],"mxpro":[0,0,0,0,21,24,24,21,42,39,39,30]}},{"c":"Drax · MX Pro","ch":"Automotive","stage":"Proposal","isNew":true,"m":{"mx7":[0,0,0,0,0,0,0,0,0,0,0,0],"mxpro":[0,0,0,0,21,24,24,21,42,39,39,30]}},{"c":"Radius · MX Pro","ch":"Automotive","stage":"Proposal","isNew":true,"m":{"mx7":[0,0,0,0,0,0,0,0,0,0,0,0],"mxpro":[0,0,0,0,21,24,24,21,42,39,39,30]}},{"c":"Novuna Vehicle Solution · MX Pro","ch":"Automotive","stage":"Proposal","isNew":true,"m":{"mx7":[0,0,0,0,0,0,0,0,0,0,0,0],"mxpro":[0,0,0,0,14,16,16,14,28,26,26,20]}},{"c":"ParkRecharge - NIUKS · MX Pro","ch":"Automotive","stage":"Proposal","isNew":true,"m":{"mx7":[0,0,0,0,0,0,0,0,0,0,0,0],"mxpro":[0,0,0,0,49,56,56,49,98,91,91,70]}},{"c":"Maxus","ch":"Automotive","stage":"Proposal","isNew":true,"m":{"mx7":[84,84,84,84,83,83,83,83,83,83,83,83],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"Honda Fleet","ch":"Automotive","stage":"Prospect","isNew":true,"m":{"mx7":[21,21,21,21,21,21,21,21,21,21,20,20],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"Xpeng Fleet","ch":"Automotive","stage":"Prospect","isNew":true,"m":{"mx7":[42,42,42,42,42,42,42,42,41,41,41,41],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"Geely Fleet","ch":"Automotive","stage":"Prospect","isNew":true,"m":{"mx7":[42,42,42,42,42,42,42,42,41,41,41,41],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"Farizon","ch":"Automotive","stage":"Prospect","isNew":true,"m":{"mx7":[42,42,42,42,42,42,42,42,41,41,41,41],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"Motability","ch":"Automotive","stage":"RFP","isNew":true,"m":{"mx7":[250,250,250,250,250,250,250,250,250,250,250,250],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"Ascent - Novuna","ch":"Automotive","stage":"Proposal","isNew":true,"m":{"mx7":[17,17,17,17,17,17,17,17,16,16,16,16],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"SHC - Electric Car Scheme","ch":"Automotive","stage":"Proposal","isNew":true,"m":{"mx7":[17,17,17,17,17,17,17,17,16,16,16,16],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"Serco - Novuna","ch":"Automotive","stage":"Awarded","isNew":true,"m":{"mx7":[42,42,42,42,42,42,42,42,41,41,41,41],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"Axle Energy","ch":"Automotive","stage":"Proposal","isNew":true,"m":{"mx7":[42,42,42,42,42,42,42,42,41,41,41,41],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"Sal Sac - Eden Red","ch":"Automotive","stage":"Proposal","isNew":true,"m":{"mx7":[5,5,4,4,4,4,4,4,4,4,4,4],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"Driveway Vehicle Solutions","ch":"Automotive","stage":"Proposal","isNew":true,"m":{"mx7":[5,5,4,4,4,4,4,4,4,4,4,4],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"ePassi","ch":"Automotive","stage":"Proposal","isNew":true,"m":{"mx7":[5,5,4,4,4,4,4,4,4,4,4,4],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"Fleet Evolution","ch":"Automotive","stage":"Proposal","isNew":true,"m":{"mx7":[5,5,4,4,4,4,4,4,4,4,4,4],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"So Go Mobility","ch":"Automotive","stage":"Proposal","isNew":true,"m":{"mx7":[5,5,4,4,4,4,4,4,4,4,4,4],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"Bumblebee","ch":"Installer/Reseller","stage":"Proposal","isNew":true,"m":{"mx7":[42,42,42,42,42,42,42,42,41,41,41,41],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"VW","ch":"Automotive","stage":"RFP","isNew":true,"m":{"mx7":[84,84,84,84,83,83,83,83,83,83,83,83],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"Algeco","ch":"Automotive","stage":"RFP","isNew":true,"m":{"mx7":[5,5,4,4,4,4,4,4,4,4,4,4],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"Yesss - MX Pro (National Account)","ch":"Retail","stage":"RFP","isNew":true,"m":{"mx7":[0,0,0,0,0,0,0,0,0,0,0,0],"mxpro":[25,25,25,25,25,25,25,25,25,25,25,25]}},{"c":"CEF-National Account · MX Pro","ch":"Retail","stage":"Proposal","isNew":true,"m":{"mx7":[0,0,0,0,0,0,0,0,0,0,0,0],"mxpro":[25,25,25,25,25,25,25,25,25,25,25,25]}}]};
+const DEMO_PIPE_NAMES = new Set(SAMPLE.pipeline.map(d=>d.c));
+Object.entries(SEED_PIPE).forEach(([yr,rows])=>{ PIPE_BY_YEAR[yr]=rows.map(d=>({c:d.c,ch:d.ch,stage:normStage(d.stage),isNew:d.isNew,m:{mx7:d.m.mx7.slice(),mxpro:d.m.mxpro.slice()}})); });
 function pipeFor(year){
   const yr=String(year);
   if(!PIPE_BY_YEAR[yr]) PIPE_BY_YEAR[yr]=[];
@@ -369,10 +348,12 @@ function pipeFor(year){
 
 /* Sales customers are kept per year (live data comes from Sales_<year> tabs).
    Years without live data fall back to the demo customers so the UI isn't blank. */
-const SALES_BY_YEAR = {}; // {2025:[...customers], 2026:[...], ...} filled at boot in LIVE mode
+const SALES_BY_YEAR = {};
+const DEMO_SALES = new Set(["Yesss|[21,9,10,27,31,53,70,88,19,22,0,0]","CEF|[1,0,1,1,4,26,0,1,10,25,0,0]","Argos|[0,1,2,3,5,2,5,2,0,1,0,0]","BYD Harmony|[53,3,0,20,54,44,108,126,29,31,0,0]","BYD CG|[0,0,0,0,25,25,25,0,0,0,0,0]","Novuna|[0,0,0,0,0,0,0,0,32,38,0,0]","ChargedEV|[30,3,0,0,0,7,0,0,10,20,0,0]","Online (reseller)|[0,0,2,1,3,2,3,2,5,5,0,0]","eCommerce store|[4,3,2,9,9,10,10,9,10,11,0,0]"]); // {2025:[...customers], 2026:[...], ...} filled at boot in LIVE mode
 function custFor(year){
   const y = SALES_BY_YEAR[year] || SALES_BY_YEAR[String(year)];
-  return (y && y.length) ? y : SAMPLE.customers;
+  if(y && y.length) return y;
+  return String(year)==="2026" ? SAMPLE.customers : []; // only 2026 has built-in data
 }
 
 /* ---- Weekly actuals store (Manager enters Actual week by week per customer) ----
@@ -1183,7 +1164,7 @@ function FcstTab({user,year}){
           h("thead",null,h("tr",null,
             h("th",{style:{position:"sticky",left:0,zIndex:2}},"Customer"),
             h("th",null,"Stage"),
-            MONTHS.map((mm,i)=>h("th",{key:i,style:{textAlign:"center",minWidth:46,padding:"8px 2px",fontSize:11,boxShadow:headBg(i)?"inset 0 -3px 0 "+(status(fyear,i)==="fixing"?"var(--warn)":"var(--azure)"):undefined}},
+            MONTHS.map((mm,i)=>h("th",{key:i,style:{textAlign:"center",minWidth:58,padding:"8px 2px",fontSize:11,boxShadow:headBg(i)?"inset 0 -3px 0 "+(status(fyear,i)==="fixing"?"var(--warn)":"var(--azure)"):undefined}},
               h("div",null,mm.slice(0,3)),
               h("div",{style:{fontSize:9,fontWeight:500,opacity:.8,textTransform:"none",letterSpacing:0,whiteSpace:"nowrap"}}, head(i)))),
             h("th",{style:{textAlign:"right"}},"Annual"))),
@@ -1197,7 +1178,7 @@ function FcstTab({user,year}){
                 return h("td",{key:i,style:{padding:"3px 2px",textAlign:"center",background:st==="fixing"?"rgba(183,121,31,.07)":undefined}},
                   ro ? h("span",{className:"tnum",style:{fontSize:11.5,color:st==="open"?"var(--ink)":"var(--muted)",fontVariantNumeric:"tabular-nums"}}, v||"–")
                      : h("input",{type:"number",min:0,value:v,onChange:e=>setVal(d,i,e.target.value),"aria-label":d.c+" "+MONTHS[i],
-                         style:{width:42,textAlign:"right",padding:"4px 3px",border:"1px solid "+(st==="fixing"?"var(--warn)":"var(--line)"),
+                         style:{width:54,textAlign:"right",padding:"4px 4px",border:"1px solid "+(st==="fixing"?"var(--warn)":"var(--line)"),
                            borderRadius:5,background:"var(--surface)",color:"var(--ink)",font:"inherit",fontSize:11.5,fontWeight:st==="fixing"?700:500,fontVariantNumeric:"tabular-nums"}})); }),
               h("td",{className:"tnum",style:{textAlign:"right",fontWeight:700}}, fmt(sum(pm(d.m,prod))))
             )) : h("tr",null,h("td",{colSpan:MONTHS.length+3,style:{padding:"18px",textAlign:"center",color:"var(--muted)"}},
@@ -1804,12 +1785,14 @@ async function boot(){
       m:{mx7:(d.m&&d.m.mx7)||Array(12).fill(0), mxpro:(d.m&&d.m.mxpro)||Array(12).fill(0)}});
     if(data.pipeline && !Array.isArray(data.pipeline) && typeof data.pipeline==="object"){
       // new shape: { "2026":[rows], "2027":[rows] }
-      Object.keys(PIPE_BY_YEAR).forEach(k=>delete PIPE_BY_YEAR[k]);
+      // the Sheet wins for a year once it holds real rows; empty or old-demo years keep the built-in seed
       Object.entries(data.pipeline).forEach(([yr,rows])=>{
-        if(Array.isArray(rows)) PIPE_BY_YEAR[yr]=rows.map(toDeal);
+        if(!Array.isArray(rows) || !rows.length) return;
+        if(rows.every(r=>DEMO_PIPE_NAMES.has(r.c)) && SEED_PIPE[yr]) return;
+        PIPE_BY_YEAR[yr]=rows.map(toDeal);
       });
       bumpPipe();
-    } else if(Array.isArray(data.pipeline) && data.pipeline.length){
+    } else if(Array.isArray(data.pipeline) && data.pipeline.length && !data.pipeline.every(r=>DEMO_PIPE_NAMES.has(r.c))){
       // back-compat: a flat array is the current year
       PIPE_BY_YEAR[String(CUR_YEAR)] = data.pipeline.map(toDeal);
       bumpPipe();
@@ -1817,8 +1800,11 @@ async function boot(){
 
     // --- BP (by year → versions) ---
     if(data.bp && Object.keys(data.bp).length){
-      Object.keys(BPV).forEach(k=>delete BPV[k]);
+      // a year that only holds the old demo plan keeps the built-in plan (2026 = Sales Dashboard KPI / DM)
+      const DEMO_BP_NOTES=new Set(["2026 plan — locked at year start"]);
       Object.entries(data.bp).forEach(([yr,list])=>{
+        if(!Array.isArray(list)||!list.length) return;
+        if(yr==="2026" && list.every(v=>DEMO_BP_NOTES.has(v.note))) return;
         BPV[yr]=list.map(v=>({v:+v.v,date:v.date,note:v.note,active:!!v.active,
           data:Object.fromEntries(Object.entries(v.data||{}).map(([seg,o])=>[seg,
             {mx7:(o.mx7||Array(12).fill(0)).slice(),mxpro:(o.mxpro||Array(12).fill(0)).slice()}]))}));
@@ -1830,7 +1816,9 @@ async function boot(){
     // --- Sales by year (Sales_<year> tabs → {year:[customers]}) ---
     if(data.sales && typeof data.sales==="object" && !Array.isArray(data.sales)){
       Object.entries(data.sales).forEach(([yr,rows])=>{
-        if(Array.isArray(rows) && rows.length){
+        // skip a year that only holds the old demo customers (keeps the built-in 2026 actuals)
+        const demo = Array.isArray(rows) && rows.length && rows.every(r=>DEMO_SALES.has(r.c+"|"+JSON.stringify(r.ac||[])));
+        if(Array.isArray(rows) && rows.length && !demo){
           SALES_BY_YEAR[yr] = rows.map(r=>({c:r.c,ch:r.ch,
             bp:r.bp||Array(12).fill(0), fc:r.fc||Array(12).fill(0), ac:r.ac||Array(12).fill(0)}));
         }

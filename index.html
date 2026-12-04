@@ -172,7 +172,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v3.6 · 2026-12-04"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v3.7 · 2026-12-04"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -579,7 +579,7 @@ function weekModel(year, role, channel){
 function Dashboard({year,setYear,user}){
   const role=user.role, channel=user.channel;
   useWeekly(); usePipe(); useBpv(); // re-render when actuals, FCST or BP change
-  const [scope,setScope]=useState("MTD"); // MTD | YTD
+  const [scope,setScope]=useState("YTD"); // MTD | YTD — YTD by default
   const [selM,setSelM]=useState(CUR_MONTH); // selected month (0-idx)
   const D=dashModel(year, role, channel);
   const bp=D.bp, fcst=D.fc, ac=D.ac;

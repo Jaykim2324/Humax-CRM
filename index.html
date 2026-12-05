@@ -180,7 +180,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v5.1 · 2026-12-05"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v5.2 · 2026-12-05"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -882,20 +882,27 @@ function Dashboard({year,setYear,user}){
           const iw=(W-padL-padR)/12, bw=iw*0.22, plotH=H-padT-padB;
           const yB=v=> padT+plotH*(1-v/tMax);
           const cx=i=> padL+iw*i+iw/2;
-          const bar=(i,v,cls,off)=> h("rect",{x:padL+iw*i+iw/2-bw*1.5+off*bw, y:yB(v), width:bw, height:Math.max(0,yB(0)-yB(v)), fill:cls, rx:1.5});
+          const R={bp:D.bpR,fc:D.fcR,ac:D.acR};
+          const tipOf=(i,name,v,k)=> MONTHS[i].slice(0,3)+" "+year+" · "+name+"\n"+Math.round(v).toLocaleString()+" units · "+gbpK((R[k]||[])[i]||0);
+          const bar=(i,v,cls,off,name,k)=> h("rect",{x:padL+iw*i+iw/2-bw*1.5+off*bw, y:yB(v), width:bw, height:Math.max(0,yB(0)-yB(v)), fill:cls, rx:1.5,
+            "data-tip":tipOf(i,name,v,k), style:{cursor:"default"}});
           const lastAc = ac.reduce((last,v,i)=> v>0?i:last, -1);
           const pts=[]; for(let i=0;i<=lastAc;i++) pts.push([cx(i),yB(ac[i])]);
           const path=pts.map((p,k)=>(k?"L":"M")+p[0].toFixed(1)+" "+p[1].toFixed(1)).join(" ");
           return h("svg",{viewBox:"0 0 "+W+" "+H,width:"100%",style:{display:"block"},preserveAspectRatio:"none"},
             MONTHS.map((mm,i)=>h("g",{key:i},
-              bar(i,bp[i],"var(--blue-pale)",0), bar(i,fcst[i],"var(--blue)",1), bar(i,ac[i],"var(--sun)",2),
-              i===m? h("rect",{x:padL+iw*i,y:padT,width:iw,height:plotH,fill:"var(--azure)",opacity:.06}):null,
+              // whole month column: summary on hover (a bar's own tip wins when the pointer is on it)
+              h("rect",{x:padL+iw*i,y:padT,width:iw,height:plotH,fill:"transparent",
+                "data-tip":MONTHS[i].slice(0,3)+" "+year+"\nBP "+Math.round(bp[i]).toLocaleString()+" · "+D.fcLabel+" "+Math.round(fcst[i]).toLocaleString()+" · Actual "+Math.round(ac[i]).toLocaleString()}),
+              i===m? h("rect",{x:padL+iw*i,y:padT,width:iw,height:plotH,fill:"var(--azure)",opacity:.06,pointerEvents:"none"}):null,
+              bar(i,bp[i],"var(--blue-pale)",0,"BP","bp"), bar(i,fcst[i],"var(--blue)",1,D.fcLabel,"fc"), bar(i,ac[i],"var(--sun)",2,"Actual","ac"),
               h("text",{x:cx(i),y:H-padB+14,textAnchor:"middle",fontSize:9.5,
                 fill:i===m?"var(--azure)":"var(--muted)",fontWeight:i===m?700:400}, mm),
-              ac[i]? h("text",{x:cx(i),y:yB(ac[i])-5,textAnchor:"middle",fontSize:8.5,fill:"var(--muted)"}, ac[i]):null)),
+              ac[i]? h("text",{x:cx(i),y:yB(ac[i])-5,textAnchor:"middle",fontSize:8.5,fill:"var(--muted)",pointerEvents:"none"}, ac[i]):null)),
             // Actual trend line + dots
-            path? h("path",{d:path,fill:"none",stroke:"var(--indigo)",strokeWidth:2.5,strokeLinejoin:"round",strokeLinecap:"round"}):null,
-            pts.map((p,k)=>h("circle",{key:k,cx:p[0],cy:p[1],r:3.5,fill:"var(--surface)",stroke:"var(--indigo)",strokeWidth:2})));
+            path? h("path",{d:path,fill:"none",stroke:"var(--indigo)",strokeWidth:2.5,strokeLinejoin:"round",strokeLinecap:"round",pointerEvents:"none"}):null,
+            pts.map((p,k)=>h("circle",{key:k,cx:p[0],cy:p[1],r:3.5,fill:"var(--surface)",stroke:"var(--indigo)",strokeWidth:2,
+              "data-tip":MONTHS[k].slice(0,3)+" "+year+" · Actual\n"+Math.round(ac[k]).toLocaleString()+" units · "+gbpK(D.acR[k]||0)})));
         })()
       ),
       h("div",{className:"card"},
@@ -1305,9 +1312,9 @@ function SalesTab({user,year}){
         MONTHS.map((mm,i)=>h("div",{className:"bgrp",key:i},
           h("div",{className:"bval tnum"}, tot.ac[i]? (unit==="value"?gbpK(rev.ac[i]):tot.ac[i]) : ""),
           h("div",{className:"bset"},
-            h("div",{className:"bar b-bp",style:{height:(tot.bp[i]/cMax*100)+"%"},title:"BP "+tot.bp[i]}),
-            h("div",{className:"bar b-dm",style:{height:(tot.fc[i]/cMax*100)+"%"},title:"FCST "+tot.fc[i]}),
-            h("div",{className:"bar b-ac",style:{height:(tot.ac[i]/cMax*100)+"%"},title:"Actual "+tot.ac[i]})),
+            h("div",{className:"bar b-bp",style:{height:(tot.bp[i]/cMax*100)+"%"},"data-tip":MONTHS[i].slice(0,3)+" "+year+" · BP\n"+Math.round(tot.bp[i]).toLocaleString()+" units · "+gbpK(rev.bp[i])}),
+            h("div",{className:"bar b-dm",style:{height:(tot.fc[i]/cMax*100)+"%"},"data-tip":MONTHS[i].slice(0,3)+" "+year+" · "+fcLabel+"\n"+Math.round(tot.fc[i]).toLocaleString()+" units · "+gbpK(rev.fc[i])}),
+            h("div",{className:"bar b-ac",style:{height:(tot.ac[i]/cMax*100)+"%"},"data-tip":MONTHS[i].slice(0,3)+" "+year+" · Actual\n"+Math.round(tot.ac[i]).toLocaleString()+" units · "+gbpK(rev.ac[i])})),
           h("div",{className:"bm"+(i===m?" cur":"")}, mm)))
       )
     ),
@@ -2185,17 +2192,20 @@ function PerfTab({user,year:yearProp}){
         const yA=p=> padT+(H-padT-padB)*(1-Math.min(p,achMax)/achMax);
         const linePts=MONTHS.map((_,i)=> i>LM?null:[padL+iw*i+iw/2, yA(pct(S.ac[i],S.bp[i]))]).filter(Boolean);
         const path=linePts.map((p,k)=>(k?"L":"M")+p[0].toFixed(1)+" "+p[1].toFixed(1)).join(" ");
-        const bar=(i,arr,cls,off)=> h("rect",{x:padL+iw*i+iw/2-bw*1.5+off*bw, y:yB(vv(arr,i)), width:bw, height:Math.max(0,yB(0)-yB(vv(arr,i))), fill:cls, rx:1.5});
+        const bar=(i,arr,cls,off,name,rarr)=> h("rect",{x:padL+iw*i+iw/2-bw*1.5+off*bw, y:yB(vv(arr,i)), width:bw, height:Math.max(0,yB(0)-yB(vv(arr,i))), fill:cls, rx:1.5,
+          "data-tip":MONTHS[i].slice(0,3)+" "+year+" · "+name+"\n"+Math.round(arr[i]).toLocaleString()+" units · "+gbpK(rarr[i]||0)});
         return h("svg",{viewBox:"0 0 "+W+" "+H,width:"100%",style:{display:"block"},preserveAspectRatio:"none"},
           h("line",{x1:padL,x2:W-padR,y1:yA(100),y2:yA(100),stroke:"var(--line-strong)",strokeDasharray:"4 4",strokeWidth:1}),
           h("text",{x:W-padR,y:yA(100)-3,"textAnchor":"end",fontSize:9,fill:"var(--muted)"},"100% BP"),
           MONTHS.map((mm,i)=>h("g",{key:i},
-            bar(i,S.bp,"var(--blue-pale)",0), bar(i,S.fc,"var(--blue)",1), bar(i,S.ac,"var(--sun)",2),
-            (isMonth&&i===m)? h("rect",{x:padL+iw*i,y:padT,width:iw,height:H-padT-padB,fill:"var(--azure)",opacity:.08}):null,
+            h("rect",{x:padL+iw*i,y:padT,width:iw,height:H-padT-padB,fill:"transparent",
+              "data-tip":MONTHS[i].slice(0,3)+" "+year+"\nBP "+Math.round(S.bp[i]).toLocaleString()+" · FCST "+Math.round(S.fc[i]).toLocaleString()+" · Actual "+Math.round(S.ac[i]).toLocaleString()+(S.bp[i]?" · "+pct(S.ac[i],S.bp[i])+"% of BP":"")}),
+            (isMonth&&i===m)? h("rect",{x:padL+iw*i,y:padT,width:iw,height:H-padT-padB,fill:"var(--azure)",opacity:.08,pointerEvents:"none"}):null,
+            bar(i,S.bp,"var(--blue-pale)",0,"BP",SR.bp), bar(i,S.fc,"var(--blue)",1,"FCST",SR.fc), bar(i,S.ac,"var(--sun)",2,"Actual",SR.ac),
             h("text",{x:padL+iw*i+iw/2,y:H-padB+14,"textAnchor":"middle",fontSize:9.5,
               fill:(isMonth&&i===m)?"var(--azure)":"var(--muted)",fontWeight:(isMonth&&i===m)?700:400}, mm))),
-          h("path",{d:path,fill:"none",stroke:"var(--azure)",strokeWidth:2}),
-          linePts.map((p,k)=>h("circle",{key:k,cx:p[0],cy:p[1],r:3,fill:"var(--azure)"})));
+          h("path",{d:path,fill:"none",stroke:"var(--azure)",strokeWidth:2,pointerEvents:"none"}),
+          linePts.map((p,k)=>h("circle",{key:k,cx:p[0],cy:p[1],r:3,fill:"var(--azure)","data-tip":MONTHS[k].slice(0,3)+" "+year+" · "+pct(S.ac[k],S.bp[k])+"% of BP"})));
       })()
     ),
 
@@ -2439,6 +2449,22 @@ function App(){
    In LIVE mode, fetch everything from the Sheet first and replace the in-memory
    stores in place (const bindings keep, contents swap). Empty tabs fall back to
    the sample so the console never shows a blank screen. */
+/* Hover tooltip for chart bars: any element with a data-tip attribute shows it next to the pointer. */
+(function(){
+  try{
+    const tip=document.createElement("div"); tip.id="_tip"; tip.setAttribute("role","tooltip");
+    tip.style.cssText="position:fixed;z-index:80;pointer-events:none;display:none;padding:6px 9px;border-radius:7px;"+
+      "background:var(--ink);color:var(--surface);font:600 12px/1.35 Inter,system-ui,sans-serif;white-space:pre;box-shadow:0 4px 14px rgba(0,0,0,.18)";
+    document.body.appendChild(tip);
+    const find=t=>{ while(t && t!==document){ if(t.getAttribute && t.getAttribute("data-tip")) return t; t=t.parentNode; } return null; };
+    const place=e=>{ const w=tip.offsetWidth, x=Math.min(e.clientX+14, window.innerWidth-w-8); tip.style.left=x+"px"; tip.style.top=Math.max(8,e.clientY-tip.offsetHeight-12)+"px"; };
+    const show=e=>{ const el=find(e.target); if(!el){ tip.style.display="none"; return; }
+      const t=el.getAttribute("data-tip"); if(tip.textContent!==t) tip.textContent=t; tip.style.display="block"; place(e); };
+    document.addEventListener("mouseover",show);
+    document.addEventListener("mousemove",show);
+    document.addEventListener("mouseleave",()=>{ tip.style.display="none"; });
+  }catch(e){}
+})();
 const _root = ReactDOM.createRoot(document.getElementById("root"));
 function _render(){ var o=document.getElementById("_loading"); if(o) o.remove(); _root.render(h(App)); }
 

@@ -180,7 +180,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v5.2 · 2026-12-05"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v5.3 · 2026-12-05"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -265,16 +265,18 @@ function usePending(){ const [,set]=useState(PENDING_VER);
 function pendingKey(type,payload){
   if(type==="weekly"){ const r=(payload.rows||[])[0]||{}; return "weekly:"+r.year+":"+String(r.we||"").slice(0,7)+":"+r.product; }
   if(type==="fcstlock") return "fcstlock:"+payload.key;
+  if(type==="fcstsnap") return "fcstsnap:"+payload.key;
   return type+":"+payload.year; }
 function pendingLabel(k){ const p=k.split(":");
   if(p[0]==="bp") return "Business Plan versions · "+p[1];
   if(p[0]==="fcstlock") return "FCST reopen · "+p[1];
+  if(p[0]==="fcstsnap") return "Fixed FCST snapshot · "+p[1];
   if(p[0]==="weekly"){ const mi=+String(p[2]).slice(5,7)-1; return "Weekly actuals · "+(MONTHS[mi]||"?")+" "+p[1]+" · "+(p[3]==="mxpro"?"MX Pro":"MX7"); }
   if(p[0]==="pipeline") return "Pipeline / FCST · "+p[1];
   return k; }
 // save to the Sheet; on failure keep a local copy (res.kept tells the caller whether that worked)
 // BP and FCST-reopen saves need apps-script/Code.gs (v4.0); an older Apps Script may answer ok without saving
-const EXTRA_TYPES=["bp","fcstlock"];
+const EXTRA_TYPES=["bp","fcstlock","fcstsnap"];
 async function pushChecked(type,payload){
   const res=(await pushToSheet(type,payload))||{ok:false,error:"no response"};
   if(res.ok && EXTRA_TYPES.indexOf(type)>=0 && res.extras!==true)
@@ -308,6 +310,7 @@ function applyPending(){
       pp=true; }
     if(e.type==="bp" && applyBpYear(e.payload.year, e.payload.versions)) bumpBpv();
     if(e.type==="fcstlock"){ if(e.payload.reopened) FCST_REOPEN.add(e.payload.key); else FCST_REOPEN.delete(e.payload.key); pp=true; }
+    if(e.type==="fcstsnap"){ FCST_SNAPS[e.payload.key]={at:e.payload.at, why:e.payload.why, rows:e.payload.rows||[]}; pp=true; }
   });
   if(w) bumpWeekly(); if(pp) bumpPipe();
 }
@@ -356,6 +359,26 @@ try{ window.addEventListener("beforeunload", e=>{ if(unsavedList().length){ e.pr
    Read with GET ?extras=1 and written with POST type "bp" / "fcstlock" (see apps-script/Code.gs).
    An Apps Script without that file just ignores the parameter: then nothing here changes. */
 const FCST_REOPEN = new Set(); // "yyyy-mm" months the Manager reopened after the fix deadline
+/* Fixed-FCST snapshots: what the FCST tab said for a month when it was fixed (deadline passed, or re-locked).
+   "yyyy-mm" → {at, rows:[{c, ch, mx7, mxpro}]}. Used for forecast accuracy on the Insight page. */
+const FCST_SNAPS = {};
+function snapRows(yr, mi){
+  return pipeFor(yr).filter(d=>FC_STAGES.indexOf(normStage(d.stage))>=0)
+    .map(d=>({c:d.c, ch:d.ch, mx7:(d.m&&d.m.mx7&&d.m.mx7[mi])||0, mxpro:(d.m&&d.m.mxpro&&d.m.mxpro[mi])||0}))
+    .filter(r=>r.mx7||r.mxpro);
+}
+async function takeFcstSnapshot(yr, mi, why){
+  const key=yr+"-"+pad2(mi+1), snap={at:new Date().toISOString(), why:why||"fixed", rows:snapRows(yr,mi)};
+  FCST_SNAPS[key]=snap; bumpPipe();
+  return saveToSheet("fcstsnap",{key, at:snap.at, why:snap.why, rows:snap.rows});
+}
+// Called after every load: once next month's deadline has passed, keep what was fixed (once per month)
+function autoSnapshot(){
+  const key=NEXT_M.yr+"-"+pad2(NEXT_M.mi+1);
+  if(!FIX_PASSED || FCST_REOPEN.has(key) || FCST_SNAPS[key] || FC_FROM_DM(NEXT_M.yr)) return;
+  if(LOAD_STATE!=="live") return; // only when the Sheet was read, so an existing snapshot is never overwritten blind
+  takeFcstSnapshot(NEXT_M.yr, NEXT_M.mi, "deadline");
+}
 function bpPayload(yr){ return { year:String(yr), versions:(BPV[String(yr)]||[]).map(v=>({v:v.v,date:v.date,note:v.note,active:!!v.active,
   data:Object.fromEntries(Object.entries(v._orig||v.data).map(([seg,o])=>[seg,{mx7:o.mx7.slice(),mxpro:o.mxpro.slice()}]))})) }; }
 function applyBpYear(yr,list){
@@ -371,6 +394,7 @@ async function loadExtras(){
     if(!x || x.extras!==true) return false;
     let b=false; Object.entries(x.bp||{}).forEach(([yr,list])=>{ if(applyBpYear(yr,list)) b=true; });
     FCST_REOPEN.clear(); Object.entries(x.locks||{}).forEach(([k,v])=>{ if(v==="reopened"||v===true) FCST_REOPEN.add(k); });
+    Object.entries(x.snaps||{}).forEach(([k,v])=>{ if(v&&Array.isArray(v.rows)) FCST_SNAPS[k]=v; });
     if(b) bumpBpv(); bumpPipe(); return true;
   }catch(e){ return false; }
 }
@@ -1623,6 +1647,8 @@ function FcstTab({user,year}){
     if(v) FCST_REOPEN.add(nmKey); else FCST_REOPEN.delete(nmKey); bumpPipe();
     const res=await saveToSheet("fcstlock",{key:nmKey,reopened:v});
     if(!res.ok) alert(failMsg(res,"FCST "+(v?"reopen":"re-lock")+" · "+nmKey));
+    // re-locking fixes the month again: the snapshot becomes what is in the FCST tab now
+    if(!v && !FC_FROM_DM(NEXT_M.yr)){ const r2=await takeFcstSnapshot(NEXT_M.yr, NEXT_M.mi, "re-locked"); if(!r2.ok && res.ok) alert(failMsg(r2,"Fixed FCST snapshot · "+nmKey)); }
   };
   const editable = prod!=="All";
   const inScope=(d)=> FC_STAGES.includes(d.stage) && (role==="rep" ? d.ch===channel : (chFilter==="all"||d.ch===chFilter));
@@ -2360,10 +2386,257 @@ function Placeholder({icon,name,desc}){
     h("div",{style:{marginTop:6,fontSize:12.5,maxWidth:"50ch",marginInline:"auto"}},desc));
 }
 
+/* ============================== INSIGHT ==============================
+   Diagnosis, not data: where the year lands, where the gap is, whether the forecast and the pipeline
+   can be trusted. Built from the same models as the Dashboard (dashModel) so the numbers agree. */
+function InsightTab({user}){
+  usePipe(); useBpv(); useWeekly();
+  const role=user.role, channel=user.channel;
+  const years=[...new Set(PIPE_YEARS.concat(BP_YEARS))].sort();
+  const [yr,setYr]=useState(years.indexOf(Math.max(CUR_YEAR,2027))>=0 ? Math.max(CUR_YEAR,2027) : CUR_YEAR);
+  const lastAct = yr<CUR_YEAR ? 11 : yr===CUR_YEAR ? CUR_MONTH : -1;      // last month that can hold actuals
+  const defAsOf = yr<CUR_YEAR ? 11 : yr===CUR_YEAR ? Math.max(0,CUR_MONTH-1) : -1; // last complete month
+  const [asOf,setAsOf]=useState(defAsOf);
+  useEffect(()=>{ setAsOf(defAsOf); },[yr]);
+  const k=Math.min(asOf,lastAct);
+  const D=dashModel(yr,role,channel);
+  const scopeSegs=D.segs, inScope=ch=>scopeSegs.indexOf(ch)>=0;
+  const S=(a,to)=>{ let t=0; for(let i=0;i<=to;i++) t+=a[i]||0; return t; };
+  const fu=v=>Math.round(v).toLocaleString(), P=(a,b)=>b>0?Math.round(a/b*100):0;
+  const noAct = k<0;
+  const fcName = D.fcLabel;
+
+  // ---------- KPIs
+  const acY=noAct?0:S(D.ac,k), bpY=noAct?0:S(D.bp,k), fcY=noAct?0:S(D.fc,k);
+  const acR=noAct?0:S(D.acR,k), bpR=noAct?0:S(D.bpR,k), fcR=noAct?0:S(D.fcR,k);
+  const bpFY=S(D.bp,11), bpRFY=S(D.bpR,11), fcFY=S(D.fc,11), fcRFY=S(D.fcR,11);
+  const n3=noAct?0:Math.min(3,k+1);
+  const rr  = n3? (S(D.ac,k)-S(D.ac,k-n3))/n3 : 0;
+  const rrR = n3? (S(D.acR,k)-S(D.acR,k-n3))/n3 : 0;
+  const left = noAct?12:11-k;
+  const landing = acY+rr*left, landingR = acR+rrR*left;
+  const need = left>0 ? (bpFY-acY)/left : 0;
+  const bullet=(a,t)=>h("div",{style:{position:"relative",height:8,borderRadius:4,background:"var(--line)",margin:"10px 0 6px"}},
+    h("i",{style:{position:"absolute",left:0,top:0,bottom:0,width:Math.min(100,P(a,t))+"%",borderRadius:4,background:"var(--sun)"}}));
+  const kpi=(title,big,cls,sub,bul,hero)=>h("div",{className:"hlc"+(hero?" wk":""),style:{padding:"14px 16px"}},
+    h("div",{className:"hk"},title), h("div",{className:"hbig "+(cls||""),style:{fontSize:28}},big), bul||null,
+    h("div",{style:{fontSize:12.5,color:"var(--muted)",lineHeight:1.45}},sub));
+  const asOfLbl = noAct ? "no actuals yet" : "Jan–"+MONTHS[k].slice(0,3)+" "+yr;
+
+  // ---------- chart helpers
+  const NS={display:"block",width:"100%",height:"auto",overflow:"visible"};
+  const T=(x,y,txt,o)=>h("text",Object.assign({x,y,fontSize:10,fill:"var(--muted)"},o||{}),txt);
+  const card=(title,q,body,read,span)=>h("div",{className:"card",style:{minWidth:0,gridColumn:span?"span "+span:null}},
+    h("h3",{style:{marginBottom:2}},title), h("div",{className:"csub",style:{marginTop:0}},q), body,
+    read? h("div",{style:{fontSize:12.5,marginTop:8,paddingTop:8,borderTop:"1px dashed var(--line)"}},read):null);
+  const empty=msg=>h("div",{className:"muted",style:{padding:"34px 10px",textAlign:"center",fontSize:13}},msg);
+
+  // ---------- 1. Burn-up
+  const burn=(()=>{
+    const W=760,H=290,L=46,R=16,Tp=14,B=26, iw=(W-L-R)/11;
+    const cum=a=>a.map((_,i)=>S(a,i)), cA=cum(D.ac), cB=cum(D.bp), cF=cum(D.fc);
+    const maxY=Math.max(1,cB[11],cF[11],landing)*1.06, x=i=>L+iw*i, y=v=>Tp+(H-Tp-B)*(1-v/maxY);
+    const path=pts=>pts.map((p,j)=>(j?"L":"M")+x(p[0]).toFixed(1)+" "+y(p[1]).toFixed(1)).join(" ");
+    const proj=[]; if(!noAct) for(let i=k;i<=11;i++) proj.push([i,acY+rr*(i-k)]);
+    const g=[]; for(let j=0;j<=4;j++){ const v=maxY*j/4; g.push(h("line",{key:"g"+j,x1:L,x2:W-R,y1:y(v),y2:y(v),stroke:"var(--line)"}), T(L-6,y(v)+4,fu(v),{key:"t"+j,textAnchor:"end"})); }
+    return h("svg",{viewBox:"0 0 "+W+" "+H,style:NS},
+      g, !noAct? h("rect",{x:x(k),y:Tp,width:W-R-x(k),height:H-Tp-B,fill:"var(--azure)",opacity:.06,pointerEvents:"none"}):null,
+      MONTHS.map((m,i)=>T(x(i),H-6,m.slice(0,3),{key:"m"+i,textAnchor:"middle",fill:i===k?"var(--azure)":"var(--muted)",fontWeight:i===k?700:400})),
+      h("path",{d:path(cB.map((v,i)=>[i,v])),fill:"none",stroke:"var(--blue-pale)",strokeWidth:3}),
+      h("path",{d:path(cF.map((v,i)=>[i,v])),fill:"none",stroke:"var(--blue)",strokeWidth:2.5}),
+      !noAct? h("path",{d:path(cA.slice(0,k+1).map((v,i)=>[i,v])),fill:"none",stroke:"var(--sun)",strokeWidth:3.5}):null,
+      proj.length? h("path",{d:path(proj),fill:"none",stroke:"var(--sun)",strokeWidth:2.5,strokeDasharray:"6 5"}):null,
+      MONTHS.map((m,i)=> h("circle",{key:"c"+i,cx:x(i),cy:y(i<=k?cA[i]:cB[i]),r:i<=k?4:2.5,fill:"var(--surface)",stroke:i<=k?"var(--sun)":"var(--blue-pale)",strokeWidth:2,
+        "data-tip":m.slice(0,3)+" "+yr+" · cumulative\nBP "+fu(cB[i])+" · "+fcName+" "+fu(cF[i])+(i<=k?" · Actual "+fu(cA[i])+" ("+P(cA[i],cB[i])+"% of BP)":"")})),
+      T(W-R,y(cB[11])-6,"BP "+fu(cB[11]),{textAnchor:"end",fontWeight:700}),
+      !noAct? T(W-R,y(landing)-8,"Landing ≈ "+fu(landing),{textAnchor:"end",fontWeight:700,fill:"var(--sun)"}):null);
+  })();
+  const burnRead = noAct
+    ? h("span",null,"No ",yr," actuals yet — the line starts with the first weekly entry. Plan: BP ",h("b",null,fu(bpFY))," units (",gbpK(bpRFY),"), ",fcName," ",h("b",null,fu(fcFY))," (",P(fcFY,bpFY),"% of BP).")
+    : h("span",null,"End of ",h("b",null,MONTHS[k])," — cumulative gap to BP ",h("b",{className:"dn"},fu(bpY-acY)+" units"),". ",
+        left>0? h("span",null,"At ",fu(rr)," units/month the year lands near ",h("b",null,fu(landing))," (",P(landing,bpFY),"% of BP); BP needs ",fu(need)," a month from here.")
+              : "The year closes at "+P(acY,bpY)+"% of BP.");
+
+  // ---------- 2. Bridge by segment
+  const bridge=(()=>{
+    if(noAct) return empty("Starts with the first month of "+yr+" actuals.");
+    const segAc=sg=>D.rows.filter(r=>r.ch===sg).reduce((a,r)=>a+S(r.ac,k),0), segBp=sg=>S(D.bpSeg[sg]||[],k);
+    const steps=scopeSegs.map(sg=>({sg,g:segAc(sg)-segBp(sg)})).filter(o=>o.g);
+    const W=460,H=290,L=42,B=32,Tp=16, n=steps.length+2, slot=(W-L-10)/n, bw=slot*0.6, top=Math.max(bpY,acY,1)*1.08;
+    const y=v=>Tp+(H-Tp-B)*(1-v/top);
+    let run=bpY; const bars=[{l:"BP",a:0,b:bpY,c:"var(--blue-pale)",t:"BP "+asOfLbl+": "+fu(bpY)}];
+    steps.forEach(o=>{ bars.push({l:o.sg.replace("Installer/Reseller","Installer"),a:run+o.g,b:run,c:o.g<0?"var(--bad)":"var(--good)",v:o.g,
+      t:o.sg+": "+(o.g>0?"+":"")+fu(o.g)+"\nActual "+fu(segAc(o.sg))+" vs BP "+fu(segBp(o.sg))+" ("+P(segAc(o.sg),segBp(o.sg))+"%)"}); run+=o.g; });
+    bars.push({l:"Actual",a:0,b:acY,c:"var(--sun)",t:"Actual "+asOfLbl+": "+fu(acY)});
+    return h("svg",{viewBox:"0 0 "+W+" "+H,style:NS},
+      [0,1,2,3,4].map(j=>{ const v=top*j/4; return h("g",{key:j},h("line",{x1:L,x2:W-10,y1:y(v),y2:y(v),stroke:"var(--line)"}),T(L-5,y(v)+4,fu(v),{textAnchor:"end"})); }),
+      bars.map((b,i)=>{ const x0=L+slot*i+(slot-bw)/2, t=y(Math.max(b.a,b.b)), hh=Math.max(1,Math.abs(y(b.a)-y(b.b)));
+        const lab = b.v!=null ? (b.v>0?"+":"")+fu(b.v) : fu(b.b);
+        return h("g",{key:i}, h("rect",{x:x0,y:t,width:bw,height:hh,fill:b.c,rx:2,"data-tip":b.t}),
+          T(x0+bw/2,t-4,lab,{textAnchor:"middle",fontWeight:700,fill:"var(--ink)",fontSize:10.5}),
+          T(x0+bw/2,H-B+14,b.l,{textAnchor:"middle",fontSize:10.5})); }));
+  })();
+  const bridgeRead=(()=>{ if(noAct) return null;
+    const segAc=sg=>D.rows.filter(r=>r.ch===sg).reduce((a,r)=>a+S(r.ac,k),0), segBp=sg=>S(D.bpSeg[sg]||[],k);
+    const w=scopeSegs.map(sg=>({sg,g:segAc(sg)-segBp(sg)})).sort((a,b)=>a.g-b.g)[0];
+    return w&&w.g<0&&bpY>acY ? h("span",null,h("b",null,w.sg)," is ",P(-w.g,bpY-acY),"% of the gap (",fu(-w.g)," units).") : null; })();
+
+  // ---------- 3. Gap by deal / customer. From 2027 vs FCST, by deal (actuals of the deal's sales customers rolled in)
+  const vsFc = !FC_FROM_DM(yr);
+  const gapRows=(()=>{
+    if(noAct) return [];
+    if(!vsFc) return D.rows.map(r=>({n:r.c,a:S(r.ac,k),t:S(r.bp,k)}));
+    const out=[], used=new Set();
+    pipeFor(yr).filter(d=>FC_STAGES.indexOf(normStage(d.stage))>=0 && inScope(d.ch)).forEach(d=>{
+      const acc=(DEAL_ACCOUNTS[d.c+"||"+d.ch]||[[d.c,d.ch]]).map(([c,ch])=>c+"||"+ch);
+      const a=D.rows.filter(r=>acc.indexOf(r.c+"||"+r.ch)>=0).reduce((s,r)=>s+S(r.ac,k),0);
+      acc.forEach(x=>used.add(x));
+      const t=S(MONTHS.map((_,i)=>((d.m&&d.m.mx7&&d.m.mx7[i])||0)+((d.m&&d.m.mxpro&&d.m.mxpro[i])||0)),k);
+      out.push({n:d.c,a,t,acc:acc.length>1?acc.map(x=>x.split("||")[0]).join(", "):""}); });
+    D.rows.filter(r=>!used.has(r.c+"||"+r.ch) && S(r.ac,k)>0).forEach(r=>out.push({n:r.c+" (no FCST deal)",a:S(r.ac,k),t:0}));
+    return out;
+  })().map(o=>({...o,g:o.a-o.t})).filter(o=>o.a||o.t).sort((p,q)=>p.g-q.g);
+  const gapChart=(()=>{
+    if(!gapRows.length) return empty(noAct?"Starts with the first month of "+yr+" actuals.":"Nothing to compare yet.");
+    const W=420, L=128, rh=24, H=gapRows.length*rh+10, mn=Math.min(0,...gapRows.map(o=>o.g)), mx=Math.max(0,...gapRows.map(o=>o.g));
+    const x=v=>L+(W-L-54)*((v-mn)/((mx-mn)||1));
+    return h("svg",{viewBox:"0 0 "+W+" "+H,style:NS},
+      h("line",{x1:x(0),x2:x(0),y1:2,y2:H-4,stroke:"var(--faint)"}),
+      gapRows.map((o,i)=>{ const yy=6+i*rh, x0=Math.min(x(0),x(o.g)), w=Math.max(1,Math.abs(x(o.g)-x(0)));
+        return h("g",{key:i},
+          T(L-8,yy+rh*0.58,o.n.length>20?o.n.slice(0,19)+"…":o.n,{textAnchor:"end",fill:"var(--ink)",fontSize:10.5}),
+          h("rect",{x:x0,y:yy+rh*0.18,width:w,height:rh*0.6,rx:2,fill:o.g<0?"var(--bad)":"var(--good)",opacity:.85,
+            "data-tip":o.n+(o.acc?"\n("+o.acc+")":"")+"\nActual "+fu(o.a)+" vs "+(vsFc?"FCST ":"BP ")+fu(o.t)+(o.t?" ("+P(o.a,o.t)+"%)":"")+"\nGap "+(o.g>0?"+":"")+fu(o.g)}),
+          T(Math.max(x(0),x0+w)+4,yy+rh*0.6,(o.g>0?"+":"")+fu(o.g),{fontWeight:600,fill:o.g<0?"var(--bad)":"var(--good)"})); }));
+  })();
+
+  // ---------- 4. Pareto
+  const pa=noAct?[]:D.rows.map(r=>({n:r.c,a:S(r.ac,k)})).filter(o=>o.a>0).sort((p,q)=>q.a-p.a);
+  const paTot=pa.reduce((s,o)=>s+o.a,0)||1;
+  const pareto=(()=>{
+    if(!pa.length) return empty(noAct?"Starts with the first month of "+yr+" actuals.":"No actuals in this view.");
+    const W=420,H=300,L=34,R=34,Tp=12,B=74, sl=(W-L-R)/pa.length, mx=Math.max(...pa.map(o=>o.a));
+    const yb=v=>Tp+(H-Tp-B)*(1-v/mx), yp=v=>Tp+(H-Tp-B)*(1-v/100);
+    let c=0; const pts=pa.map((o,i)=>{ c+=o.a; return [L+sl*i+sl/2, yp(c/paTot*100), c/paTot*100]; });
+    return h("svg",{viewBox:"0 0 "+W+" "+H,style:NS},
+      h("line",{x1:L,x2:W-R,y1:yp(80),y2:yp(80),stroke:"var(--faint)",strokeDasharray:"4 4"}), T(W-R+4,yp(80)+4,"80%"),
+      pa.map((o,i)=>{ const x0=L+sl*i+sl*0.18, w=sl*0.64;
+        return h("g",{key:i}, h("rect",{x:x0,y:yb(o.a),width:w,height:yb(0)-yb(o.a),rx:2,fill:"var(--blue)",
+            "data-tip":o.n+"\n"+fu(o.a)+" units · "+Math.round(o.a/paTot*100)+"% · cumulative "+Math.round(pts[i][2])+"%"}),
+          T(x0+w/2,H-B+10,o.n.replace(" (online)","").replace(" (Toyota)",""),{textAnchor:"end",transform:"rotate(-40 "+(x0+w/2)+" "+(H-B+10)+")"})); }),
+      h("path",{d:pts.map((p,j)=>(j?"L":"M")+p[0].toFixed(1)+" "+p[1].toFixed(1)).join(" "),fill:"none",stroke:"var(--sun)",strokeWidth:2.5,pointerEvents:"none"}),
+      pts.map((p,j)=>h("circle",{key:"p"+j,cx:p[0],cy:p[1],r:3,fill:"var(--sun)",pointerEvents:"none"})));
+  })();
+  const paretoRead = pa.length ? (()=>{ const top3=pa.slice(0,3).reduce((s,o)=>s+o.a,0); let c=0,n80=0; pa.some(o=>{ c+=o.a; n80++; return c/paTot>=0.8; });
+    return h("span",null,"Top 3 = ",h("b",null,Math.round(top3/paTot*100)+"%")," of units; ",n80," of ",pa.length," customers make 80%."); })() : null;
+
+  // ---------- 5. Forecast accuracy: actual vs the FCST fixed for that month
+  const snapTot=i=>{ const s=FCST_SNAPS[yr+"-"+pad2(i+1)]; if(!s) return null; return s.rows.filter(r=>inScope(r.ch)).reduce((a,r)=>a+(r.mx7||0)+(r.mxpro||0),0); };
+  const acc=MONTHS.map((_,i)=>{ if(i>k) return null; const f=snapTot(i);
+    if(f!=null) return {f,src:"fixed"}; if(FC_FROM_DM(yr)) return {f:D.fc[i],src:"DM"}; return {f:null,src:"none"}; });
+  const accChart=(()=>{
+    if(noAct) return empty("Starts in "+yr+": each month is compared with the FCST fixed at its deadline.");
+    const W=420,H=300,L=36,Tp=12,B=24, mx=200, sl=(W-L-8)/12, y=v=>Tp+(H-Tp-B)*(1-Math.min(v,mx)/mx);
+    return h("svg",{viewBox:"0 0 "+W+" "+H,style:NS},
+      [0,50,100,150,200].map(v=>h("g",{key:v},h("line",{x1:L,x2:W-8,y1:y(v),y2:y(v),stroke:v===100?"var(--faint)":"var(--line)",strokeDasharray:v===100?"4 4":""}),T(L-5,y(v)+4,v+"%",{textAnchor:"end"}))),
+      MONTHS.map((m,i)=>{ const x0=L+sl*i+sl*0.2, w=sl*0.6, o=acc[i];
+        const bar = o && o.f ? (()=>{ const v=P(D.ac[i],o.f), col=v>=85&&v<=115?"var(--good)":v>=60&&v<=140?"var(--sun)":"var(--bad)";
+            return h("rect",{x:x0,y:y(v),width:w,height:y(0)-y(v),rx:2,fill:col,opacity:o.src==="DM"?.75:1,
+              "data-tip":m.slice(0,3)+" "+yr+"\nActual "+fu(D.ac[i])+" vs "+(o.src==="fixed"?"fixed FCST ":"FCST (DM) ")+fu(o.f)+" → "+v+"%"}); })()
+          : (o && o.src==="none" ? h("text",{x:x0+w/2,y:y(0)-4,textAnchor:"middle",fontSize:9,fill:"var(--faint)","data-tip":m.slice(0,3)+" "+yr+": no fixed FCST snapshot"},"n/a") : null);
+        return h("g",{key:i}, bar, T(x0+w/2,H-6,m[0],{textAnchor:"middle"})); }));
+  })();
+  const accRead=(()=>{ if(noAct) return null; const v=acc.map((o,i)=>o&&o.f?P(D.ac[i],o.f):null).filter(x=>x!=null);
+    const nFix=acc.filter(o=>o&&o.src==="fixed").length;
+    return h("span",null, v.filter(x=>x>=85&&x<=115).length," of ",v.length," months within ±15%. ",
+      nFix? nFix+" month"+(nFix>1?"s":"")+" compared with the fixed FCST snapshot." : (FC_FROM_DM(yr)?"Compared with FCST (DM) — no fixed snapshots for "+yr+".":"No fixed FCST snapshots yet."),
+      " Green ±15% · amber ±40% · red beyond."); })();
+
+  // ---------- 6. Pipeline coverage: the next three months (rolling) and the whole year
+  const coverage=(()=>{
+    const order=[["Live","#12805c"],["Contract","#0f766e"],["Awarded","#00B1A1"],["Proposal","#2f6fb0"],["RFP","#6b5fb5"],["Prospect","#9aa7b8"],["Suspect","#c3ccd8"]];
+    // forward-looking: from next month when looking at this year (or a past one), from January for a future year
+    const startY = (yr<=CUR_YEAR) ? CUR_YEAR : yr, startM = (yr<=CUR_YEAR) ? CUR_MONTH+1 : 0;
+    const months=[0,1,2].map(j=>{ const t=startM+j; return {y:startY+Math.floor(t/12), mi:t%12}; });
+    const stageQ=(list)=>order.map(([s])=>[s, list.reduce((a,{y,mi})=>a+pipeFor(y).filter(d=>normStage(d.stage)===s&&inScope(d.ch))
+      .reduce((x,d)=>x+((d.m&&d.m.mx7&&d.m.mx7[mi])||0)+((d.m&&d.m.mxpro&&d.m.mxpro[mi])||0),0),0)]);
+    const bpQ=(list)=>list.reduce((a,{y,mi})=>{ const ab=activeBp(y); if(!ab) return a;
+      return a+scopeSegs.reduce((x,sg)=>{ const d=ab.data[sg]; return x+(d?((d.mx7&&d.mx7[mi])||0)+((d.mxpro&&d.mxpro[mi])||0):0); },0); },0);
+    const qLbl=MONTHS[months[0].mi].slice(0,3)+"–"+MONTHS[months[2].mi].slice(0,3)+" "+(months[2].y);
+    const fyY = yr<=CUR_YEAR ? months[2].y : yr; // the year those months fall in (Dec 2026 → 2027)
+    const fyList=MONTHS.map((_,i)=>({y:fyY,mi:i}));
+    const P2=[{l:"Next 3 months · "+qLbl,st:stageQ(months),bp:bpQ(months)},{l:"Full year "+fyY,st:stageQ(fyList),bp:bpQ(fyList)}];
+    const W=640,H=250,L=20,B=30,Tp=26, sl=(W-L-10)/2, bw=sl*0.32;
+    const svg=h("svg",{viewBox:"0 0 "+W+" "+H,style:NS},
+      P2.map((p,j)=>{ const tot=p.st.reduce((s,o)=>s+o[1],0), mx=Math.max(tot,p.bp,1)*1.12, y=v=>Tp+(H-Tp-B)*(1-v/mx), x0=L+sl*j+(sl-bw)/2;
+        let accu=0;
+        return h("g",{key:j},
+          p.st.map(([s,q],si)=>{ if(!q) return null; const r=h("rect",{key:s,x:x0,y:y(accu+q),width:bw,height:y(accu)-y(accu+q),fill:order[si][1],
+              "data-tip":p.l+" · "+s+"\n"+fu(q)+" units"+(p.bp?" ("+P(q,p.bp)+"% of BP)":"")}); accu+=q; return r; }),
+          p.bp? h("line",{x1:x0-14,x2:x0+bw+14,y1:y(p.bp),y2:y(p.bp),stroke:"var(--ink)",strokeWidth:2.5}):null,
+          p.bp? T(x0+bw+16,y(p.bp)+4,"BP "+fu(p.bp),{fontWeight:700,fill:"var(--ink)",fontSize:10.5}):null,
+          T(x0+bw/2,y(tot)-6,p.bp?(tot/p.bp).toFixed(1)+"× BP":fu(tot)+" units",{textAnchor:"middle",fontWeight:700,fill:"var(--ink)",fontSize:11}),
+          T(x0+bw/2,H-10,p.l,{textAnchor:"middle",fontSize:10.5})); }));
+    const fy=P2[1], committed=fy.st.slice(0,3).reduce((s,o)=>s+o[1],0), all=fy.st.reduce((s,o)=>s+o[1],0);
+    const q=P2[0], qAll=q.st.reduce((s,o)=>s+o[1],0);
+    return {svg, legend:order, read:h("span",null,"Committed (Live + Contract + Awarded) covers ",h("b",null,P(committed,fy.bp)+"%")," of the ",fyY," BP; the whole pipeline is ",
+      h("b",null,fy.bp?(all/fy.bp).toFixed(1)+"×":"—")," BP. Next 3 months: ",h("b",{className:q.bp&&qAll/q.bp<3?"dn":"up"},q.bp?(qAll/q.bp).toFixed(1)+"×":"—"),
+      " (rule of thumb ≈ 3× for the coming quarter).")};
+  })();
+
+  return h("div",null,
+    h("div",{className:"toolbar"},
+      h("div",{className:"seg"}, years.map(y=>h("button",{key:y,className:yr===y?"on":"",onClick:()=>setYr(y)},String(y)))),
+      lastAct>=0 ? h("label",{style:{display:"flex",alignItems:"center",gap:10,fontSize:12.5,color:"var(--muted)"}},
+        "View as of end of",
+        h("input",{type:"range",min:0,max:lastAct,value:Math.max(0,k),onChange:e=>setAsOf(+e.target.value),style:{width:200,accentColor:"var(--azure)"},"aria-label":"View as of month"}),
+        h("b",{style:{color:"var(--ink)",minWidth:64}}, MONTHS[Math.max(0,k)].slice(0,3)+" "+yr))
+        : h("span",{className:"muted",style:{fontSize:12.5}},"No "+yr+" actuals yet — plan, forecast and pipeline only"),
+      h("span",{className:"muted",style:{fontSize:12,marginLeft:"auto"}}, role==="rep"? channel : "All segments", " · ", fcName==="FCST"?"FCST = FCST tab":"FCST = DM")),
+    h("div",{className:"hl5",style:{marginBottom:14}},
+      kpi("YTD vs BP · "+asOfLbl, noAct?"—":P(acY,bpY)+"%", noAct?"":(P(acY,bpY)>=100?"up":"dn"),
+        noAct? "Awaiting actuals · full-year BP "+fu(bpFY)+" units / "+gbpK(bpRFY)
+             : "Units "+fu(acY)+" / "+fu(bpY)+" · Revenue "+gbpK(acR)+" / "+gbpK(bpR)+" ("+P(acR,bpR)+"%)", noAct?null:bullet(acY,bpY)),
+      kpi("YTD vs "+fcName+" · "+asOfLbl, noAct?"—":P(acY,fcY)+"%", noAct?"":(P(acY,fcY)>=100?"up":"dn"),
+        noAct? "Awaiting actuals · full-year "+fcName+" "+fu(fcFY)+" units / "+gbpK(fcRFY)+" ("+P(fcFY,bpFY)+"% of BP)"
+             : "Units "+fu(acY)+" / "+fu(fcY)+" · Revenue "+gbpK(acR)+" / "+gbpK(fcR)+" ("+P(acR,fcR)+"%)", noAct?null:bullet(acY,fcY)),
+      kpi("Projected year-end landing", noAct? fu(fcFY) : fu(landing), "",
+        noAct? h("span",null,"Until actuals start, the ",fcName," total stands in: ",P(fcFY,bpFY),"% of BP ",fu(bpFY))
+             : h("span",null,P(landing,bpFY),"% of BP ",fu(bpFY)," · ",gbpK(landingR)," vs ",gbpK(bpRFY),h("br"),"run-rate = last ",n3," month",n3>1?"s":""," average"),
+        bullet(noAct?fcFY:landing,bpFY), true),
+      kpi(left>0?"Needed per month to hit BP":"Year closed", left>0? fu(noAct?bpFY/12:need) : "—", "",
+        noAct? "BP spread over 12 months ("+gbpK(bpRFY/12)+" a month)"
+             : left>0? "vs run-rate "+fu(rr)+"/month"+(rr>0?" — "+(need/rr).toFixed(1)+"× today's pace":"") : "Final: "+P(acY,bpY)+"% of BP")),
+    h("div",{className:"grid",style:{gridTemplateColumns:"1.6fr 1fr",marginBottom:14}},
+      card("Where will the year land?","Cumulative units — Actual vs BP vs "+fcName+", run-rate projection dashed",
+        h(React.Fragment,null,
+          h("div",{className:"legend",style:{marginBottom:4}},
+            h("span",null,h("i",{style:{background:"var(--sun)"}}),"Actual (cum.)"), h("span",null,h("i",{style:{background:"var(--sun)",opacity:.5}}),"Projection"),
+            h("span",null,h("i",{style:{background:"var(--blue-pale)"}}),"BP (cum.)"), h("span",null,h("i",{style:{background:"var(--blue)"}}),fcName+" (cum.)")),
+          burn), burnRead),
+      card("Where is the gap?","BP → Actual, "+asOfLbl+" — bridge by segment", bridge, bridgeRead)),
+    h("div",{className:"grid",style:{gridTemplateColumns:"1fr 1fr 1fr",marginBottom:14}},
+      card(vsFc?"Which deals are behind forecast?":"Who is behind plan?",
+        vsFc? "Actual vs FCST by deal, "+asOfLbl+" (a deal's actuals = its sales customers)" : "Gap to BP by customer, "+asOfLbl, gapChart),
+      card("How concentrated are we?","Pareto — actual by customer and cumulative share", pareto, paretoRead),
+      card("Can we trust the forecast?","Actual as % of the FCST fixed for each month", accChart, accRead)),
+    h("div",{className:"grid",style:{gridTemplateColumns:"1fr",marginBottom:14}},
+      card("Is there enough pipeline?","Quantities by stage vs BP — the next three months (rolling) and the full year",
+        h(React.Fragment,null,
+          h("div",{className:"legend",style:{marginBottom:4}}, coverage.legend.map(([s,c])=>h("span",{key:s},h("i",{style:{background:c,height:10,width:10}}),s)),
+            h("span",null,h("i",{style:{background:"var(--ink)"}}),"BP")),
+          h("div",{style:{maxWidth:640}},coverage.svg)), coverage.read)),
+    h("div",{className:"muted",style:{fontSize:11.5,lineHeight:1.6}},
+      "Same data as the Dashboard: actuals from weekly entry, BP = active plan version, FCST = "+(fcName==="FCST"?"FCST tab (Live / Contract / Awarded)":"DM")+". ",
+      "Revenue values MX7 at £"+PRICE.mx7+" and MX Pro at £"+PRICE.mxpro+". Forecast accuracy uses the FCST snapshot taken when each month is fixed (first weekend of the month before).")
+  );
+}
+
 /* ============================== APP ============================== */
 const NAV=[
   {grp:"Overview"},
   {id:"dashboard",ic:"▦",name:"Dashboard"},
+  {id:"insight",ic:"◇",name:"Insight"},
   {grp:"Sales"},
   {id:"sales",ic:"≣",name:"Sales"},
   {id:"fcst",ic:"◔",name:"FCST"},
@@ -2376,6 +2649,7 @@ const NAV=[
 ];
 const TITLES={
   dashboard:["Dashboard","Year 2026/2027 · this week & MTD first"],
+  insight:["Insight","Where the year lands · where the gap is · can we trust the forecast and the pipeline"],
   sales:["Sales","Monthly BP / FCST / Actual by customer"],
   fcst:["FCST","Live / Contract / Awarded · annual by month · next month fixed after first weekend"],
   pipeline:["Pipeline","Stage by deal — Suspect to Live"],
@@ -2410,6 +2684,7 @@ function App(){
     : tab==="pipeline" ? h(PipelineTab,{user,year})
     : tab==="bp" ? h(BpTab,{user})
     : tab==="perf" ? h(PerfTab,{user,year})
+    : tab==="insight" ? h(InsightTab,{user})
     : h(SettingsTab,{user});
 
   const pick=(id)=>{
@@ -2572,6 +2847,7 @@ async function boot(){
   if(LOAD_STATE==="live") await loadExtras();
   applyPending();
   syncPipeRemovals();
+  autoSnapshot();
   _render();
 }
 boot();

@@ -1,13 +1,14 @@
 /**
- * Code.gs — B2B Pipeline Console · complete Apps Script backend (v4.1)
+ * Code.gs — B2B Pipeline Console · complete Apps Script backend (v5.3)
  *
  * One file does everything the console reads and writes:
  *   GET            → { config, users, pipeline, sales, weekly, bp }
- *   GET ?extras=1  → { extras:true, bp, locks }
+ *   GET ?extras=1  → { extras:true, bp, locks, snaps }
  *   POST {type:"weekly",   rows:[{year,c,ch,b,product,we,units}]}     → upsert by year+customer+segment+branch+product+week
  *   POST {type:"pipeline", year, rows:[{c,ch,stage,isNew,m:{mx7,mxpro}}]} → replaces Pipeline_<year>
  *   POST {type:"bp",       year, versions:[{v,date,note,active,data}]} → replaces that year in BP_Versions
  *   POST {type:"fcstlock", key:"yyyy-mm", reopened:true|false}          → FCST_Locks
+ *   POST {type:"fcstsnap", key:"yyyy-mm", at, why, rows:[{c,ch,mx7,mxpro}]} → replaces that month in FCST_Snapshots
  *
  * ── Install (replaces the old Code.gs) ─────────────────────────────────────────
  *  1. In the Sheet: File → Make a copy first (backup), or at least copy the old Code.gs text somewhere.
@@ -27,6 +28,7 @@
  *  Sales_Weekly  year | customer | segment | product | week_ending | units | saved_at | branch   (branch: Yesss/CEF/Stearn/BYD)
  *  BP_Versions   year | version | date | note | active | data_json | saved_at
  *  FCST_Locks    month | status | saved_at
+ *  FCST_Snapshots month | customer | segment | mx7 | mxpro | taken_at | why   (fixed FCST per month, for accuracy)
  *
  * Reading goes by header names, so columns can be moved. A tab that is missing or empty is simply
  * not sent, and the console keeps its built-in data for it.
@@ -36,6 +38,7 @@
 var SHEET_ID = '';
 var TZ = 'Europe/London';
 var WEEKLY_HDR = ['year', 'customer', 'segment', 'product', 'week_ending', 'units', 'saved_at', 'branch'];
+var SNAP_HDR = ['month', 'customer', 'segment', 'mx7', 'mxpro', 'taken_at', 'why'];
 var MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 
 /* ============================== entry points ============================== */
@@ -66,6 +69,7 @@ function doPost(e) {
       case 'pipeline': return json_(savePipeline_(String(body.year || ''), body.rows || []));
       case 'bp':       return json_(saveBp_(String(body.year || ''), body.versions || []));
       case 'fcstlock': return json_(saveLock_(String(body.key || ''), !!body.reopened));
+      case 'fcstsnap': return json_(saveSnap_(String(body.key || ''), body.rows || [], body.at, body.why));
       default:         return json_({ ok: false, error: 'unknown type: ' + (body && body.type) });
     }
   } catch (err) {
@@ -87,6 +91,7 @@ function setup() {
   tab_('Sales_Weekly', WEEKLY_HDR);
   tab_('BP_Versions', ['year', 'version', 'date', 'note', 'active', 'data_json', 'saved_at']);
   tab_('FCST_Locks', ['month', 'status', 'saved_at']);
+  tab_('FCST_Snapshots', SNAP_HDR);
   [2026, 2027].forEach(function (y) { tab_('Pipeline_' + y, pipeHeader_()); });
 }
 
@@ -168,7 +173,7 @@ function readWeekly_() {
   return out;
 }
 function readExtras_() {
-  var out = { extras: true, bp: {}, locks: {} };
+  var out = { extras: true, bp: {}, locks: {}, snaps: {} };
   rows_(ss_().getSheetByName('BP_Versions')).forEach(function (r) {
     var yr = String(pick_(r, ['year'])); if (!yr) return;
     var data = {}; try { data = JSON.parse(pick_(r, ['data_json']) || '{}'); } catch (x) {}
@@ -179,6 +184,14 @@ function readExtras_() {
   var lk = ss_().getSheetByName('FCST_Locks');
   if (lk && lk.getLastRow() > 1) lk.getRange(2, 1, lk.getLastRow() - 1, 2).getDisplayValues().forEach(function (r) {
     if (r[0] && r[1] === 'reopened') out.locks[r[0]] = 'reopened';
+  });
+  var sn = ss_().getSheetByName('FCST_Snapshots');
+  if (sn && sn.getLastRow() > 1) sn.getRange(2, 1, sn.getLastRow() - 1, 7).getValues().forEach(function (r) {
+    var k = r[0] instanceof Date ? Utilities.formatDate(r[0], TZ, 'yyyy-MM') : String(r[0]).slice(0, 7);
+    if (!/^\d{4}-\d{2}$/.test(k)) return;
+    var o = out.snaps[k] = out.snaps[k] || { at: '', why: '', rows: [] };
+    o.at = r[5] instanceof Date ? r[5].toISOString() : String(r[5] || ''); o.why = String(r[6] || '');
+    if (r[1]) o.rows.push({ c: String(r[1]), ch: String(r[2]), mx7: Number(r[3]) || 0, mxpro: Number(r[4]) || 0 });
   });
   return out;
 }
@@ -250,4 +263,23 @@ function saveLock_(key, reopened) {
   if (!row) { row = n + 1; sh.getRange(row, 1).setNumberFormat('@'); }
   sh.getRange(row, 1, 1, 3).setValues([[key, reopened ? 'reopened' : 'locked', new Date()]]);
   return { ok: true, extras: true };
+}
+
+function saveSnap_(key, rows, at, why) {
+  if (!/^\d{4}-\d{2}$/.test(key)) return { ok: false, extras: true, error: 'bad month key' };
+  var sh = tab_('FCST_Snapshots', SNAP_HDR);
+  var last = sh.getLastRow();
+  if (last > 1) {
+    var ks = sh.getRange(2, 1, last - 1, 1).getDisplayValues();
+    for (var i = ks.length - 1; i >= 0; i--) if (String(ks[i][0]).slice(0, 7) === key) sh.deleteRow(i + 2);
+  }
+  var when = at ? new Date(at) : new Date();
+  var data = rows.filter(function (r) { return r && r.c; }).map(function (r) {
+    return [key, r.c, r.ch || '', Number(r.mx7) || 0, Number(r.mxpro) || 0, when, String(why || '')];
+  });
+  if (!data.length) data = [[key, '', '', 0, 0, when, String(why || '') + ' (no forecast)']]; // keeps the month marked as fixed
+  var start = sh.getLastRow() + 1;
+  sh.getRange(start, 1, data.length, 1).setNumberFormat('@');
+  sh.getRange(start, 1, data.length, 7).setValues(data);
+  return { ok: true, extras: true, saved: data.length };
 }

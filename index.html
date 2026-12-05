@@ -172,7 +172,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v4.1 · 2026-12-05"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v4.2 · 2026-12-05"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -469,7 +469,9 @@ function pipeRows(yr){
 function takePipeRows(yr, rows, toDeal){
   const rem=removedFor(yr); rem.clear(); const list=[];
   rows.forEach(r=>{ if(r.stage==="Removed") rem.add(pkeyOf(r)); else list.push(toDeal(r)); });
-  return list; }
+  // the same customer+segment twice in a tab (e.g. an older script appended instead of replacing): keep the later row
+  const seen=new Map(); list.forEach(d=>seen.set(pkeyOf(d),d));
+  return [...seen.values()]; }
 function pipeFor(year){
   const yr=String(year);
   if(!PIPE_BY_YEAR[yr]) PIPE_BY_YEAR[yr]=[];

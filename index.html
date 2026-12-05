@@ -174,7 +174,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v4.6 · 2026-12-05"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v4.7 · 2026-12-05"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -587,6 +587,20 @@ function setWeeklyUnits(year,c,ch,product,we,units,b){
   else if(u>0) list.push({c,ch,b,product,we,units:u});
   bumpWeekly();
 }
+// Pipeline deal → the sales customers its orders come in under. Pipeline names are deal-level
+// ("Stearn/Wholesaler" covers the wholesalers); a Live deal not listed here is shown under its own name.
+const DEAL_ACCOUNTS = {
+  "Stearn/Wholesaler||Retail": [["Yesss","Retail"],["CEF","Retail"],["Stearn","Retail"],["Kelvelec","Retail"]],
+  "eCommerce and Retailer||eCommerce": [["Humax Direct (online)","eCommerce"],["Argos","Retail"]],
+  "BYD (Harmony)||Automotive": [["BYD Harmony","Automotive"]],
+  "Toyota (OCS + ETC)||Automotive": [["TGB-OCS (Toyota)","Automotive"]]
+};
+function liveSalesCustomers(year){
+  const out=[];
+  pipeFor(year).filter(d=>normStage(d.stage)==="Live").forEach(d=>{
+    (DEAL_ACCOUNTS[d.c+"||"+d.ch]||[[d.c,d.ch]]).forEach(([c,ch])=>{ if(!out.some(o=>o.c===c&&o.ch===ch)) out.push({c,ch,deal:d.c}); }); });
+  return out;
+}
 // Customers whose sales are entered per branch (wholesaler branches / BYD dealer sites)
 const BRANCH_CUSTS = ["Yesss||Retail","CEF||Retail","Stearn||Retail","BYD Harmony||Automotive"];
 const isBranchCust = (c,ch) => BRANCH_CUSTS.indexOf(c+"||"+ch)>=0;
@@ -950,7 +964,7 @@ function TileAch({l,act,tgt,kind}){
 /* Manager-only weekly Actual entry: pick a month → weeks of that month →
    per-customer × week grid of unit inputs → Save writes to the Sheet (Sales_Weekly). */
 function WeeklyEntry({user,year}){
-  useWeekly();
+  useWeekly(); usePipe();
   const [emonth,setEmonth]=useState(CUR_MONTH);
   const [eprod,setEprod]=useState("MX7");           // enter one product at a time (MX7 / MX Pro)
   const [efilter,setEfilter]=useState("all");       // channel filter for the entry grid
@@ -960,16 +974,21 @@ function WeeklyEntry({user,year}){
   const [saving,setSaving]=useState(false);
   const pkey = eprod==="MX Pro" ? "mxpro" : "mx7";
   const weeks = weeksOfMonth(year, emonth);
-  // customer list for entry: existing sales customers + any already in weekly for this year
+  // every customer known for the year (sales list + weekly history) — used when saving and for "Add customer"
   const base = custBase(year).map(r=>({c:r.c,ch:r.ch}));
   const wkYear = WEEKLY[String(year)]||[];
   wkYear.forEach(w=>{ if(!base.some(b=>b.c===w.c&&b.ch===w.ch)) base.push({c:w.c,ch:w.ch}); });
+  // rows shown by default: customers of deals that are Live in the Pipeline, plus anyone with actuals this month
+  const liveList = liveSalesCustomers(year);
+  const monthHas = r => weeks.some(w=>weeklyUnits(year,r.c,r.ch,"mx7",w.we)||weeklyUnits(year,r.c,r.ch,"mxpro",w.we));
+  const shownBase = base.filter(r=>liveList.some(l=>l.c===r.c&&l.ch===r.ch) || monthHas(r));
+  liveList.forEach(l=>{ if(!shownBase.some(r=>r.c===l.c&&r.ch===l.ch)) shownBase.push({c:l.c,ch:l.ch}); });
   // rows the Manager removed from this entry list (kept in this browser; the Sales customer list is not touched)
   const HID_KEY="hx_weekly_hidden";
   const [hidden,setHidden]=useState(()=>{ try{ return JSON.parse(localStorage.getItem(HID_KEY)||"[]"); }catch(e){ return []; } });
   const saveHidden=(list)=>{ setHidden(list); try{ localStorage.setItem(HID_KEY,JSON.stringify(list)); }catch(e){} };
   const rk=(r)=>r.c+"||"+r.ch;
-  const custs = base
+  const custs = shownBase
     .filter(r=> !hidden.includes(rk(r)))
     .filter(r=> efilter==="all" || r.ch===efilter)
     .sort((a,b)=> a.ch===b.ch ? a.c.localeCompare(b.c) : CHANNELS.indexOf(a.ch)-CHANNELS.indexOf(b.ch));
@@ -985,8 +1004,11 @@ function WeeklyEntry({user,year}){
   };
   const [nc,setNc]=useState({c:"",ch:CHANNELS[0]});
   const addCust=()=>{ const name=nc.c.trim(); if(!name) return;
-    if(!custs.some(b=>b.c===name&&b.ch===nc.ch)) setExtra(x=>x.concat([{c:name,ch:nc.ch}]));
+    const known=base.find(b=>b.c.toLowerCase()===name.toLowerCase()&&b.ch===nc.ch); const c=known?known.c:name;
+    if(hidden.includes(c+"||"+nc.ch)) saveHidden(hidden.filter(x=>x!==c+"||"+nc.ch));
+    if(!custs.some(b=>b.c===c&&b.ch===nc.ch)) setExtra(x=>x.concat([{c,ch:nc.ch}]));
     setNc({c:"",ch:nc.ch}); };
+  const notShown = base.filter(b=>!custs.some(r=>r.c===b.c&&r.ch===b.ch));
 
   // Branch customers: a branch row shows when it has units this month (either product) or was picked below
   const [shownBr,setShownBr]=useState({}); // "c||ch" → [branch]
@@ -1043,7 +1065,7 @@ function WeeklyEntry({user,year}){
     h("div",{style:{padding:"13px 16px",display:"flex",flexWrap:"wrap",gap:10,alignItems:"center"}},
       h("div",null,
         h("h3",{style:{margin:0}},"Weekly actuals entry"),
-        h("div",{className:"csub",style:{margin:0}},"Actual units by customer — Yesss, CEF, Stearn and BYD by branch — week by week (2026 loaded from the Sales Dashboard orders). A month's weeks make its Actual in Sales, Dashboard and Performance. "+eprod+" · "+MONTHS[emonth]+" "+year)),
+        h("div",{className:"csub",style:{margin:0}},"Shows customers of Live Pipeline deals plus anyone with actuals this month; add others below. Yesss, CEF, Stearn and BYD by branch. A month's weeks make its Actual in Sales, Dashboard and Performance. "+eprod+" · "+MONTHS[emonth]+" "+year)),
       h("div",{style:{marginLeft:"auto",display:"flex",gap:10,alignItems:"center",flexWrap:"wrap"}},
         h("select",{value:emonth,onChange:e=>setEmonth(+e.target.value)},
           MONTHS.map((mm,i)=>h("option",{key:i,value:i}, mm+" "+year))),
@@ -1114,7 +1136,8 @@ function WeeklyEntry({user,year}){
         ))),
     h("div",{style:{padding:"10px 16px",display:"flex",gap:10,alignItems:"center",flexWrap:"wrap",borderTop:"1px solid var(--line)"}},
       h("span",{style:{fontSize:12,color:"var(--muted)"}},"Add customer:"),
-      h("input",{type:"text",value:nc.c,placeholder:"Customer name",onChange:e=>setNc({...nc,c:e.target.value}),
+      h("datalist",{id:"wk-known"}, notShown.filter(b=>b.ch===nc.ch).map(b=>h("option",{key:b.c,value:b.c}))),
+      h("input",{type:"text",list:"wk-known",value:nc.c,placeholder:"Customer name",onChange:e=>setNc({...nc,c:e.target.value}),
         onKeyDown:e=>{if(e.key==="Enter")addCust();},
         style:{padding:"7px 10px",border:"1px solid var(--line-strong)",borderRadius:7,background:"var(--surface)",color:"var(--ink)",font:"inherit",width:180}}),
       h("select",{value:nc.ch,onChange:e=>setNc({...nc,ch:e.target.value})}, CHANNELS.map(c=>h("option",{key:c,value:c},c))),
@@ -1634,8 +1657,25 @@ function FcstTab({user,year}){
           h("div",null,h("div",{className:"hk2"},"Deals"),h("div",{className:"hv2 tnum"}, nmRows.filter(d=>(pm(d.m,prod)[NEXT_M.mi]||0)>0).length+" / "+nmRows.length)),
           h("div",null,h("div",{className:"hk2"},"Revenue"),h("div",{className:"hv2 tnum"}, gbpK(nmUnits*price))))),
       h("div",{className:"hlc fc"},
-        h("div",{className:"hk"},fyear+" annual forecast"),
-        h("div",{className:"hbig"}, fmt(yearTot)),
+        h("div",{className:"hk"},fyear+" annual forecast"+(prod==="All"?"":" · "+prod)),
+        (()=>{ // units + revenue (each product at its own price) + share of the active Business Plan for the same scope
+          const segs = role==="rep" ? [channel] : (chFilter==="all"?CHANNELS:[chFilter]);
+          const ks = prod==="All" ? ["mx7","mxpro"] : [PKEY[prod]];
+          const fcRev = rows.reduce((a,d)=>a+ks.reduce((x,k)=>x+sum((d.m&&d.m[k])||[])*(k==="mxpro"?PRICE.mxpro:PRICE.mx7),0),0);
+          const ab=activeBp(fyear);
+          const bpU = ab ? segs.reduce((a,sg)=>a+ks.reduce((x,k)=>x+sum(((ab.data[sg]||{})[k])||[]),0),0) : 0;
+          const bpR = ab ? segs.reduce((a,sg)=>a+ks.reduce((x,k)=>x+sum(((ab.data[sg]||{})[k])||[])*(k==="mxpro"?PRICE.mxpro:PRICE.mx7),0),0) : 0;
+          const pc = bpU ? Math.round(yearTot/bpU*100) : null;
+          return h(React.Fragment,null,
+            h("div",{className:"hbig"}, yearTot.toLocaleString(),
+              h("span",{style:{fontSize:13,fontWeight:600,color:"var(--muted)",marginLeft:6}},"units"),
+              h("span",{style:{fontSize:20,fontWeight:700,marginLeft:14}}, gbpK(fcRev))),
+            h("div",{style:{fontSize:12.5,margin:"2px 0 8px",color:"var(--muted)"}},
+              pc==null ? "No Business Plan for "+fyear
+                : h(React.Fragment,null,
+                    h("b",{className:pc>=100?"up":"dn",style:{fontSize:14}}, pc+"% of BP"),
+                    " · BP "+bpU.toLocaleString()+" units / "+gbpK(bpR)+" (active v"+ab.v+")")));
+        })(),
         h("div",{className:"hrow"}, FC_STAGES.map(s=>h("div",{key:s},
           h("div",{className:"hk2"},s),
           h("div",{className:"hv2 tnum"}, fmt(rows.filter(d=>d.stage===s).reduce((a,d)=>a+sum(pm(d.m,prod)),0)))))))

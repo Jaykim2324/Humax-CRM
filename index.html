@@ -174,7 +174,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v4.4 · 2026-12-05"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v4.5 · 2026-12-05"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -1926,7 +1926,7 @@ function PerfTab({user,year}){
     const bp = isMonth? pv(r,"bp")[m] : ytdTo(pv(r,"bp"),CUR_MONTH);
     const fc = isMonth? pv(r,"fc")[m] : ytdTo(pv(r,"fc"),CUR_MONTH);
     const ac = isMonth? pv(r,"ac")[m] : ytdTo(pv(r,"ac"),CUR_MONTH);
-    return {c:r.c, bp,fc,ac};
+    return {c:r.c, ch:r.ch, row:r, bp,fc,ac};
   }).sort((a,b)=>b.ac-a.ac);
 
   // detail CSV (the chosen period)
@@ -1937,6 +1937,26 @@ function PerfTab({user,year}){
     const body=detail.map(r=>[r.c,Math.round(r.bp),Math.round(r.fc),Math.round(r.ac),pct(r.ac,r.bp),pct(r.ac,r.fc),Math.round(r.ac*price)]);
     const tB=detail.reduce((a,r)=>a+r.bp,0),tF=detail.reduce((a,r)=>a+r.fc,0),tA=detail.reduce((a,r)=>a+r.ac,0);
     body.push(["Total",Math.round(tB),Math.round(tF),Math.round(tA),pct(tA,tB),pct(tA,tF),Math.round(tA*price)]);
+    if(!isMonth){
+      // YTD: add the month-by-month breakdown (Jan … latest month) with the YTD total
+      const ms=MONTHS.slice(0,CUR_MONTH+1), mh=ms.map(mm=>mm.slice(0,3)+" "+year);
+      const yt=a=>ytdTo(a,CUR_MONTH), R=v=>Math.round(v);
+      const totRow=(lbl,a)=>[lbl].concat(ms.map((_,i)=>R(a[i]))).concat([R(yt(a))]);
+      body.push([],[],["Monthly totals — "+periodLabel],
+        ["Line"].concat(mh).concat(["YTD Total"]),
+        totRow("BP (units)",S.bp), totRow("FCST (units)",S.fc), totRow("Actual (units)",S.ac),
+        ["vs BP %"].concat(ms.map((_,i)=>pct(S.ac[i],S.bp[i]))).concat([pct(yt(S.ac),yt(S.bp))]),
+        ["vs FCST %"].concat(ms.map((_,i)=>pct(S.ac[i],S.fc[i]))).concat([pct(yt(S.ac),yt(S.fc))]),
+        ["Actual revenue £"].concat(ms.map((_,i)=>R(S.ac[i]*price))).concat([R(yt(S.ac)*price)]));
+      body.push([],[],["Monthly by customer — "+periodLabel],
+        ["Customer","Segment","Line"].concat(mh).concat(["YTD Total","vs BP %"]));
+      detail.forEach(d=>{
+        const a={BP:pv(d.row,"bp"),FCST:pv(d.row,"fc"),Actual:pv(d.row,"ac")};
+        ["BP","FCST","Actual"].forEach(k=>body.push([d.c,d.ch,k].concat(ms.map((_,i)=>R(a[k][i]))).concat([R(yt(a[k])), k==="Actual"?pct(yt(a.Actual),yt(a.BP)):""])));
+      });
+      ["BP","FCST","Actual"].forEach(k=>{ const a=k==="BP"?S.bp:k==="FCST"?S.fc:S.ac;
+        body.push(["Total","",k].concat(ms.map((_,i)=>R(a[i]))).concat([R(yt(a)), k==="Actual"?pct(yt(S.ac),yt(S.bp)):""])); });
+    }
     downloadCSV("Humax_Perf_"+repCh.replace(/\W+/g,"")+"_"+(isMonth?year+"-"+String(m+1).padStart(2,"0"):"YTD"+year)+".csv",[head,meta,[],cols,...body]);
   };
   // full 12-month report CSV (units + revenue, vs BP + vs FCST)

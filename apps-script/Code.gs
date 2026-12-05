@@ -1,10 +1,10 @@
 /**
- * Code.gs — B2B Pipeline Console · complete Apps Script backend (v4.0)
+ * Code.gs — B2B Pipeline Console · complete Apps Script backend (v4.1)
  *
  * One file does everything the console reads and writes:
  *   GET            → { config, users, pipeline, sales, weekly, bp }
  *   GET ?extras=1  → { extras:true, bp, locks }
- *   POST {type:"weekly",   rows:[{year,c,ch,product,we,units}]}       → upsert by year+customer+segment+product+week
+ *   POST {type:"weekly",   rows:[{year,c,ch,b,product,we,units}]}     → upsert by year+customer+segment+branch+product+week
  *   POST {type:"pipeline", year, rows:[{c,ch,stage,isNew,m:{mx7,mxpro}}]} → replaces Pipeline_<year>
  *   POST {type:"bp",       year, versions:[{v,date,note,active,data}]} → replaces that year in BP_Versions
  *   POST {type:"fcstlock", key:"yyyy-mm", reopened:true|false}          → FCST_Locks
@@ -24,7 +24,7 @@
  *  Users         pin | role | channel              role = manager / rep / admin
  *  Pipeline_YYYY Customer | Segment | Stage | New | MX7 Jan…Dec | MX Pro Jan…Dec   (stage "Removed" = deleted deal)
  *  Sales_YYYY    Customer | Segment | BP Jan…Dec | FCST Jan…Dec | Actual Jan…Dec   (optional; read only)
- *  Sales_Weekly  year | customer | segment | product | week_ending | units | saved_at
+ *  Sales_Weekly  year | customer | segment | product | week_ending | units | saved_at | branch   (branch: Yesss/CEF/Stearn/BYD)
  *  BP_Versions   year | version | date | note | active | data_json | saved_at
  *  FCST_Locks    month | status | saved_at
  *
@@ -35,6 +35,7 @@
 // Leave empty when this script is bound to the Sheet (opened via Extensions → Apps Script).
 var SHEET_ID = '';
 var TZ = 'Europe/London';
+var WEEKLY_HDR = ['year', 'customer', 'segment', 'product', 'week_ending', 'units', 'saved_at', 'branch'];
 var MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 
 /* ============================== entry points ============================== */
@@ -83,7 +84,7 @@ function setup() {
       ['2026', 'manager', ''], ['1111', 'rep', 'Retail'], ['2222', 'rep', 'Automotive'],
       ['3333', 'rep', 'Installer/Reseller'], ['4444', 'rep', 'eCommerce']]);
   }
-  tab_('Sales_Weekly', ['year', 'customer', 'segment', 'product', 'week_ending', 'units', 'saved_at']);
+  tab_('Sales_Weekly', WEEKLY_HDR);
   tab_('BP_Versions', ['year', 'version', 'date', 'note', 'active', 'data_json', 'saved_at']);
   tab_('FCST_Locks', ['month', 'status', 'saved_at']);
   [2026, 2027].forEach(function (y) { tab_('Pipeline_' + y, pipeHeader_()); });
@@ -162,7 +163,7 @@ function readWeekly_() {
     var u = Number(pick_(r, ['units'])) || 0;
     if (!we || !u) return;
     (out[yr] = out[yr] || []).push({ c: String(pick_(r, ['customer', 'c'])).trim(), ch: String(pick_(r, ['segment', 'channel', 'ch'])).trim(),
-      product: String(pick_(r, ['product']) || 'mx7').trim(), we: we, units: u });
+      b: String(pick_(r, ['branch', 'b'])).trim(), product: String(pick_(r, ['product']) || 'mx7').trim(), we: we, units: u });
   });
   return out;
 }
@@ -185,23 +186,25 @@ function readExtras_() {
 /* ============================== writers ============================== */
 
 function saveWeekly_(rows) {
-  var sh = tab_('Sales_Weekly', ['year', 'customer', 'segment', 'product', 'week_ending', 'units', 'saved_at']);
-  var now = new Date(), key = function (y, c, ch, p, we) { return [y, c, ch, p, we].join('|'); };
+  var sh = tab_('Sales_Weekly', WEEKLY_HDR);
+  if (sh.getRange(1, 8).getValue() === '') sh.getRange(1, 8).setValue('branch').setFontWeight('bold'); // older tab: add the column
+  var now = new Date(), key = function (y, c, ch, b, p, we) { return [y, c, ch, b, p, we].join('|'); };
   var last = sh.getLastRow(), idx = {};
-  var cur = last > 1 ? sh.getRange(2, 1, last - 1, 6).getValues() : [];
-  cur.forEach(function (r, i) { idx[key(String(r[0]), r[1], r[2], r[3], ymd_(r[4]))] = i; });
+  var cur = last > 1 ? sh.getRange(2, 1, last - 1, 8).getValues() : [];
+  cur.forEach(function (r, i) { idx[key(String(r[0]), r[1], r[2], String(r[7] || ''), r[3], ymd_(r[4]))] = i; });
   var del = [], add = [], upd = 0;
   rows.forEach(function (r) {
-    var we = ymd_(r.we), k = key(String(r.year || we.slice(0, 4)), r.c, r.ch, r.product || 'mx7', we), u = Number(r.units) || 0;
+    var we = ymd_(r.we), yr = String(r.year || we.slice(0, 4)), b = String(r.b || '');
+    var k = key(yr, r.c, r.ch, b, r.product || 'mx7', we), u = Number(r.units) || 0;
     if (idx[k] !== undefined) {
       if (u) { sh.getRange(idx[k] + 2, 6, 1, 2).setValues([[u, now]]); upd++; } else del.push(idx[k] + 2);
-    } else if (u) add.push([String(r.year || we.slice(0, 4)), r.c, r.ch, r.product || 'mx7', we, u, now]);
+    } else if (u) add.push([yr, r.c, r.ch, r.product || 'mx7', we, u, now, b]);
   });
   del.sort(function (a, b) { return b - a; }).forEach(function (rn) { sh.deleteRow(rn); });
   if (add.length) {
     var start = sh.getLastRow() + 1;
     sh.getRange(start, 5, add.length, 1).setNumberFormat('@'); // keep week_ending as yyyy-mm-dd text
-    sh.getRange(start, 1, add.length, 7).setValues(add);
+    sh.getRange(start, 1, add.length, 8).setValues(add);
   }
   return { ok: true, added: add.length, updated: upd, deleted: del.length };
 }

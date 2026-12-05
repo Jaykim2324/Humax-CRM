@@ -180,7 +180,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v5.3 · 2026-12-05"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v5.4 · 2026-12-05"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -520,7 +520,10 @@ function syncPipeRemovals(){
   const all=new Set(); PIPE_YEARS.forEach(y=>removedFor(y).forEach(k=>all.add(k)));
   if(!all.size) return;
   PIPE_YEARS.forEach(y=>{ const yr=String(y); all.forEach(k=>removedFor(yr).add(k));
-    if(PIPE_BY_YEAR[yr]) PIPE_BY_YEAR[yr]=PIPE_BY_YEAR[yr].filter(d=>!all.has(pkeyOf(d))); });
+    if(PIPE_BY_YEAR[yr]){ const before=PIPE_BY_YEAR[yr].length;
+      PIPE_BY_YEAR[yr]=PIPE_BY_YEAR[yr].filter(d=>!all.has(pkeyOf(d)));
+      // that year's Sheet tab still lists the deal: flag it so the next "Save to Sheet" records the removal there too
+      if(PIPE_BY_YEAR[yr].length<before) markUnsaved("pipeline",yr); } });
   bumpPipe();
 }
 function pipeFor(year){

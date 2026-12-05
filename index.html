@@ -265,7 +265,7 @@ function pendingLabel(k){ const p=k.split(":");
   if(p[0]==="pipeline") return "Pipeline / FCST · "+p[1];
   return k; }
 // save to the Sheet; on failure keep a local copy (res.kept tells the caller whether that worked)
-// BP and FCST-reopen saves need apps-script/ConsoleExtras.gs; an older Apps Script may answer ok without saving
+// BP and FCST-reopen saves need apps-script/Code.gs (v4.0); an older Apps Script may answer ok without saving
 const EXTRA_TYPES=["bp","fcstlock"];
 async function pushChecked(type,payload){
   const res=(await pushToSheet(type,payload))||{ok:false,error:"no response"};

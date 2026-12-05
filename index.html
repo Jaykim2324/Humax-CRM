@@ -172,7 +172,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v3.9 · 2026-12-04"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v4.0 · 2026-12-05"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -256,15 +256,25 @@ function usePending(){ const [,set]=useState(PENDING_VER);
   return readPending(); }
 function pendingKey(type,payload){
   if(type==="weekly"){ const r=(payload.rows||[])[0]||{}; return "weekly:"+r.year+":"+String(r.we||"").slice(0,7)+":"+r.product; }
+  if(type==="fcstlock") return "fcstlock:"+payload.key;
   return type+":"+payload.year; }
 function pendingLabel(k){ const p=k.split(":");
+  if(p[0]==="bp") return "Business Plan versions · "+p[1];
+  if(p[0]==="fcstlock") return "FCST reopen · "+p[1];
   if(p[0]==="weekly"){ const mi=+String(p[2]).slice(5,7)-1; return "Weekly actuals · "+(MONTHS[mi]||"?")+" "+p[1]+" · "+(p[3]==="mxpro"?"MX Pro":"MX7"); }
   if(p[0]==="pipeline") return "Pipeline / FCST · "+p[1];
   return k; }
 // save to the Sheet; on failure keep a local copy (res.kept tells the caller whether that worked)
+// BP and FCST-reopen saves need apps-script/ConsoleExtras.gs; an older Apps Script may answer ok without saving
+const EXTRA_TYPES=["bp","fcstlock"];
+async function pushChecked(type,payload){
+  const res=(await pushToSheet(type,payload))||{ok:false,error:"no response"};
+  if(res.ok && EXTRA_TYPES.indexOf(type)>=0 && res.extras!==true)
+    return {ok:false,error:"the Apps Script does not have ConsoleExtras.gs yet, so it did not store this"};
+  return res; }
 async function saveToSheet(type,payload){
   const key=pendingKey(type,payload);
-  const res=(await pushToSheet(type,payload))||{ok:false,error:"no response"};
+  const res=await pushChecked(type,payload);
   const p=readPending();
   if(res.ok){ if(p[key]){ delete p[key]; writePending(p); } }
   else { p[key]={type,payload,at:new Date().toISOString(),error:res.demo?"demo mode":String(res.error||"unknown")}; res.kept=writePending(p); }
@@ -288,13 +298,15 @@ function applyPending(){
       PIPE_BY_YEAR[String(e.payload.year)] = takePipeRows(e.payload.year, e.payload.rows, d=>({c:d.c,ch:d.ch,stage:normStage(d.stage),isNew:!!d.isNew,
         m:{mx7:((d.m&&d.m.mx7)||Array(12).fill(0)).slice(), mxpro:((d.m&&d.m.mxpro)||Array(12).fill(0)).slice()}}));
       pp=true; }
+    if(e.type==="bp" && applyBpYear(e.payload.year, e.payload.versions)) bumpBpv();
+    if(e.type==="fcstlock"){ if(e.payload.reopened) FCST_REOPEN.add(e.payload.key); else FCST_REOPEN.delete(e.payload.key); pp=true; }
   });
   if(w) bumpWeekly(); if(pp) bumpPipe();
 }
 async function retryPending(){
   const p=readPending(); let ok=0, fail=0, last="";
   for(const k of Object.keys(p)){
-    const e=p[k]; const res=(await pushToSheet(e.type,e.payload))||{};
+    const e=p[k]; const res=await pushChecked(e.type,e.payload);
     if(res.ok){ ok++; delete p[k]; } else { fail++; last=res.demo?"demo mode":String(res.error||"unknown"); p[k].error=last; }
   }
   writePending(p); return {ok,fail,last};
@@ -310,6 +322,49 @@ function PendingBanner(){
       h("b",null, keys.length+" save"+(keys.length>1?"s":"")+" kept in this browser — not yet in the Google Sheet"),
       h("div",{className:"muted",style:{fontSize:12,marginTop:2}}, keys.map(pendingLabel).join(" · ")+" · Others can't see these numbers until they're sent.")),
     h("button",{className:"btn pri",disabled:busy,onClick:retry}, busy?"Sending…":"Retry now"));
+}
+
+/* ---- Unsaved edits ----
+   What each screen has changed but not yet sent. Kept outside the screens, so switching menus keeps
+   the edits and the reminder; drives the "leave without saving?" warnings.
+   weekly: "year|monthIdx|mx7|mxpro" · pipeline: year (Pipeline and FCST both write Pipeline_<year>) · bp: year */
+const UNSAVED = { weekly:new Set(), pipeline:new Set(), bp:new Set() };
+let UNS_VER=0; const unsSubs=new Set();
+function _unsBump(){ UNS_VER++; unsSubs.forEach(f=>f(UNS_VER)); }
+function markUnsaved(kind,key){ UNSAVED[kind].add(String(key)); _unsBump(); }
+function clearUnsaved(kind,key){ if(key==null) UNSAVED[kind].clear(); else UNSAVED[kind].delete(String(key)); _unsBump(); }
+function useUnsaved(){ const [,set]=useState(UNS_VER);
+  useEffect(()=>{ unsSubs.add(set); return ()=>unsSubs.delete(set); },[]);
+  return UNSAVED; }
+function unsavedList(){
+  const out=[];
+  UNSAVED.weekly.forEach(k=>{ const [y,mi,pk]=k.split("|"); out.push("Weekly actuals · "+MONTHS[+mi]+" "+y+" · "+(pk==="mxpro"?"MX Pro":"MX7")); });
+  UNSAVED.pipeline.forEach(y=>out.push("Pipeline / FCST · "+y));
+  UNSAVED.bp.forEach(y=>out.push("Business Plan · "+y+" (not saved as a new version)"));
+  return out; }
+try{ window.addEventListener("beforeunload", e=>{ if(unsavedList().length){ e.preventDefault(); e.returnValue=""; return ""; } }); }catch(e){}
+
+/* ---- Extra Sheet data: BP versions and FCST reopen ----
+   Read with GET ?extras=1 and written with POST type "bp" / "fcstlock" (see apps-script/ConsoleExtras.gs).
+   An Apps Script without that file just ignores the parameter: then nothing here changes. */
+const FCST_REOPEN = new Set(); // "yyyy-mm" months the Manager reopened after the fix deadline
+function bpPayload(yr){ return { year:String(yr), versions:(BPV[String(yr)]||[]).map(v=>({v:v.v,date:v.date,note:v.note,active:!!v.active,
+  data:Object.fromEntries(Object.entries(v._orig||v.data).map(([seg,o])=>[seg,{mx7:o.mx7.slice(),mxpro:o.mxpro.slice()}]))})) }; }
+function applyBpYear(yr,list){
+  if(!Array.isArray(list)||!list.length) return false;
+  BPV[String(yr)]=list.map(v=>({v:+v.v,date:v.date,note:v.note,active:!!v.active,
+    data:Object.fromEntries(Object.entries(v.data||{}).map(([seg,o])=>[seg,{mx7:((o&&o.mx7)||Array(12).fill(0)).slice(),mxpro:((o&&o.mxpro)||Array(12).fill(0)).slice()}]))}));
+  if(!BP_YEARS.includes(+yr)){ BP_YEARS.push(+yr); BP_YEARS.sort(); }
+  return true; }
+async function loadExtras(){
+  try{
+    const sep=API_URL.indexOf("?")>=0?"&":"?";
+    const res=await fetch(API_URL+sep+"extras=1",{method:"GET"}); const x=await res.json();
+    if(!x || x.extras!==true) return false;
+    let b=false; Object.entries(x.bp||{}).forEach(([yr,list])=>{ if(applyBpYear(yr,list)) b=true; });
+    FCST_REOPEN.clear(); Object.entries(x.locks||{}).forEach(([k,v])=>{ if(v==="reopened"||v===true) FCST_REOPEN.add(k); });
+    if(b) bumpBpv(); bumpPipe(); return true;
+  }catch(e){ return false; }
 }
 
 /* ============================== SAMPLE DATA ============================== */
@@ -872,7 +927,9 @@ function WeeklyEntry({user,year}){
   const [emonth,setEmonth]=useState(CUR_MONTH);
   const [eprod,setEprod]=useState("MX7");           // enter one product at a time (MX7 / MX Pro)
   const [efilter,setEfilter]=useState("all");       // channel filter for the entry grid
-  const [dirty,setDirty]=useState(0);
+  const uns=useUnsaved();
+  const wkKeys=[...uns.weekly].filter(k=>k.split("|")[0]===String(year));
+  const dirty=wkKeys.length;
   const [saving,setSaving]=useState(false);
   const pkey = eprod==="MX Pro" ? "mxpro" : "mx7";
   const weeks = weeksOfMonth(year, emonth);
@@ -906,19 +963,26 @@ function WeeklyEntry({user,year}){
 
   const monthTotal = custs.reduce((s,r)=> s + weeks.reduce((a,w)=>a+weeklyUnits(year,r.c,r.ch,pkey,w.we),0), 0);
 
+  // Save sends every month × product changed in this year (not only the one on screen).
+  // Each goes as its own save: all customers × that month's weeks, so a cell cleared to 0 is cleared in the Sheet.
   const save=async ()=>{
     setSaving(true);
-    // build rows for this product across the shown weeks (all customers, so zeros clear removed entries)
-    const rows=[];
-    custs.forEach(r=> weeks.forEach(w=>{
-      rows.push({year:String(year), c:r.c, ch:r.ch, product:pkey, we:w.we, units:weeklyUnits(year,r.c,r.ch,pkey,w.we)});
-    }));
-    if(!rows.length){ setSaving(false); alert("Nothing to save for "+MONTHS[emonth]+"."); return; }
-    const res=await saveToSheet("weekly",{rows});
+    const keys = wkKeys.length ? wkKeys : [year+"|"+emonth+"|"+pkey];
+    const everyone = base.concat(extra.filter(e=>!base.some(b=>rk(b)===rk(e))));
+    const done=[], failed=[];
+    for(const k of keys){
+      const [y,mi,pk]=k.split("|"); const lbl=MONTHS[+mi]+" "+y+" · "+(pk==="mxpro"?"MX Pro":"MX7");
+      const rows=[];
+      everyone.forEach(r=> weeksOfMonth(+y,+mi).forEach(w=>{
+        rows.push({year:String(y), c:r.c, ch:r.ch, product:pk, we:w.we, units:weeklyUnits(+y,r.c,r.ch,pk,w.we)}); }));
+      if(!rows.length){ clearUnsaved("weekly",k); continue; }
+      const res=await saveToSheet("weekly",{rows});
+      clearUnsaved("weekly",k); // sent, or kept in this browser for Retry
+      (res.ok?done:failed).push(res.ok?lbl:{lbl,res});
+    }
     setSaving(false);
-    alert(res.ok ? ("Saved weekly actuals for "+MONTHS[emonth]+" "+year+" ("+eprod+") to the Google Sheet.")
-                 : failMsg(res,"Weekly actuals · "+MONTHS[emonth]+" "+year+" · "+eprod));
-    setDirty(0);
+    if(!failed.length) alert("Saved to the Google Sheet:\n"+(done.join("\n")||"nothing changed"));
+    else alert(failMsg(failed[0].res, failed.map(f=>f.lbl).join(", "))+(done.length?"\n\nSaved OK: "+done.join(", "):""));
   };
 
   return h("div",{className:"card",style:{marginBottom:16,borderColor:"var(--azure)"}},
@@ -960,7 +1024,7 @@ function WeeklyEntry({user,year}){
                 const v=weeklyUnits(year,r.c,r.ch,pkey,w.we);
                 return h("td",{key:k,style:{padding:"3px 4px",textAlign:"center"}},
                   h("input",{type:"number",min:0,value:v||"",
-                    onChange:e=>{ setWeeklyUnits(year,r.c,r.ch,pkey,w.we,e.target.value); setDirty(x=>x+1); },
+                    onChange:e=>{ setWeeklyUnits(year,r.c,r.ch,pkey,w.we,e.target.value); markUnsaved("weekly",year+"|"+emonth+"|"+pkey); },
                     style:{width:58,textAlign:"right",padding:"5px 6px",border:"1px solid var(--line-strong)",
                       borderRadius:6,background:"var(--surface)",color:"var(--ink)",font:"inherit",fontSize:12,fontVariantNumeric:"tabular-nums"}}));
               }),
@@ -1130,7 +1194,8 @@ function PipelineTab({user,year}){
   const pipe=usePipe(pyear);
   const [chFilter,setChFilter]=useState(role==="rep"?channel:"all");
   const [stageFilter,setStageFilter]=useState("all");
-  const [dirty,setDirty]=useState(0);
+  const uns=useUnsaved();
+  const setDirty=()=>markUnsaved("pipeline",pyear);
   const scoped=pipe.filter(d=> role==="rep" ? d.ch===channel : (chFilter==="all"||d.ch===chFilter));
   const segs = role==="rep" ? [channel] : (chFilter==="all"? CHANNELS : [chFilter]);
   const cell=(seg,st)=> new Set(scoped.filter(d=>d.ch===seg&&d.stage===st).map(d=>d.c)).size;
@@ -1144,12 +1209,12 @@ function PipelineTab({user,year}){
 
   const save=async ()=>{
     const r = await saveToSheet("pipeline", { year:String(pyear), rows: pipeRows(pyear) });
-    alert(r.ok ? ("Saved "+dirty+" change(s) to Pipeline_"+pyear+".")
+    clearUnsaved("pipeline",pyear);
+    alert(r.ok ? ("Saved Pipeline_"+pyear+" to the Google Sheet.")
                : failMsg(r,"Pipeline "+pyear));
-    setDirty(0);
   };
-  const setDealStage=(d,v)=>{ d.stage=v; setDirty(x=>x+1); bumpPipe(); };
-  const setDealChan=(d,v)=>{ d.ch=v; setDirty(x=>x+1); bumpPipe(); };
+  const setDealStage=(d,v)=>{ d.stage=v; setDirty(); bumpPipe(); };
+  const setDealChan=(d,v)=>{ d.ch=v; setDirty(); bumpPipe(); };
   const removeDeal=(d)=>{
     const units=annual(d);
     if(!confirm("Delete "+d.c+" ("+d.ch+") from the "+pyear+" pipeline?"+
@@ -1157,7 +1222,7 @@ function PipelineTab({user,year}){
       "\n\nPress \"Save to Sheet\" afterwards to make it permanent.")) return;
     const i=pipe.indexOf(d); if(i<0) return;
     pipe.splice(i,1); removedFor(pyear).add(pkeyOf(d));
-    setDirty(x=>x+1); bumpPipe();
+    setDirty(); bumpPipe();
   };
 
   const [showAdd,setShowAdd]=useState(false);
@@ -1168,7 +1233,7 @@ function PipelineTab({user,year}){
     if(pipe.some(d=>d.c.toLowerCase()===name.toLowerCase() && d.ch===nc.ch)){ alert("A deal for \""+name+"\" already exists in "+nc.ch+"."); return; }
     pipe.push({c:name, ch:nc.ch, stage:nc.stage, isNew:nc.isNew, m:{mx7:Array(12).fill(0), mxpro:Array(12).fill(0)}});
     removedFor(pyear).delete(name+"||"+nc.ch);
-    setDirty(x=>x+1); bumpPipe();
+    setDirty(); bumpPipe();
     setNc({c:"",ch:nc.ch,stage:nc.stage,isNew:true}); setShowAdd(false);
     if(stageFilter!=="all" && stageFilter!==nc.stage) setStageFilter("all");
   };
@@ -1177,7 +1242,7 @@ function PipelineTab({user,year}){
   return h("div",null,
     h("div",{className:"toolbar"},
       h("div",{className:"seg"}, PIPE_YEARS.map(yy=>
-        h("button",{key:yy,className:pyear===yy?"on":"",onClick:()=>{setPyear(yy);setDirty(0);}}, String(yy)))),
+        h("button",{key:yy,className:pyear===yy?"on":"",onClick:()=>setPyear(yy)}, String(yy)))),
       role!=="rep" ? h("select",{value:chFilter,onChange:e=>setChFilter(e.target.value)},
         h("option",{value:"all"},"All segments"),
         CHANNELS.map(c=>h("option",{key:c,value:c}, c))) : null,
@@ -1188,9 +1253,9 @@ function PipelineTab({user,year}){
       h("div",{style:{marginLeft:"auto",display:"flex",gap:10,alignItems:"center"}},
         h("button",{className:"go",style:{width:"auto",padding:"9px 16px",fontSize:12.5,background:showAdd?"var(--muted)":"var(--azure)"},
           onClick:()=>setShowAdd(v=>!v)}, showAdd?"✕ Cancel":"+ New customer"),
-        dirty? h("span",{className:"badge",style:{background:"var(--warn-bg)",color:"var(--warn)",borderColor:"var(--warn)"}}, dirty+" unsaved"):null,
-        h("button",{className:"go",style:{width:"auto",padding:"9px 18px",fontSize:12.5,opacity:dirty?1:.5,cursor:dirty?"pointer":"default"},
-          onClick:dirty?save:undefined}, "Save to Sheet"))
+        uns.pipeline.has(String(pyear))? h("span",{className:"badge",style:{background:"var(--warn-bg)",color:"var(--warn)",borderColor:"var(--warn)"}}, "Unsaved changes"):null,
+        h("button",{className:"go",style:{width:"auto",padding:"9px 18px",fontSize:12.5,opacity:uns.pipeline.has(String(pyear))?1:.5,cursor:uns.pipeline.has(String(pyear))?"pointer":"default"},
+          onClick:uns.pipeline.has(String(pyear))?save:undefined}, "Save to Sheet"))
     ),
 
     showAdd? h("div",{className:"card",style:{marginBottom:14,borderColor:"var(--azure)"}},
@@ -1300,9 +1365,18 @@ function FcstTab({user,year}){
   const [chFilter,setChFilter]=useState(role==="rep"?channel:"all");
   const [unit,setUnit]=useState("units");
   const [prod,setProd]=useState("MX7");
-  const [unlocked,setUnlocked]=useState(false);
   const [,bump]=useState(0);
-  const [touched,setTouched]=useState({});
+  const uns=useUnsaved();
+  const nmKey=NEXT_M.yr+"-"+pad2(NEXT_M.mi+1);
+  const unlocked=FCST_REOPEN.has(nmKey);
+  // reopen / re-lock is shared with everyone: saved to the Sheet straight away
+  const toggleReopen=async ()=>{
+    const v=!unlocked;
+    if(!confirm((v?"Reopen ":"Re-lock ")+MONTHS[NEXT_M.mi]+" "+NEXT_M.yr+" FCST for everyone?"+(v?"\n\nReps can change "+MONTHS[NEXT_M.mi]+" again until you re-lock it.":""))) return;
+    if(v) FCST_REOPEN.add(nmKey); else FCST_REOPEN.delete(nmKey); bumpPipe();
+    const res=await saveToSheet("fcstlock",{key:nmKey,reopened:v});
+    if(!res.ok) alert(failMsg(res,"FCST "+(v?"reopen":"re-lock")+" · "+nmKey));
+  };
   const editable = prod!=="All";
   const inScope=(d)=> FC_STAGES.includes(d.stage) && (role==="rep" ? d.ch===channel : (chFilter==="all"||d.ch===chFilter));
   // rows for a year: that year's Live/Contract/Awarded deals, plus this year's ones not yet in that year's list
@@ -1316,13 +1390,13 @@ function FcstTab({user,year}){
   const status=(yr,mi)=>{
     const k=yr*12+mi, cur=CUR_YEAR*12+CUR_MONTH;
     if(k<=cur) return "closed";
-    if(k===cur+1) return (FIX_PASSED && !(role==="manager"&&unlocked)) ? "fixed" : "fixing";
+    if(k===cur+1) return (FIX_PASSED && !unlocked) ? "fixed" : "fixing";
     return "open";
   };
   const price=priceFor(prod);
   const fmt = u => unit==="value" ? gbpK(u*price) : u.toLocaleString();
   const val=(d,mi)=> pm(d.m,prod)[mi]||0;
-  const setVal=(d,mi,v)=>{ if(d.carry){ delete d.carry; pipeFor(fyear).push(d); } d.m[PKEY[prod]][mi]=v===""?0:Math.max(0,Math.round(+v)||0); setTouched(t=>({...t,[fyear]:true})); bump(x=>x+1); bumpPipe(); };
+  const setVal=(d,mi,v)=>{ if(d.carry){ delete d.carry; pipeFor(fyear).push(d); } d.m[PKEY[prod]][mi]=v===""?0:Math.max(0,Math.round(+v)||0); markUnsaved("pipeline",fyear); bump(x=>x+1); bumpPipe(); };
   const colTot=(mi)=> rows.reduce((s,d)=>s+val(d,mi),0);
   const yearTot=rows.reduce((s,d)=>s+sum(pm(d.m,prod)),0);
   // next month figures come from next month's year store, whatever year is shown
@@ -1332,17 +1406,17 @@ function FcstTab({user,year}){
   const dl=FIX_DEADLINE.toLocaleDateString("en-GB",{weekday:"short",day:"numeric",month:"short"});
   const daysLeft=Math.max(0,Math.ceil((FIX_DEADLINE-new Date(_NOW.getFullYear(),_NOW.getMonth(),_NOW.getDate()))/864e5));
   const nmStatus=status(NEXT_M.yr,NEXT_M.mi);
-  const nTouched=Object.keys(touched).length;
+  const nTouched=uns.pipeline.size;
   const [saving,setSaving]=useState(false);
   const save=async ()=>{
     setSaving(true);
-    const years=Object.keys(touched).length?Object.keys(touched):[String(fyear)];
+    const years=uns.pipeline.size?[...uns.pipeline]:[String(fyear)];
     let ok=true, msg=[];
     for(const yr of years){
       const r=await saveToSheet("pipeline",{ year:String(yr), rows: pipeRows(yr) });
       if(!r.ok){ ok=false; msg.push("Pipeline_"+yr+": "+(r.demo?"demo mode":(r.error||"failed"))+(r.kept?" — kept in this browser":" — NOT kept")); }
     }
-    setSaving(false); if(ok) setTouched({});
+    years.forEach(y=>clearUnsaved("pipeline",y)); setSaving(false);
     alert(ok? ("Saved forecast to Pipeline_"+years.join(" & ")+".") : ("Not saved to the Google Sheet:\n"+msg.join("\n")+"\n\nKept copies stay after a refresh — use \"Retry now\" in the yellow banner."));
   };
   const head=(mi)=>{ const st=status(fyear,mi);
@@ -1353,16 +1427,16 @@ function FcstTab({user,year}){
     h("div",{className:"welcome",style:{marginBottom:16}},
       h("div",{className:"wav"},"◔"),
       h("div",null,
-        h("div",{className:"wt"}, nmLabel+" forecast "+(nmStatus==="fixed"?"is fixed":"must be fixed by "+dl)),
+        h("div",{className:"wt"}, nmLabel+" forecast "+(nmStatus==="fixed"?"is fixed":(FIX_PASSED?"is reopened":"must be fixed by "+dl))),
         h("div",{className:"ws"},
           nmStatus==="fixed"
             ? "The first weekend of "+MONTHS[CUR_MONTH]+" has passed, so "+nmLabel+" is locked. Later months stay open."
             : nmStatus==="fixing" && FIX_PASSED
-              ? nmLabel+" has been reopened by the Manager."
+              ? nmLabel+" has been reopened by the Manager for everyone. It locks again when the Manager presses Re-lock."
               : daysLeft+" day"+(daysLeft===1?"":"s")+" left. Enter "+nmLabel+" for every Live, Contract and Awarded deal before the end of "+dl+". After that only the Manager can change it.")),
       role==="manager" && FIX_PASSED
         ? h("button",{className:"go",style:{width:"auto",padding:"9px 16px",fontSize:12.5},
-            onClick:()=>setUnlocked(v=>!v)}, unlocked?"Re-lock "+MONTHS[NEXT_M.mi]:"Reopen "+MONTHS[NEXT_M.mi])
+            onClick:toggleReopen}, unlocked?"Re-lock "+MONTHS[NEXT_M.mi]:"Reopen "+MONTHS[NEXT_M.mi])
         : h("div",{className:"wseg"},
             h("span",{className:"wd",style:{background:CH_COLOR[channel]||"var(--indigo)"}}),
             role==="manager"?"All channels":channel)
@@ -1469,7 +1543,8 @@ function BpTab({user}){
   const [selV,setSelV]=useState(active?active.v:1); // version being viewed
   const [unit,setUnit]=useState("units");
   const [prod,setProd]=useState("All"); // All | MX7 | MX Pro
-  const [edits,setEdits]=useState(0);
+  const uns=useUnsaved();
+  const edits=uns.bp.has(String(bpYear))?1:0;
   // when the year changes, snap the viewed version to that year's active
   useEffect(()=>{ const a=activeBp(bpYear); if(a) setSelV(a.v); },[bpYear]);
   const ver = vers.find(x=>x.v===selV)||active||vers[0];
@@ -1484,18 +1559,29 @@ function BpTab({user}){
   const marr=(verObj,seg)=> pm(verObj.data[seg]||{mx7:[],mxpro:[]}, prod); // product month array
   const segAnnual=(verObj,seg)=> sum(marr(verObj,seg));
   const grand=(verObj)=> segList.reduce((a,seg)=>a+segAnnual(verObj,seg),0);
-  const setCell=(seg,i,v)=>{ ver.data[seg][PKEY[prod]][i]=v===""?0:Math.max(0,Math.round(+v)||0); setEdits(x=>x+1); bumpBpv(); };
-
-  const setActive=(v)=>{ vers.forEach(x=>x.active=(x.v===v)); setSelV(v); bumpBpv(); };
-  const saveNewVersion=()=>{
+  // edits go into a working copy of the active version; the saved version itself stays as it was
+  const setCell=(seg,i,v)=>{
+    if(!ver._orig) ver._orig=JSON.parse(JSON.stringify(ver.data));
+    ver.data[seg][PKEY[prod]][i]=v===""?0:Math.max(0,Math.round(+v)||0); markUnsaved("bp",bpYear); bumpBpv(); };
+  const discardEdits=()=>{ if(!ver._orig) return; if(!confirm("Discard your unsaved BP changes?")) return;
+    ver.data=ver._orig; delete ver._orig; clearUnsaved("bp",bpYear); bumpBpv(); };
+  const persistBp=async (what)=>{ const res=await saveToSheet("bp",bpPayload(bpYear)); return res; };
+  const setActive=async (v)=>{
+    if(edits){ alert("Save or discard your BP changes first."); return; }
+    if(!confirm("Make v"+v+" the active "+bpYear+" plan for everyone? Dashboard, Sales and Performance will use it.")) return;
+    vers.forEach(x=>x.active=(x.v===v)); setSelV(v); bumpBpv();
+    const res=await persistBp(); alert(res.ok?("v"+v+" is now the active "+bpYear+" plan (saved to the Google Sheet)."):failMsg(res,"BP "+bpYear+" active version")); };
+  const saveNewVersion=async ()=>{
     const maxV=Math.max(...vers.map(x=>x.v));
     const note=(typeof prompt==="function"? prompt("Describe what changed in this version:","") : "")||"Revised plan";
     const clone={v:maxV+1,date:todayISO(),note,active:true,
-      data:Object.fromEntries(CHANNELS.map(seg=>[seg,{mx7:(ver.data[seg].mx7||Array(12).fill(0)).slice(),
-        mxpro:(ver.data[seg].mxpro||Array(12).fill(0)).slice()}]))};
-    vers.forEach(x=>x.active=false); vers.push(clone); setSelV(clone.v); setEdits(0); bumpBpv();
-    try{ sessionStorage.setItem("hx_bp_versions_"+bpYear,JSON.stringify(vers)); }catch(e){}
-    alert("Saved as v"+clone.v+" ("+clone.date+") and set active.\n\nIn the live build this writes a new version row to the Google Sheet.");
+      data:Object.fromEntries(CHANNELS.map(seg=>[seg,{mx7:((ver.data[seg]||{}).mx7||Array(12).fill(0)).slice(),
+        mxpro:((ver.data[seg]||{}).mxpro||Array(12).fill(0)).slice()}]))};
+    if(ver._orig){ ver.data=ver._orig; delete ver._orig; } // the earlier version keeps its own numbers
+    vers.forEach(x=>x.active=false); vers.push(clone); setSelV(clone.v); clearUnsaved("bp",bpYear); bumpBpv();
+    const res=await persistBp();
+    alert(res.ok ? ("Saved as v"+clone.v+" ("+clone.date+") and set active — written to the Google Sheet.")
+                 : failMsg(res,"BP "+bpYear+" v"+clone.v));
   };
 
   return h("div",null,
@@ -1514,8 +1600,9 @@ function BpTab({user}){
         : h("span",{className:"badge"},"older version"),
       role==="manager"? h("div",{style:{marginLeft:"auto",display:"flex",gap:10,alignItems:"center"}},
         !ver.active? h("button",{className:"go",style:{width:"auto",padding:"9px 14px",fontSize:12.5},onClick:()=>setActive(ver.v)},"Make this active"):null,
-        edits? h("span",{className:"badge",style:{background:"var(--warn-bg)",color:"var(--warn)",borderColor:"var(--warn)"}}, edits+" edits"):null,
-        h("button",{className:"go",style:{width:"auto",padding:"9px 16px",fontSize:12.5},onClick:saveNewVersion},"Save as new version")
+        edits? h("span",{className:"badge",style:{background:"var(--warn-bg)",color:"var(--warn)",borderColor:"var(--warn)"}}, "Unsaved changes"):null,
+        edits? h("button",{className:"btn",style:{padding:"8px 12px",fontSize:12.5},onClick:discardEdits},"Discard"):null,
+        h("button",{className:"go",style:{width:"auto",padding:"9px 16px",fontSize:12.5,opacity:edits?1:.5,cursor:edits?"pointer":"default"},onClick:edits?saveNewVersion:undefined},"Save as new version")
       ):null
     ),
 
@@ -1979,7 +2066,10 @@ function App(){
     : tab==="perf" ? h(PerfTab,{user,year})
     : h(SettingsTab,{user});
 
-  const pick=(id)=>{setTab(id);setNavOpen(false)};
+  const pick=(id)=>{
+    const u=unsavedList();
+    if(u.length && id!==tab && !confirm("Not saved to the Google Sheet yet:\n• "+u.join("\n• ")+"\n\nYour numbers stay in this window, but nobody else sees them and they are lost if you close or refresh.\n\nGo to the other menu anyway?")) return;
+    setTab(id);setNavOpen(false)};
   return h("div",{className:"shell"},
     navOpen?h("div",{className:"scrim open",onClick:()=>setNavOpen(false)}):null,
     h("aside",{className:"sidebar"+(navOpen?" open":"")},
@@ -2117,6 +2207,7 @@ async function boot(){
     LOAD_STATE = "failed";
     try{ console.error("Live load failed, using sample:", err); }catch(e){}
   }
+  if(LOAD_STATE==="live") await loadExtras();
   applyPending();
   _render();
 }

@@ -101,6 +101,12 @@
 
   /* highlight panels */
   .hl{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:4px}
+  .hl5{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;margin-top:4px}
+  .hl5 .hlc{padding:14px 15px}
+  .hl5 .hbig{font-size:28px}
+  .hlc.wk{background:var(--surface);border-color:var(--azure)}
+  .hstack{display:flex;flex-direction:column;gap:6px;margin-top:8px}
+  .hstack .hv2{font-size:14px}
   .hlc{border-radius:13px;padding:16px 18px;border:1px solid var(--line)}
   .hlc.bp{background:linear-gradient(135deg,rgba(0,28,61,.05),rgba(0,28,61,.01));border-color:var(--line-strong)}
   .hlc.fc{background:linear-gradient(135deg,rgba(0,177,161,.09),rgba(0,177,161,.02));border-color:var(--azure-soft)}
@@ -174,7 +180,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v4.8 · 2026-12-05"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v4.9 · 2026-12-05"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -1253,28 +1259,37 @@ function SalesTab({user,year}){
       h("span",{className:"muted",style:{fontSize:12}}, rows.length+" customers · "+(role==="rep"?channel:(chFilter==="all"?"all channels":chFilter))+" · "+prod)
     ),
 
-    // achievement highlight: MTD (big) + YTD
-    h("div",{className:"hl",style:{marginBottom:14}},
-      h("div",{className:"hlc bp"},
-        h("div",{className:"hk"},"MTD achievement · "+MONTHS[m]),
-        h("div",{className:"hbig "+(pct(mtdAc,mtdBp)>=100?"up":"dn")}, pct(mtdAc,mtdBp)+"%",
-          h("span",{style:{fontSize:13,fontWeight:600,color:"var(--muted)",marginLeft:8}},"vs BP")),
-        h("div",{className:"hrow"},
-          h(PairCell,{k:"Units · Actual / BP",a:mtdAc.toLocaleString(),t:mtdBp.toLocaleString(),p:pct(mtdAc,mtdBp)}),
-          h(PairCell,{k:"Revenue · Actual / BP",a:gbpK(mtdR.ac),t:gbpK(mtdR.bp),p:pct(mtdR.ac,mtdR.bp)})),
-        h("div",{className:"hrow",style:{marginTop:8}},
-          h(PairCell,{k:"Units · Actual / "+fcLabel,a:mtdAc.toLocaleString(),t:mtdFc.toLocaleString(),p:pct(mtdAc,mtdFc)}),
-          h(PairCell,{k:"Revenue · Actual / "+fcLabel,a:gbpK(mtdR.ac),t:gbpK(mtdR.fc),p:pct(mtdR.ac,mtdR.fc)}))),
-      h("div",{className:"hlc fc"},
-        h("div",{className:"hk"},"YTD achievement · Jan–"+MONTHS[m]),
-        h("div",{className:"hbig "+(pct(ytdAc,ytdBp)>=100?"up":"dn")}, pct(ytdAc,ytdBp)+"%",
-          h("span",{style:{fontSize:13,fontWeight:600,color:"var(--muted)",marginLeft:8}},"vs BP")),
-        h("div",{className:"hrow"},
-          h(PairCell,{k:"Units · Actual / BP",a:ytdAc.toLocaleString(),t:ytdBp.toLocaleString(),p:pct(ytdAc,ytdBp)}),
-          h(PairCell,{k:"Revenue · Actual / BP",a:gbpK(ytdR.ac),t:gbpK(ytdR.bp),p:pct(ytdR.ac,ytdR.bp)})),
-        h("div",{className:"hrow",style:{marginTop:8}},
-          h(PairCell,{k:"Units · Actual / "+fcLabel,a:ytdAc.toLocaleString(),t:ytdFc.toLocaleString(),p:pct(ytdAc,ytdFc)}),
-          h(PairCell,{k:"Revenue · Actual / "+fcLabel,a:gbpK(ytdR.ac),t:gbpK(ytdR.fc),p:pct(ytdR.ac,ytdR.fc)})))
+    // this week + MTD / YTD, each vs BP and vs FCST as its own tile
+    h("div",{className:"hl5",style:{marginBottom:14}},
+      (()=>{ // current week (Mon–Sun containing today), same channel / product filter as the page
+        const today=ymd(new Date()), mon=mondayOf(today), sun=new Date(mon+"T00:00:00"); sun.setDate(sun.getDate()+6);
+        const inScope=w=> (role==="rep"? w.ch===channel : (chFilter==="all"||w.ch===chFilter)) && (prod==="All"||w.product===PKEY[prod]);
+        const L=[].concat(...Object.values(WEEKLY)).filter(w=>w&&w.units>0&&mondayOf(w.we)===mon&&inScope(w));
+        const u=L.reduce((a,w)=>a+w.units,0), r=L.reduce((a,w)=>a+w.units*(w.product==="mxpro"?PRICE.mxpro:PRICE.mx7),0);
+        const nc=new Set(L.map(w=>w.c)).size;
+        const lbl="WK"+isoWeek(mon)+" · "+pad2(new Date(mon+"T00:00:00").getDate())+" "+MONTHS[new Date(mon+"T00:00:00").getMonth()].slice(0,3)+"–"+pad2(sun.getDate())+" "+MONTHS[sun.getMonth()].slice(0,3);
+        return h("div",{className:"hlc wk"},
+          h("div",{className:"hk"},"This week · "+lbl),
+          u ? h(React.Fragment,null,
+                h("div",{className:"hbig"}, u.toLocaleString(), h("span",{style:{fontSize:13,fontWeight:600,color:"var(--muted)",marginLeft:6}},"units")),
+                h("div",{className:"hrow"},
+                  h("div",null,h("div",{className:"hk2"},"Revenue"),h("div",{className:"hv2 tnum"},gbpK(r))),
+                  h("div",null,h("div",{className:"hk2"},"Customers"),h("div",{className:"hv2 tnum"},nc))))
+            : h(React.Fragment,null,
+                h("div",{className:"hbig",style:{color:"var(--muted)",fontSize:22,marginTop:10}},"Awaiting entry"),
+                h("div",{className:"hk2",style:{marginTop:8,textTransform:"none",letterSpacing:0}},"No weekly actuals entered for this week yet"+(role==="manager"?" — use Weekly actuals entry above.":"."))));
+      })(),
+      ...[
+        ["MTD · "+MONTHS[m]+" · vs BP",       mtdAc,mtdBp,mtdR.ac,mtdR.bp,"bp"],
+        ["MTD · "+MONTHS[m]+" · vs "+fcLabel, mtdAc,mtdFc,mtdR.ac,mtdR.fc,"fc"],
+        ["YTD · Jan–"+MONTHS[m]+" · vs BP",       ytdAc,ytdBp,ytdR.ac,ytdR.bp,"bp"],
+        ["YTD · Jan–"+MONTHS[m]+" · vs "+fcLabel, ytdAc,ytdFc,ytdR.ac,ytdR.fc,"fc"]
+      ].map(([title,au,tu,ar,tr,cls])=>h("div",{key:title,className:"hlc "+cls},
+        h("div",{className:"hk"},title),
+        h("div",{className:"hbig "+(pct(au,tu)>=100?"up":"dn")}, tu?pct(au,tu)+"%":"—"),
+        h("div",{className:"hstack"},
+          h(PairCell,{k:"Units",a:Math.round(au).toLocaleString(),t:Math.round(tu).toLocaleString(),p:tu?pct(au,tu):null}),
+          h(PairCell,{k:"Revenue",a:gbpK(ar),t:gbpK(tr),p:tr?pct(ar,tr):null}))))
     ),
 
     // BP / FCST / Actual chart

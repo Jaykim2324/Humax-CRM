@@ -180,7 +180,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v4.9 · 2026-12-05"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v5.0 · 2026-12-05"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -867,6 +867,37 @@ function Dashboard({year,setYear,user}){
       : h("div",{className:"muted",style:{padding:"22px",textAlign:"center"}},"No actual units recorded for "+ppLabel+".")
     ),
     h("div",{className:"grid",style:{gridTemplateColumns:"1fr",marginTop:14}},
+      // EV monthly chart
+      h("div",{className:"card"},
+        h("div",{style:{display:"flex",justifyContent:"space-between",flexWrap:"wrap",gap:8,marginBottom:12}},
+          h("div",null,h("h3",null,"EV Monthly — BP vs "+D.fcLabel+" vs Actual"),h("div",{className:"csub",style:{margin:0}},"units · "+year)),
+          h("div",{className:"legend"},
+            h("span",null,h("i",{style:{background:"var(--blue-pale)"}}),"BP"),
+            h("span",null,h("i",{style:{background:"var(--blue)"}}),D.fcLabel),
+            h("span",null,h("i",{style:{background:"var(--sun)"}}),"Actual"),
+            h("span",null,h("i",{style:{background:"var(--indigo)",width:14,height:3,borderRadius:2}}),"Actual trend"))),
+        // single SVG: BP/DM/Actual bars + Actual trend line (exact alignment)
+        (function(){
+          const W=760,H=230,padL=10,padR=10,padT=22,padB=24;
+          const iw=(W-padL-padR)/12, bw=iw*0.22, plotH=H-padT-padB;
+          const yB=v=> padT+plotH*(1-v/tMax);
+          const cx=i=> padL+iw*i+iw/2;
+          const bar=(i,v,cls,off)=> h("rect",{x:padL+iw*i+iw/2-bw*1.5+off*bw, y:yB(v), width:bw, height:Math.max(0,yB(0)-yB(v)), fill:cls, rx:1.5});
+          const lastAc = ac.reduce((last,v,i)=> v>0?i:last, -1);
+          const pts=[]; for(let i=0;i<=lastAc;i++) pts.push([cx(i),yB(ac[i])]);
+          const path=pts.map((p,k)=>(k?"L":"M")+p[0].toFixed(1)+" "+p[1].toFixed(1)).join(" ");
+          return h("svg",{viewBox:"0 0 "+W+" "+H,width:"100%",style:{display:"block"},preserveAspectRatio:"none"},
+            MONTHS.map((mm,i)=>h("g",{key:i},
+              bar(i,bp[i],"var(--blue-pale)",0), bar(i,fcst[i],"var(--blue)",1), bar(i,ac[i],"var(--sun)",2),
+              i===m? h("rect",{x:padL+iw*i,y:padT,width:iw,height:plotH,fill:"var(--azure)",opacity:.06}):null,
+              h("text",{x:cx(i),y:H-padB+14,textAnchor:"middle",fontSize:9.5,
+                fill:i===m?"var(--azure)":"var(--muted)",fontWeight:i===m?700:400}, mm),
+              ac[i]? h("text",{x:cx(i),y:yB(ac[i])-5,textAnchor:"middle",fontSize:8.5,fill:"var(--muted)"}, ac[i]):null)),
+            // Actual trend line + dots
+            path? h("path",{d:path,fill:"none",stroke:"var(--indigo)",strokeWidth:2.5,strokeLinejoin:"round",strokeLinecap:"round"}):null,
+            pts.map((p,k)=>h("circle",{key:k,cx:p[0],cy:p[1],r:3.5,fill:"var(--surface)",stroke:"var(--indigo)",strokeWidth:2})));
+        })()
+      ),
       h("div",{className:"card"},
         h("div",{style:{display:"flex",justifyContent:"space-between",flexWrap:"wrap",gap:8,alignItems:"flex-start"}},
           h("div",null,
@@ -907,37 +938,6 @@ function Dashboard({year,setYear,user}){
                 h("td",{className:"tnum",style:{textAlign:"right"}}, Math.round(mcTot.ac).toLocaleString()),
                 h("td",{className:"tnum",style:{textAlign:"right"}}, pct(mcTot.ac,mcTot.bp)+"%"))
             )))
-      ),
-      // EV monthly chart
-      h("div",{className:"card"},
-        h("div",{style:{display:"flex",justifyContent:"space-between",flexWrap:"wrap",gap:8,marginBottom:12}},
-          h("div",null,h("h3",null,"EV Monthly — BP vs "+D.fcLabel+" vs Actual"),h("div",{className:"csub",style:{margin:0}},"units · "+year)),
-          h("div",{className:"legend"},
-            h("span",null,h("i",{style:{background:"var(--blue-pale)"}}),"BP"),
-            h("span",null,h("i",{style:{background:"var(--blue)"}}),D.fcLabel),
-            h("span",null,h("i",{style:{background:"var(--sun)"}}),"Actual"),
-            h("span",null,h("i",{style:{background:"var(--indigo)",width:14,height:3,borderRadius:2}}),"Actual trend"))),
-        // single SVG: BP/DM/Actual bars + Actual trend line (exact alignment)
-        (function(){
-          const W=760,H=230,padL=10,padR=10,padT=22,padB=24;
-          const iw=(W-padL-padR)/12, bw=iw*0.22, plotH=H-padT-padB;
-          const yB=v=> padT+plotH*(1-v/tMax);
-          const cx=i=> padL+iw*i+iw/2;
-          const bar=(i,v,cls,off)=> h("rect",{x:padL+iw*i+iw/2-bw*1.5+off*bw, y:yB(v), width:bw, height:Math.max(0,yB(0)-yB(v)), fill:cls, rx:1.5});
-          const lastAc = ac.reduce((last,v,i)=> v>0?i:last, -1);
-          const pts=[]; for(let i=0;i<=lastAc;i++) pts.push([cx(i),yB(ac[i])]);
-          const path=pts.map((p,k)=>(k?"L":"M")+p[0].toFixed(1)+" "+p[1].toFixed(1)).join(" ");
-          return h("svg",{viewBox:"0 0 "+W+" "+H,width:"100%",style:{display:"block"},preserveAspectRatio:"none"},
-            MONTHS.map((mm,i)=>h("g",{key:i},
-              bar(i,bp[i],"var(--blue-pale)",0), bar(i,fcst[i],"var(--blue)",1), bar(i,ac[i],"var(--sun)",2),
-              i===m? h("rect",{x:padL+iw*i,y:padT,width:iw,height:plotH,fill:"var(--azure)",opacity:.06}):null,
-              h("text",{x:cx(i),y:H-padB+14,textAnchor:"middle",fontSize:9.5,
-                fill:i===m?"var(--azure)":"var(--muted)",fontWeight:i===m?700:400}, mm),
-              ac[i]? h("text",{x:cx(i),y:yB(ac[i])-5,textAnchor:"middle",fontSize:8.5,fill:"var(--muted)"}, ac[i]):null)),
-            // Actual trend line + dots
-            path? h("path",{d:path,fill:"none",stroke:"var(--indigo)",strokeWidth:2.5,strokeLinejoin:"round",strokeLinecap:"round"}):null,
-            pts.map((p,k)=>h("circle",{key:k,cx:p[0],cy:p[1],r:3.5,fill:"var(--surface)",stroke:"var(--indigo)",strokeWidth:2})));
-        })()
       )
     )
   );

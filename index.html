@@ -174,7 +174,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v4.7 · 2026-12-05"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v4.8 · 2026-12-05"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -439,6 +439,16 @@ function splitByProduct(arr, key){
   const mxpro=arr.map((v,i)=>(v||0)-mx7[i]);
   return {mx7,mxpro};
 }
+/* Revenue £ by month, valuing MX7 and MX Pro each at its own price (Settings).
+   Where the product is known (weekly entries, plan, FCST deals) it is used; otherwise the segment's MX7 share. */
+const revPM = (mx7,mxpro) => MONTHS.map((_,i)=>((mx7&&mx7[i])||0)*PRICE.mx7+((mxpro&&mxpro[i])||0)*PRICE.mxpro);
+function revSplit(arr, ch){ const s=splitByProduct(MONTHS.map((_,i)=>(arr&&arr[i])||0), ch); return revPM(s.mx7,s.mxpro); }
+// actual revenue of a custFor() row: weekly units at their own product's price, older monthly totals split
+function acRevRow(r){
+  if(!r.wk) return revSplit(r.ac, r.ch);
+  const rest=revSplit(r.ac.map((v,i)=>v-r.wk[i]), r.ch), wk=revPM(r.wk7,r.wkPro);
+  return rest.map((v,i)=>v+wk[i]);
+}
 
 /* ========= SHARED PIPELINE STORE =========
    Pipeline is the single source of truth for monthly expected quantities.
@@ -654,23 +664,26 @@ function dashModel(year, role, channel){
   const fromDm = FC_FROM_DM(year);
   // customer rows
   const rows = custFor(year).filter(r=>inScope(r.ch))
-    .map(r=>({c:r.c, ch:r.ch, bp:MONTHS.map((_,i)=>(r.bp&&r.bp[i])||0), fc: fromDm ? MONTHS.map((_,i)=>(r.fc&&r.fc[i])||0) : z(), ac:MONTHS.map((_,i)=>(r.ac&&r.ac[i])||0)}));
+    .map(r=>{ const fc = fromDm ? MONTHS.map((_,i)=>(r.fc&&r.fc[i])||0) : z();
+      return {c:r.c, ch:r.ch, bp:MONTHS.map((_,i)=>(r.bp&&r.bp[i])||0), fc, ac:MONTHS.map((_,i)=>(r.ac&&r.ac[i])||0),
+        acR:acRevRow(r), fcR: fromDm ? revSplit(fc,r.ch) : z(), bpR:revSplit(r.bp,r.ch)}; });
   if(!fromDm){
     pipeFor(year).filter(d=>FC_STAGES.indexOf(normStage(d.stage))>=0 && inScope(d.ch)).forEach(d=>{
       let r=rows.find(x=>x.c===d.c&&x.ch===d.ch);
-      if(!r){ r={c:d.c,ch:d.ch,bp:z(),fc:z(),ac:z()}; rows.push(r); }
-      add(r.fc,d.m&&d.m.mx7); add(r.fc,d.m&&d.m.mxpro);
+      if(!r){ r={c:d.c,ch:d.ch,bp:z(),fc:z(),ac:z(),acR:z(),fcR:z(),bpR:z()}; rows.push(r); }
+      add(r.fc,d.m&&d.m.mx7); add(r.fc,d.m&&d.m.mxpro); add(r.fcR, revPM(d.m&&d.m.mx7, d.m&&d.m.mxpro));
     });
   }
   // BP by segment from the active version; customer split only if the year has no plan
-  const ab=activeBp(year), bpSeg={};
-  segs.forEach(sg=>{ const t=z();
-    if(ab && ab.data[sg]){ add(t,ab.data[sg].mx7); add(t,ab.data[sg].mxpro); }
-    else rows.filter(r=>r.ch===sg).forEach(r=>add(t,r.bp));
-    bpSeg[sg]=t; });
-  const bp=z(), fc=z(), ac=z();
-  segs.forEach(sg=>add(bp,bpSeg[sg])); rows.forEach(r=>{ add(fc,r.fc); add(ac,r.ac); });
-  return {segs, rows, bpSeg, bp, fc, ac, fcLabel: fromDm ? "FCST (DM)" : "FCST"};
+  const ab=activeBp(year), bpSeg={}, bpSegR={};
+  segs.forEach(sg=>{ const t=z(), tr=z();
+    if(ab && ab.data[sg]){ add(t,ab.data[sg].mx7); add(t,ab.data[sg].mxpro); add(tr,revPM(ab.data[sg].mx7,ab.data[sg].mxpro)); }
+    else rows.filter(r=>r.ch===sg).forEach(r=>{ add(t,r.bp); add(tr,r.bpR); });
+    bpSeg[sg]=t; bpSegR[sg]=tr; });
+  const bp=z(), fc=z(), ac=z(), bpR=z(), fcR=z(), acR=z();
+  segs.forEach(sg=>{ add(bp,bpSeg[sg]); add(bpR,bpSegR[sg]); });
+  rows.forEach(r=>{ add(fc,r.fc); add(ac,r.ac); add(fcR,r.fcR); add(acR,r.acR); });
+  return {segs, rows, bpSeg, bp, fc, ac, bpR, fcR, acR, fcLabel: fromDm ? "FCST (DM)" : "FCST"};
 }
 // "This week": the latest week (by ISO week) that has weekly entries, both parts of a week split across months
 const mondayOf = iso => { const d=new Date(iso+"T00:00:00"); d.setDate(d.getDate()-((d.getDay()+6)%7)); return ymd(d); };
@@ -702,7 +715,10 @@ function Dashboard({year,setYear,user}){
   const acU = isMTD ? (ac[m]||0) : sum(ac,m);
   const bpU = isMTD ? (bp[m]||0) : sum(bp,m);
   const fcU = isMTD ? (fcst[m]||0) : sum(fcst,m);
-  const acR=acU*PRICE_BLENDED, bpR=bpU*PRICE_BLENDED, fcR=fcU*PRICE_BLENDED;
+  // revenue: each product at its own price (see revPM), same period as the units
+  const acR = isMTD ? (D.acR[m]||0) : sum(D.acR,m);
+  const bpR = isMTD ? (D.bpR[m]||0) : sum(D.bpR,m);
+  const fcR = isMTD ? (D.fcR[m]||0) : sum(D.fcR,m);
   const WM=weekModel(year, role, channel), week=WM.rows;
   const weekU=week.reduce((a,x)=>a+x.u,0), weekR=week.reduce((a,x)=>a+x.r,0)*1000;
   const [showWeek,setShowWeek]=useState(false); // This-week segment breakdown panel
@@ -782,14 +798,14 @@ function Dashboard({year,setYear,user}){
         h("div",{className:"hk"},"vs Business Plan · "+scope),
         h("div",{className:"hbig "+(pct(acU,bpU)>=100?"up":"dn")}, pct(acU,bpU)+"%"),
         h("div",{className:"hrow"},
-          h("div",null, h("div",{className:"hk2"},"Units"), h("div",{className:"hv2 tnum"}, acU.toLocaleString()+" / "+bpU.toLocaleString())),
-          h("div",null, h("div",{className:"hk2"},"Revenue"), h("div",{className:"hv2 tnum "+(pct(acR,bpR)>=100?"up":"dn")}, pct(acR,bpR)+"% · "+gbpK(acR))))),
+          h(PairCell,{k:"Units",a:acU.toLocaleString(),t:bpU.toLocaleString(),p:pct(acU,bpU)}),
+          h(PairCell,{k:"Revenue",a:gbpK(acR),t:gbpK(bpR),p:pct(acR,bpR)}))),
       h("div",{className:"hlc fc"},
         h("div",{className:"hk"},"vs "+D.fcLabel+" · "+scope),
         h("div",{className:"hbig "+(pct(acU,fcU)>=100?"up":"dn")}, pct(acU,fcU)+"%"),
         h("div",{className:"hrow"},
-          h("div",null, h("div",{className:"hk2"},"Units"), h("div",{className:"hv2 tnum"}, acU.toLocaleString()+" / "+fcU.toLocaleString())),
-          h("div",null, h("div",{className:"hk2"},"Revenue"), h("div",{className:"hv2 tnum "+(pct(acR,fcR)>=100?"up":"dn")}, pct(acR,fcR)+"% · "+gbpK(acR)))))
+          h(PairCell,{k:"Units",a:acU.toLocaleString(),t:fcU.toLocaleString(),p:pct(acU,fcU)}),
+          h(PairCell,{k:"Revenue",a:gbpK(acR),t:gbpK(fcR),p:pct(acR,fcR)})))
     ),
 
     // tiles — vs Business Plan and vs FCST, each as Units and Revenue (Actual / Target)
@@ -949,6 +965,11 @@ function Donut({title,items,total}){
 function Tile({l,v,d,up}){ return h("div",{className:"tile"},
   h("div",{className:"tl"},l), h("div",{className:"tv tnum"},v),
   h("div",{className:"td "+(up===true?"up":up===false?"dn":"")}, d)); }
+// one figure in a highlight tile: "Actual / Target" with its % beside it (used for Units and Revenue alike)
+function PairCell({k,a,t,p,tk}){
+  return h("div",null, h("div",{className:"hk2"},k+(tk?" · Actual / "+tk:"")),
+    h("div",{className:"hv2 tnum"}, a+" / "+t,
+      p==null?null:h("span",{className:p>=100?"up":"dn",style:{marginLeft:8,fontWeight:700}}, p+"%"))); }
 // achievement tile: big Actual, "of Target", and the % vs that target
 function TileAch({l,act,tgt,kind}){
   const p=pct(act,tgt);
@@ -1194,6 +1215,16 @@ function SalesTab({user,year}){
   rows.forEach(r=>MONTHS.forEach((_,i)=>{tot.fc[i]+=pv(r,"fc")[i];tot.ac[i]+=pv(r,"ac")[i];}));
   const segsInScope = role==="rep" ? [channel] : (chFilter==="all"?CHANNELS:[chFilter]);
   segsInScope.forEach(seg=>segBp(seg,rows.filter(r=>r.ch===seg)).forEach((v,i)=>tot.bp[i]+=v));
+  // revenue totals: one product → units × its price; All → each product at its own price
+  const rev={bp:Array(12).fill(0),fc:Array(12).fill(0),ac:Array(12).fill(0)};
+  if(prod!=="All"){ ["bp","fc","ac"].forEach(f=>tot[f].forEach((v,i)=>rev[f][i]=v*price)); }
+  else {
+    const addTo=(t,a)=>a.forEach((v,i)=>t[i]+=v);
+    rows.forEach(r=>{ addTo(rev.ac,acRevRow(r)); addTo(rev.fc, r.fcm? revPM(r.fcm.mx7,r.fcm.mxpro) : revSplit(r.fc,r.ch)); });
+    segsInScope.forEach(seg=>{ const d=ab&&ab.data[seg];
+      addTo(rev.bp, d? revPM(d.mx7,d.mxpro) : rows.filter(r=>r.ch===seg).reduce((t,r)=>{ addTo(t,revSplit(r.bp,r.ch)); return t; },Array(12).fill(0))); });
+  }
+  const mtdR={ac:rev.ac[m],bp:rev.bp[m],fc:rev.fc[m]}, ytdR={ac:ytd(rev.ac),bp:ytd(rev.bp),fc:ytd(rev.fc)};
   // MTD (selected month) & YTD achievement
   const mtdAc=tot.ac[m], mtdBp=tot.bp[m], mtdFc=tot.fc[m];
   const ytdAc=ytd(tot.ac), ytdBp=ytd(tot.bp), ytdFc=ytd(tot.fc);
@@ -1229,15 +1260,21 @@ function SalesTab({user,year}){
         h("div",{className:"hbig "+(pct(mtdAc,mtdBp)>=100?"up":"dn")}, pct(mtdAc,mtdBp)+"%",
           h("span",{style:{fontSize:13,fontWeight:600,color:"var(--muted)",marginLeft:8}},"vs BP")),
         h("div",{className:"hrow"},
-          h("div",null,h("div",{className:"hk2"},"Actual / BP"),h("div",{className:"hv2 tnum"}, fmt(mtdAc)+" / "+fmt(mtdBp))),
-          h("div",null,h("div",{className:"hk2"},"vs FCST"),h("div",{className:"hv2 tnum "+(pct(mtdAc,mtdFc)>=100?"up":"dn")}, pct(mtdAc,mtdFc)+"% · "+fmt(mtdFc))))),
+          h(PairCell,{k:"Units · Actual / BP",a:mtdAc.toLocaleString(),t:mtdBp.toLocaleString(),p:pct(mtdAc,mtdBp)}),
+          h(PairCell,{k:"Revenue · Actual / BP",a:gbpK(mtdR.ac),t:gbpK(mtdR.bp),p:pct(mtdR.ac,mtdR.bp)})),
+        h("div",{className:"hrow",style:{marginTop:8}},
+          h(PairCell,{k:"Units · Actual / "+fcLabel,a:mtdAc.toLocaleString(),t:mtdFc.toLocaleString(),p:pct(mtdAc,mtdFc)}),
+          h(PairCell,{k:"Revenue · Actual / "+fcLabel,a:gbpK(mtdR.ac),t:gbpK(mtdR.fc),p:pct(mtdR.ac,mtdR.fc)}))),
       h("div",{className:"hlc fc"},
         h("div",{className:"hk"},"YTD achievement · Jan–"+MONTHS[m]),
         h("div",{className:"hbig "+(pct(ytdAc,ytdBp)>=100?"up":"dn")}, pct(ytdAc,ytdBp)+"%",
           h("span",{style:{fontSize:13,fontWeight:600,color:"var(--muted)",marginLeft:8}},"vs BP")),
         h("div",{className:"hrow"},
-          h("div",null,h("div",{className:"hk2"},"Actual / BP"),h("div",{className:"hv2 tnum"}, fmt(ytdAc)+" / "+fmt(ytdBp))),
-          h("div",null,h("div",{className:"hk2"},"vs FCST"),h("div",{className:"hv2 tnum "+(pct(ytdAc,ytdFc)>=100?"up":"dn")}, pct(ytdAc,ytdFc)+"% · "+fmt(ytdFc)))))
+          h(PairCell,{k:"Units · Actual / BP",a:ytdAc.toLocaleString(),t:ytdBp.toLocaleString(),p:pct(ytdAc,ytdBp)}),
+          h(PairCell,{k:"Revenue · Actual / BP",a:gbpK(ytdR.ac),t:gbpK(ytdR.bp),p:pct(ytdR.ac,ytdR.bp)})),
+        h("div",{className:"hrow",style:{marginTop:8}},
+          h(PairCell,{k:"Units · Actual / "+fcLabel,a:ytdAc.toLocaleString(),t:ytdFc.toLocaleString(),p:pct(ytdAc,ytdFc)}),
+          h(PairCell,{k:"Revenue · Actual / "+fcLabel,a:gbpK(ytdR.ac),t:gbpK(ytdR.fc),p:pct(ytdR.ac,ytdR.fc)})))
     ),
 
     // BP / FCST / Actual chart
@@ -1251,7 +1288,7 @@ function SalesTab({user,year}){
           h("span",null,h("i",{style:{background:"var(--sun)"}}),"Actual"))),
       h("div",{className:"bars"},
         MONTHS.map((mm,i)=>h("div",{className:"bgrp",key:i},
-          h("div",{className:"bval tnum"}, tot.ac[i]? (unit==="value"?gbpK(tot.ac[i]*PRICE_BLENDED):tot.ac[i]) : ""),
+          h("div",{className:"bval tnum"}, tot.ac[i]? (unit==="value"?gbpK(rev.ac[i]):tot.ac[i]) : ""),
           h("div",{className:"bset"},
             h("div",{className:"bar b-bp",style:{height:(tot.bp[i]/cMax*100)+"%"},title:"BP "+tot.bp[i]}),
             h("div",{className:"bar b-dm",style:{height:(tot.fc[i]/cMax*100)+"%"},title:"FCST "+tot.fc[i]}),
@@ -1655,7 +1692,8 @@ function FcstTab({user,year}){
           h("span",{style:{fontSize:13,fontWeight:600,color:"var(--muted)",marginLeft:8}}, nmStatus==="fixed"?"locked":"open until "+dl)),
         h("div",{className:"hrow"},
           h("div",null,h("div",{className:"hk2"},"Deals"),h("div",{className:"hv2 tnum"}, nmRows.filter(d=>(pm(d.m,prod)[NEXT_M.mi]||0)>0).length+" / "+nmRows.length)),
-          h("div",null,h("div",{className:"hk2"},"Revenue"),h("div",{className:"hv2 tnum"}, gbpK(nmUnits*price))))),
+          h("div",null,h("div",{className:"hk2"},"Revenue"),h("div",{className:"hv2 tnum"},
+            gbpK(prod==="All" ? nmRows.reduce((a,d)=>a+revPM(d.m.mx7,d.m.mxpro)[NEXT_M.mi],0) : nmUnits*price))))),
       h("div",{className:"hlc fc"},
         h("div",{className:"hk"},fyear+" annual forecast"+(prod==="All"?"":" · "+prod)),
         (()=>{ // units + revenue (each product at its own price) + share of the active Business Plan for the same scope
@@ -1974,11 +2012,25 @@ function PerfTab({user,year}){
   const ownerLabel = repCh==="all" ? "All reps" : OWNER[repCh];
   const S={bp:Array(12).fill(0),fc:Array(12).fill(0),ac:Array(12).fill(0)};
   repRows.forEach(r=>MONTHS.forEach((_,i)=>{S.bp[i]+=pv(r,"bp")[i];S.fc[i]+=pv(r,"fc")[i];S.ac[i]+=pv(r,"ac")[i];}));
+  // revenue: one product → units × its price; All → each product at its own price
+  const SR={bp:Array(12).fill(0),fc:Array(12).fill(0),ac:Array(12).fill(0)};
+  if(prod!=="All") ["bp","fc","ac"].forEach(f=>S[f].forEach((v,i)=>SR[f][i]=v*price));
+  else repRows.forEach(r=>{ const a=acRevRow(r), b=revSplit(r.bp,r.ch), f=revSplit(r.fc,r.ch);
+    MONTHS.forEach((_,i)=>{ SR.ac[i]+=a[i]; SR.bp[i]+=b[i]; SR.fc[i]+=f[i]; }); });
+  // BP comes from the active plan version by segment (same as Dashboard, Sales and the BP tab)
+  { const ab=activeBp(year), segs=repCh==="all"?CHANNELS:[repCh];
+    if(ab && segs.some(sg=>ab.data[sg])){
+      S.bp=Array(12).fill(0); SR.bp=Array(12).fill(0);
+      segs.forEach(sg=>{ const d=ab.data[sg]; if(!d) return;
+        MONTHS.forEach((_,i)=>{ const a=(d.mx7&&d.mx7[i])||0, b=(d.mxpro&&d.mxpro[i])||0;
+          const u = prod==="All"? a+b : prod==="MX Pro"? b : a;
+          S.bp[i]+=u; SR.bp[i]+= prod==="All" ? a*PRICE.mx7+b*PRICE.mxpro : u*price; }); }); } }
 
   // headline figures: month view = that month; ytd = Jan..latest actual
   const hBp = isMonth ? S.bp[m] : ytdTo(S.bp,CUR_MONTH);
   const hFc = isMonth ? S.fc[m] : ytdTo(S.fc,CUR_MONTH);
   const hAc = isMonth ? S.ac[m] : ytdTo(S.ac,CUR_MONTH);
+  const hR = f => isMonth ? SR[f][m] : ytdTo(SR[f],CUR_MONTH);
   const periodLabel = isMonth ? (MONTHS[m]+" "+year) : ("YTD · Jan–"+MONTHS[CUR_MONTH]+" "+year);
 
   // customer/branch detail for the chosen period (month = that month; ytd = Jan..latest)
@@ -2065,17 +2117,21 @@ function PerfTab({user,year}){
         h("div",{className:"hbig "+(pct(hAc,hBp)>=100?"up":"dn")}, pct(hAc,hBp)+"%",
           h("span",{style:{fontSize:13,fontWeight:600,color:"var(--muted)",marginLeft:8}},"vs BP")),
         h("div",{className:"hrow"},
-          h("div",null,h("div",{className:"hk2"},"Actual"),h("div",{className:"hv2 tnum"}, fmt(hAc))),
-          h("div",null,h("div",{className:"hk2"},"BP"),h("div",{className:"hv2 tnum"}, fmt(hBp))),
-          h("div",null,h("div",{className:"hk2"},"Gap"),h("div",{className:"hv2 tnum "+(hAc-hBp>=0?"up":"dn")}, (hAc-hBp>=0?"+":"")+fmt(hAc-hBp))))),
+          h(PairCell,{k:"Units · Actual / BP",a:Math.round(hAc).toLocaleString(),t:Math.round(hBp).toLocaleString(),p:pct(hAc,hBp)}),
+          h(PairCell,{k:"Revenue · Actual / BP",a:gbpK(hR("ac")),t:gbpK(hR("bp")),p:pct(hR("ac"),hR("bp"))})),
+        h("div",{className:"hrow",style:{marginTop:8}},
+          h("div",null,h("div",{className:"hk2"},"Gap · units"),h("div",{className:"hv2 tnum "+(hAc-hBp>=0?"up":"dn")}, (hAc-hBp>=0?"+":"")+Math.round(hAc-hBp).toLocaleString())),
+          h("div",null,h("div",{className:"hk2"},"Gap · revenue"),h("div",{className:"hv2 tnum "+(hR("ac")-hR("bp")>=0?"up":"dn")}, (hR("ac")-hR("bp")>=0?"+":"−")+gbpK(Math.abs(hR("ac")-hR("bp"))))))),
       h("div",{className:"hlc fc"},
         h("div",{className:"hk"}, periodLabel+" · vs Forecast"),
         h("div",{className:"hbig "+(pct(hAc,hFc)>=100?"up":"dn")}, pct(hAc,hFc)+"%",
           h("span",{style:{fontSize:13,fontWeight:600,color:"var(--muted)",marginLeft:8}},"vs FCST")),
         h("div",{className:"hrow"},
-          h("div",null,h("div",{className:"hk2"},"Actual"),h("div",{className:"hv2 tnum"}, fmt(hAc))),
-          h("div",null,h("div",{className:"hk2"},"FCST"),h("div",{className:"hv2 tnum"}, fmt(hFc))),
-          h("div",null,h("div",{className:"hk2"},"Gap"),h("div",{className:"hv2 tnum "+(hAc-hFc>=0?"up":"dn")}, (hAc-hFc>=0?"+":"")+fmt(hAc-hFc)))))
+          h(PairCell,{k:"Units · Actual / FCST",a:Math.round(hAc).toLocaleString(),t:Math.round(hFc).toLocaleString(),p:pct(hAc,hFc)}),
+          h(PairCell,{k:"Revenue · Actual / FCST",a:gbpK(hR("ac")),t:gbpK(hR("fc")),p:pct(hR("ac"),hR("fc"))})),
+        h("div",{className:"hrow",style:{marginTop:8}},
+          h("div",null,h("div",{className:"hk2"},"Gap · units"),h("div",{className:"hv2 tnum "+(hAc-hFc>=0?"up":"dn")}, (hAc-hFc>=0?"+":"")+Math.round(hAc-hFc).toLocaleString())),
+          h("div",null,h("div",{className:"hk2"},"Gap · revenue"),h("div",{className:"hv2 tnum "+(hR("ac")-hR("fc")>=0?"up":"dn")}, (hR("ac")-hR("fc")>=0?"+":"−")+gbpK(Math.abs(hR("ac")-hR("fc")))))))
     ),
 
     // combo trend chart — monthly bars (BP/FCST/Actual) + achievement line (vs BP %)

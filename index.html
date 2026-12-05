@@ -172,7 +172,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v4.2 · 2026-12-05"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v4.3 · 2026-12-05"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -1124,12 +1124,28 @@ function SalesTab({user,year}){
   const [chFilter,setChFilter]=useState(role==="rep"?channel:"all");
   const [unit,setUnit]=useState("units"); // units | value
   const [prod,setProd]=useState("All"); // All | MX7 | MX Pro
-  useWeekly(); // re-render when weekly actuals change
-  const all=custFor(year);
+  useWeekly(); usePipe(); useBpv(); // re-render when actuals, FCST or BP change
+  // Same sources as the Dashboard: Actual = customer actuals (+ weekly) · BP = active plan version by segment ·
+  // FCST = 2026: DM by customer · 2027+: FCST tab (Live/Contract/Awarded deals; next month is fixed after the deadline)
+  const fromDm=FC_FROM_DM(year), fcLabel=fromDm?"FCST (DM)":"FCST";
+  const zeros=()=>Array(12).fill(0);
+  const all=custFor(year).map(r=>({...r, fc: fromDm ? r.fc : zeros()}));
+  if(!fromDm) pipeFor(year).filter(d=>FC_STAGES.indexOf(normStage(d.stage))>=0).forEach(d=>{
+    let r=all.find(x=>x.c===d.c&&x.ch===d.ch);
+    if(!r){ r={c:d.c,ch:d.ch,bp:zeros(),fc:zeros(),ac:zeros()}; all.push(r); }
+    if(!r.fcm) r.fcm={mx7:zeros(),mxpro:zeros()};
+    MONTHS.forEach((_,i)=>{ const a=(d.m&&d.m.mx7&&d.m.mx7[i])||0, b=(d.m&&d.m.mxpro&&d.m.mxpro[i])||0;
+      r.fcm.mx7[i]+=a; r.fcm.mxpro[i]+=b; r.fc[i]+=a+b; }); });
+  const ab=activeBp(year);
+  // segment BP for the product view: the plan holds MX7 / MX Pro separately
+  const segBp=(seg,rowsOfSeg)=>{
+    if(ab && ab.data[seg]){ const d=ab.data[seg]; return MONTHS.map((_,i)=> prod==="All" ? (d.mx7[i]||0)+(d.mxpro[i]||0) : ((d[PKEY[prod]]||[])[i]||0)); }
+    const t=zeros(); rowsOfSeg.forEach(r=>pv(r,"bp").forEach((v,i)=>t[i]+=v)); return t; };
   // product-filtered view of each customer's bp/fc/ac
   // weekly-entered actuals carry their real product; only the older monthly totals are split by ratio
   const pv=(r,f)=>{
     if(prod==="All") return r[f];
+    if(f==="fc" && r.fcm) return r.fcm[PKEY[prod]];
     if(f==="ac" && r.wk){ const k=PKEY[prod], rest=splitByProduct(r.ac.map((v,i)=>v-r.wk[i]), r.ch)[k];
       return rest.map((v,i)=>v+(k==="mxpro"?r.wkPro[i]:r.wk7[i])); }
     return splitByProduct(r[f], r.ch)[PKEY[prod]]; };
@@ -1141,7 +1157,9 @@ function SalesTab({user,year}){
 
   // channel totals (monthly) for chart + achievement
   const tot={bp:Array(12).fill(0),fc:Array(12).fill(0),ac:Array(12).fill(0)};
-  rows.forEach(r=>MONTHS.forEach((_,i)=>{tot.bp[i]+=pv(r,"bp")[i];tot.fc[i]+=pv(r,"fc")[i];tot.ac[i]+=pv(r,"ac")[i];}));
+  rows.forEach(r=>MONTHS.forEach((_,i)=>{tot.fc[i]+=pv(r,"fc")[i];tot.ac[i]+=pv(r,"ac")[i];}));
+  const segsInScope = role==="rep" ? [channel] : (chFilter==="all"?CHANNELS:[chFilter]);
+  segsInScope.forEach(seg=>segBp(seg,rows.filter(r=>r.ch===seg)).forEach((v,i)=>tot.bp[i]+=v));
   // MTD (selected month) & YTD achievement
   const mtdAc=tot.ac[m], mtdBp=tot.bp[m], mtdFc=tot.fc[m];
   const ytdAc=ytd(tot.ac), ytdBp=ytd(tot.bp), ytdFc=ytd(tot.fc);
@@ -1211,7 +1229,7 @@ function SalesTab({user,year}){
     h("div",{className:"card",style:{padding:0,overflow:"hidden"}},
       h("div",{style:{padding:"13px 16px"}},
         h("h3",null,"Monthly BP / FCST / Actual by segment"),
-        h("div",{className:"csub",style:{margin:0}},"Each segment shows three lines — Business Plan, Forecast (DM), Actual — totalled across its customers. "+MONTHS[m]+" highlighted.")),
+        h("div",{className:"csub",style:{margin:0}},"Each segment shows three lines — Business Plan (active version), "+(fromDm?"Forecast (DM)":"Forecast from the FCST tab (Live / Contract / Awarded; next month fixed after the first weekend)")+", Actual. "+MONTHS[m]+" highlighted.")),
       h("div",{className:"tbl-wrap"},
         h("table",null,
           h("thead",null,h("tr",null,
@@ -1223,16 +1241,16 @@ function SalesTab({user,year}){
             (role==="rep" ? [channel] : (chFilter==="all"?CHANNELS:[chFilter]))
               .map(seg=>{
                 const segRows = rows.filter(r=>r.ch===seg);
-                if(!segRows.length) return null;
-                const sbp=Array(12).fill(0),sfc=Array(12).fill(0),sac=Array(12).fill(0);
-                segRows.forEach(r=>MONTHS.forEach((_,i)=>{sbp[i]+=pv(r,"bp")[i];sfc[i]+=pv(r,"fc")[i];sac[i]+=pv(r,"ac")[i];}));
+                const sbp=segBp(seg,segRows), sfc=Array(12).fill(0), sac=Array(12).fill(0);
+                if(!segRows.length && !sbp.some(v=>v)) return null;
+                segRows.forEach(r=>MONTHS.forEach((_,i)=>{sfc[i]+=pv(r,"fc")[i];sac[i]+=pv(r,"ac")[i];}));
                 return [
                   h("tr",{className:"grp",key:"g"+seg},
                     h("td",null, h("span",{style:{display:"inline-block",width:8,height:8,borderRadius:"50%",background:CH_COLOR[seg]||"var(--indigo)",marginRight:7}}),
                       seg, h("span",{style:{marginLeft:8,fontSize:10,color:"var(--muted)",fontWeight:400}}, segRows.length+" customer"+(segRows.length!==1?"s":""))),
                     MONTHS.map((_,i)=>h("td",{key:i})), h("td",null)),
                   line("BP",sbp,"bp"),
-                  line("FCST (DM)",sfc,"fc"),
+                  line(fcLabel,sfc,"fc"),
                   line("Actual",sac,"ac"),
                 ];
               }).filter(Boolean),

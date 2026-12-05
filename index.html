@@ -174,7 +174,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v4.5 · 2026-12-05"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v4.6 · 2026-12-05"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -474,6 +474,15 @@ function takePipeRows(yr, rows, toDeal){
   // the same customer+segment twice in a tab (e.g. an older script appended instead of replacing): keep the later row
   const seen=new Map(); list.forEach(d=>seen.set(pkeyOf(d),d));
   return [...seen.values()]; }
+// A deal deleted in one year is deleted in all of them (older versions removed it from one year only,
+// leaving it in the other year's tab — and so in the FCST tab). Runs after every load.
+function syncPipeRemovals(){
+  const all=new Set(); PIPE_YEARS.forEach(y=>removedFor(y).forEach(k=>all.add(k)));
+  if(!all.size) return;
+  PIPE_YEARS.forEach(y=>{ const yr=String(y); all.forEach(k=>removedFor(yr).add(k));
+    if(PIPE_BY_YEAR[yr]) PIPE_BY_YEAR[yr]=PIPE_BY_YEAR[yr].filter(d=>!all.has(pkeyOf(d))); });
+  bumpPipe();
+}
 function pipeFor(year){
   const yr=String(year);
   if(!PIPE_BY_YEAR[yr]) PIPE_BY_YEAR[yr]=[];
@@ -1353,22 +1362,31 @@ function PipelineTab({user,year}){
   const scopeLabel = role==="rep"?channel:(chFilter==="all"?"All channels":chFilter);
   const annual=(d)=> sum(pm(d.m,"All"));
 
+  // A deal is one customer+segment across years: each year's tab (Pipeline_2026, Pipeline_2027) holds its own
+  // row for it, so a stage change, a channel change or a delete is applied to that deal in every year.
+  const sameDealAllYears=(key)=>PIPE_YEARS.map(y=>({y,d:pipeFor(y).find(x=>pkeyOf(x)===key)})).filter(x=>x.d);
+  const pipeDirtyYears=()=>[...uns.pipeline];
   const save=async ()=>{
-    const r = await saveToSheet("pipeline", { year:String(pyear), rows: pipeRows(pyear) });
-    clearUnsaved("pipeline",pyear);
-    alert(r.ok ? ("Saved Pipeline_"+pyear+" to the Google Sheet.")
-               : failMsg(r,"Pipeline "+pyear));
+    const years=pipeDirtyYears().length?pipeDirtyYears():[String(pyear)];
+    const ok=[], bad=[];
+    for(const y of years){
+      const r=await saveToSheet("pipeline",{ year:String(y), rows: pipeRows(y) });
+      clearUnsaved("pipeline",y); (r.ok?ok:bad).push(r.ok?y:{y,r});
+    }
+    alert(!bad.length ? ("Saved Pipeline_"+ok.join(" & Pipeline_")+" to the Google Sheet.")
+                      : failMsg(bad[0].r,"Pipeline "+bad.map(b=>b.y).join(" & "))+(ok.length?"\n\nSaved OK: Pipeline_"+ok.join(", "):""));
   };
-  const setDealStage=(d,v)=>{ d.stage=v; setDirty(); bumpPipe(); };
-  const setDealChan=(d,v)=>{ d.ch=v; setDirty(); bumpPipe(); };
+  const setDealStage=(d,v)=>{ sameDealAllYears(pkeyOf(d)).forEach(({y,d:x})=>{ x.stage=v; markUnsaved("pipeline",y); }); d.stage=v; bumpPipe(); };
+  const setDealChan=(d,v)=>{ sameDealAllYears(pkeyOf(d)).forEach(({y,d:x})=>{ x.ch=v; markUnsaved("pipeline",y); }); d.ch=v; bumpPipe(); };
   const removeDeal=(d)=>{
-    const units=annual(d);
-    if(!confirm("Delete "+d.c+" ("+d.ch+") from the "+pyear+" pipeline?"+
-      (units? "\n\nIts "+units.toLocaleString()+" FCST units for "+pyear+" are deleted with it.":"")+
-      "\n\nPress \"Save to Sheet\" afterwards to make it permanent.")) return;
-    const i=pipe.indexOf(d); if(i<0) return;
-    pipe.splice(i,1); removedFor(pyear).add(pkeyOf(d));
-    setDirty(); bumpPipe();
+    const key=pkeyOf(d), hits=sameDealAllYears(key);
+    const lines=hits.map(({y,d:x})=>"• "+y+": "+x.stage+(annual(x)? " · "+annual(x).toLocaleString()+" FCST units":"")).join("\n");
+    if(!confirm("Delete "+d.c+" ("+d.ch+") from the pipeline?\n\n"+lines+
+      "\n\nIt is removed from every year above, including its FCST quantities."+
+      "\nPress \"Save to Sheet\" afterwards to make it permanent.")) return;
+    hits.forEach(({y,d:x})=>{ const L=pipeFor(y), i=L.indexOf(x); if(i>=0) L.splice(i,1); removedFor(y).add(key); markUnsaved("pipeline",y); });
+    PIPE_YEARS.forEach(y=>removedFor(y).add(key)); // also stops it being carried into a year that never had it
+    bumpPipe();
   };
 
   const [showAdd,setShowAdd]=useState(false);
@@ -1378,7 +1396,8 @@ function PipelineTab({user,year}){
     if(!name){ alert("Enter a customer name."); return; }
     if(pipe.some(d=>d.c.toLowerCase()===name.toLowerCase() && d.ch===nc.ch)){ alert("A deal for \""+name+"\" already exists in "+nc.ch+"."); return; }
     pipe.push({c:name, ch:nc.ch, stage:nc.stage, isNew:nc.isNew, m:{mx7:Array(12).fill(0), mxpro:Array(12).fill(0)}});
-    removedFor(pyear).delete(name+"||"+nc.ch);
+    // re-adding a deleted deal lifts the removal in every year (each year's tab then drops its "Removed" row)
+    PIPE_YEARS.forEach(y=>{ if(removedFor(y).delete(name+"||"+nc.ch)) markUnsaved("pipeline",y); });
     setDirty(); bumpPipe();
     setNc({c:"",ch:nc.ch,stage:nc.stage,isNew:true}); setShowAdd(false);
     if(stageFilter!=="all" && stageFilter!==nc.stage) setStageFilter("all");
@@ -1399,9 +1418,9 @@ function PipelineTab({user,year}){
       h("div",{style:{marginLeft:"auto",display:"flex",gap:10,alignItems:"center"}},
         h("button",{className:"go",style:{width:"auto",padding:"9px 16px",fontSize:12.5,background:showAdd?"var(--muted)":"var(--azure)"},
           onClick:()=>setShowAdd(v=>!v)}, showAdd?"✕ Cancel":"+ New customer"),
-        uns.pipeline.has(String(pyear))? h("span",{className:"badge",style:{background:"var(--warn-bg)",color:"var(--warn)",borderColor:"var(--warn)"}}, "Unsaved changes"):null,
-        h("button",{className:"go",style:{width:"auto",padding:"9px 18px",fontSize:12.5,opacity:uns.pipeline.has(String(pyear))?1:.5,cursor:uns.pipeline.has(String(pyear))?"pointer":"default"},
-          onClick:uns.pipeline.has(String(pyear))?save:undefined}, "Save to Sheet"))
+        uns.pipeline.size? h("span",{className:"badge",style:{background:"var(--warn-bg)",color:"var(--warn)",borderColor:"var(--warn)"}}, "Unsaved changes · "+[...uns.pipeline].sort().join(" & ")):null,
+        h("button",{className:"go",style:{width:"auto",padding:"9px 18px",fontSize:12.5,opacity:uns.pipeline.size?1:.5,cursor:uns.pipeline.size?"pointer":"default"},
+          onClick:uns.pipeline.size?save:undefined}, "Save to Sheet"))
     ),
 
     showAdd? h("div",{className:"card",style:{marginBottom:14,borderColor:"var(--azure)"}},
@@ -1528,7 +1547,8 @@ function FcstTab({user,year}){
   // rows for a year: that year's Live/Contract/Awarded deals, plus this year's ones not yet in that year's list
   // (e.g. in December, Jan entries for next year). A carried-over row is written into that year's list on first entry.
   const rowsFor=(yr)=>{ const own=pipeFor(yr).filter(inScope); const seen=new Set(own.map(d=>d.c+"||"+d.ch));
-    const carry=String(yr)===String(CUR_YEAR)?[]:pipeFor(CUR_YEAR).filter(d=>inScope(d)&&!seen.has(d.c+"||"+d.ch))
+    const gone=removedFor(yr);
+    const carry=String(yr)===String(CUR_YEAR)?[]:pipeFor(CUR_YEAR).filter(d=>inScope(d)&&!seen.has(d.c+"||"+d.ch)&&!gone.has(d.c+"||"+d.ch))
       .map(d=>({c:d.c,ch:d.ch,stage:d.stage,isNew:d.isNew,m:{mx7:Array(12).fill(0),mxpro:Array(12).fill(0)},carry:true}));
     return own.concat(carry).sort((a,b)=>FC_STAGES.indexOf(a.stage)-FC_STAGES.indexOf(b.stage)||a.c.localeCompare(b.c)); };
   const rows=rowsFor(fyear);
@@ -2294,7 +2314,7 @@ const _root = ReactDOM.createRoot(document.getElementById("root"));
 function _render(){ var o=document.getElementById("_loading"); if(o) o.remove(); _root.render(h(App)); }
 
 async function boot(){
-  if(!LIVE || !API_URL || API_URL.indexOf("PASTE_")===0){ applyPending(); _render(); return; }
+  if(!LIVE || !API_URL || API_URL.indexOf("PASTE_")===0){ applyPending(); syncPipeRemovals(); _render(); return; }
   // show a tiny loading overlay (outside #root so React fully owns #root on render)
   try{ var ov=document.createElement("div"); ov.id="_loading";
     ov.style.cssText="position:fixed;inset:0;display:flex;align-items:center;justify-content:center;color:var(--muted);font:14px system-ui;background:var(--bg);z-index:50";
@@ -2396,6 +2416,7 @@ async function boot(){
   }
   if(LOAD_STATE==="live") await loadExtras();
   applyPending();
+  syncPipeRemovals();
   _render();
 }
 boot();

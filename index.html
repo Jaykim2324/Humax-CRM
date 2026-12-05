@@ -119,6 +119,8 @@
   thead th:first-child,tbody td:first-child{text-align:left}
   tbody td{padding:8px 11px;text-align:right;border-top:1px solid var(--line);white-space:nowrap}
   tbody tr.grp td{font-weight:700;background:var(--surface-2)}
+  input.bpin::-webkit-outer-spin-button,input.bpin::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+  input.bpin{-moz-appearance:textfield}
   tbody tr.tot td{background:var(--sun);color:var(--indigo);font-weight:700}
   .muted{color:var(--muted)}
 
@@ -172,7 +174,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v4.3 · 2026-12-05"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v4.4 · 2026-12-05"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -1685,28 +1687,34 @@ function BpTab({user}){
   const vers=allBpv[bpYear]||[];
   const active=activeBp(bpYear);
   const [selV,setSelV]=useState(active?active.v:1); // version being viewed
-  const [unit,setUnit]=useState("units");
-  const [prod,setProd]=useState("All"); // All | MX7 | MX Pro
   const uns=useUnsaved();
   const edits=uns.bp.has(String(bpYear))?1:0;
   // when the year changes, snap the viewed version to that year's active
   useEffect(()=>{ const a=activeBp(bpYear); if(a) setSelV(a.v); },[bpYear]);
   const ver = vers.find(x=>x.v===selV)||active||vers[0];
   const prev = vers.filter(x=>x.v<ver.v).sort((a,b)=>b.v-a.v)[0]||null; // version just before this one
-  const editable = role==="manager" && active && ver.v===active.v && prod!=="All"; // active version, manager, specific product
+  const editable = role==="manager" && active && ver.v===active.v; // manager edits the active version
 
   // BP segments ARE the channels (= Sales reps). MX7=Home, MX Pro=Commercial via the product toggle.
   // Each rep sees only their own channel; manager sees all four.
   const segList = role==="rep" ? CHANNELS.filter(c=>c===channel) : CHANNELS;
-  const price=priceFor(prod);
-  const fmt=u=> unit==="value" ? gbpK(u*price) : Math.round(u).toLocaleString();
-  const marr=(verObj,seg)=> pm(verObj.data[seg]||{mx7:[],mxpro:[]}, prod); // product month array
-  const segAnnual=(verObj,seg)=> sum(marr(verObj,seg));
+  // units per product (MX7 = Home, MX Pro = Commercial); revenue = units × each product's price (Settings)
+  const PK=[["mx7","MX7"],["mxpro","MX Pro"]];
+  const PRC={mx7:PRICE.mx7, mxpro:PRICE.mxpro};
+  const arr=(verObj,seg,k)=>MONTHS.map((_,i)=>(((verObj.data[seg]||{})[k])||[])[i]||0);
+  const unitsM=(verObj,seg)=>MONTHS.map((_,i)=>arr(verObj,seg,"mx7")[i]+arr(verObj,seg,"mxpro")[i]);
+  const revM=(verObj,seg,k)=> k ? arr(verObj,seg,k).map(v=>v*PRC[k]) : MONTHS.map((_,i)=>arr(verObj,seg,"mx7")[i]*PRC.mx7+arr(verObj,seg,"mxpro")[i]*PRC.mxpro);
+  const segAnnual=(verObj,seg)=> sum(unitsM(verObj,seg));
+  const segRev=(verObj,seg)=> sum(revM(verObj,seg));
   const grand=(verObj)=> segList.reduce((a,seg)=>a+segAnnual(verObj,seg),0);
+  const grandRev=(verObj)=> segList.reduce((a,seg)=>a+segRev(verObj,seg),0);
+  const fu=u=>Math.round(u).toLocaleString(), fr=v=>gbpK(v);
   // edits go into a working copy of the active version; the saved version itself stays as it was
-  const setCell=(seg,i,v)=>{
+  const setCell=(seg,k,i,v)=>{
     if(!ver._orig) ver._orig=JSON.parse(JSON.stringify(ver.data));
-    ver.data[seg][PKEY[prod]][i]=v===""?0:Math.max(0,Math.round(+v)||0); markUnsaved("bp",bpYear); bumpBpv(); };
+    if(!ver.data[seg]) ver.data[seg]={mx7:Array(12).fill(0),mxpro:Array(12).fill(0)};
+    if(!ver.data[seg][k]) ver.data[seg][k]=Array(12).fill(0);
+    ver.data[seg][k][i]=v===""?0:Math.max(0,Math.round(+v)||0); markUnsaved("bp",bpYear); bumpBpv(); };
   const discardEdits=()=>{ if(!ver._orig) return; if(!confirm("Discard your unsaved BP changes?")) return;
     ver.data=ver._orig; delete ver._orig; clearUnsaved("bp",bpYear); bumpBpv(); };
   const persistBp=async (what)=>{ const res=await saveToSheet("bp",bpPayload(bpYear)); return res; };
@@ -1728,6 +1736,58 @@ function BpTab({user}){
                  : failMsg(res,"BP "+bpYear+" v"+clone.v));
   };
 
+  const stick={position:"sticky",left:0,background:"var(--surface)",zIndex:1,whiteSpace:"nowrap"};
+  const thM=MONTHS.map((mm,i)=>h("th",{key:i,style:{textAlign:"right",minWidth:62,padding:"8px 4px",fontSize:11}}, mm.slice(0,3)));
+  const numTd=(txt,bold,key)=>h("td",{key,className:"tnum",style:{textAlign:"right",padding:"5px 4px",fontSize:11.5,fontWeight:bold?700:400}}, txt);
+  // one grid: per segment a total row, then MX7 and MX Pro rows; Units grid is editable, Revenue grid is calculated
+  const grid=(kind)=>{
+    const isU=kind==="units", F=isU?fu:fr;
+    const colTot=(k)=>MONTHS.map((_,i)=>segList.reduce((a,seg)=>a+(isU?(k?arr(ver,seg,k)[i]:unitsM(ver,seg)[i]):(revM(ver,seg,k)[i])),0));
+    return h("div",{className:"card",style:{padding:0,overflow:"hidden",marginBottom:14}},
+      h("div",{style:{padding:"13px 16px"}},
+        h("h3",null,(isU?"Units":"Revenue (£)")+" — monthly plan by segment · v"+ver.v),
+        h("div",{className:"csub",style:{margin:0}}, isU
+          ? (editable? "Editing the active version — type MX7 and MX Pro units; segment totals and the Revenue table update. Save as a new version when done."
+                     : (ver.active? "Active baseline (view)." : "Older version (read-only)."))
+          : "Units × price from Settings: MX7 £"+PRC.mx7+" · MX Pro £"+PRC.mxpro+" per unit.")),
+      h("div",{className:"tbl-wrap"},
+        h("table",null,
+          h("thead",null,h("tr",null,
+            h("th",{style:{position:"sticky",left:0,zIndex:2,minWidth:150}},"Channel / product"),
+            thM, h("th",{style:{textAlign:"right"}},"Annual"))),
+          h("tbody",null,
+            segList.map(seg=>{
+              const segArr=isU?unitsM(ver,seg):revM(ver,seg);
+              return h(React.Fragment,{key:seg},
+                h("tr",{className:"grp"},
+                  h("td",{style:{...stick,background:"var(--surface-2)"}}, seg),
+                  segArr.map((v,i)=>numTd(v?F(v):"–",true,i)),
+                  numTd(F(sum(segArr)),true,"t")),
+                PK.map(([k,lbl])=>{
+                  const a=isU?arr(ver,seg,k):revM(ver,seg,k);
+                  return h("tr",{key:k},
+                    h("td",{style:{...stick,paddingLeft:24,color:"var(--muted)"}}, lbl),
+                    a.map((v,i)=> isU && editable
+                      ? h("td",{key:i,style:{padding:"3px 2px",textAlign:"right"}},
+                          h("input",{type:"number",min:0,value:v||"",placeholder:"0",onFocus:e=>e.target.select(),
+                            "aria-label":seg+" "+lbl+" "+MONTHS[i],onChange:e=>setCell(seg,k,i,e.target.value),
+                            className:"bpin",style:{width:58,textAlign:"right",padding:"4px 6px",border:"1px solid var(--line)",borderRadius:5,
+                              background:"var(--surface)",color:"var(--ink)",font:"inherit",fontSize:11.5,fontVariantNumeric:"tabular-nums"}}))
+                      : numTd(v?F(v):"–",false,i)),
+                    numTd(F(sum(a)),false,"t")); }));
+            }),
+            PK.map(([k,lbl])=>{ const a=colTot(k);
+              return h("tr",{key:"t"+k},
+                h("td",{style:{...stick,color:"var(--muted)"}}, "Total "+lbl),
+                a.map((v,i)=>numTd(v?F(v):"–",false,i)), numTd(F(sum(a)),true,"t")); }),
+            (()=>{ const a=colTot(null);
+              return h("tr",{className:"tot"},
+                h("td",{style:{position:"sticky",left:0,background:"var(--sun)",zIndex:1}},"Total"),
+                a.map((v,i)=>h("td",{key:i,className:"tnum",style:{textAlign:"right",padding:"5px 4px",fontSize:11.5}}, v?F(v):"–")),
+                h("td",{className:"tnum",style:{textAlign:"right"}}, F(sum(a)))); })()
+          ))));
+  };
+
   return h("div",null,
     // version bar
     h("div",{className:"toolbar"},
@@ -1736,10 +1796,6 @@ function BpTab({user}){
       h("select",{value:selV,onChange:e=>setSelV(+e.target.value)},
         vers.slice().sort((a,b)=>b.v-a.v).map(x=>h("option",{key:x.v,value:x.v},
           "v"+x.v+" · "+x.date+(x.active?" · ACTIVE":"")))),
-      ProdToggle(prod,setProd),
-      h("div",{className:"seg"},
-        h("button",{className:unit==="units"?"on":"",onClick:()=>setUnit("units")},"Units"),
-        h("button",{className:unit==="value"?"on":"",onClick:()=>setUnit("value")},"Revenue £")),
       ver.active? h("span",{className:"badge",style:{background:"var(--good-bg)",color:"var(--good)",borderColor:"var(--good)"}},"ACTIVE — baseline for the year")
         : h("span",{className:"badge"},"older version"),
       role==="manager"? h("div",{style:{marginLeft:"auto",display:"flex",gap:10,alignItems:"center"}},
@@ -1750,7 +1806,7 @@ function BpTab({user}){
       ):null
     ),
 
-    // version note + change vs previous
+    // version note
     h("div",{className:"welcome",style:{marginBottom:16}},
       h("div",{className:"wav"},"◉"),
       h("div",null,
@@ -1758,10 +1814,10 @@ function BpTab({user}){
         h("div",{className:"ws"}, ver.note+(prev? "" : " · first version")+" · by channel (Sales rep) · MX7 = Home, MX Pro = Commercial")),
       h("div",{className:"wseg"},
         h("span",{className:"wd",style:{background:ver.active?"var(--good)":"var(--muted)"}}),
-        "Total "+fmt(grand(ver)))
+        "Total "+fu(grand(ver))+" units · "+fr(grandRev(ver)))
     ),
 
-    // change tracking vs previous version
+    // change tracking vs previous version (units and revenue)
     prev? h("div",{className:"card",style:{marginBottom:14}},
       h("h3",null,"Version change — v"+prev.v+" → v"+ver.v),
       h("div",{className:"csub"},"How this version's annual plan differs from the previous one, by segment."),
@@ -1769,65 +1825,32 @@ function BpTab({user}){
         h("table",null,
           h("thead",null,h("tr",null,
             h("th",null,"Channel / rep"),
-            h("th",{style:{textAlign:"right"}},"v"+prev.v),
-            h("th",{style:{textAlign:"right"}},"v"+ver.v),
-            h("th",{style:{textAlign:"right"}},"Δ"),
-            h("th",{style:{textAlign:"right"}},"Δ%"))),
+            h("th",{style:{textAlign:"right"}},"Units v"+prev.v),
+            h("th",{style:{textAlign:"right"}},"Units v"+ver.v),
+            h("th",{style:{textAlign:"right"}},"Δ units"),
+            h("th",{style:{textAlign:"right"}},"Δ%"),
+            h("th",{style:{textAlign:"right"}},"Revenue v"+ver.v),
+            h("th",{style:{textAlign:"right"}},"Δ revenue"))),
           h("tbody",null,
-            segList.map(seg=>{ const a=segAnnual(prev,seg),b=segAnnual(ver,seg),d=b-a;
-              return h("tr",{key:seg},
-                h("td",null,seg),
-                h("td",{className:"tnum",style:{textAlign:"right",color:"var(--muted)"}}, fmt(a)),
-                h("td",{className:"tnum",style:{textAlign:"right",fontWeight:600}}, fmt(b)),
-                h("td",{className:"tnum",style:{textAlign:"right",fontWeight:600,color:d>0?"var(--good)":d<0?"var(--bad)":"var(--muted)"}}, (d>0?"+":"")+fmt(d)),
-                h("td",{className:"tnum",style:{textAlign:"right",color:d>0?"var(--good)":d<0?"var(--bad)":"var(--muted)"}}, a?((d>0?"+":"")+Math.round(d/a*100)+"%"):"—")); }),
-            h("tr",{className:"tot"},
-              h("td",null,"Total"),
-              h("td",{className:"tnum",style:{textAlign:"right"}}, fmt(grand(prev))),
-              h("td",{className:"tnum",style:{textAlign:"right"}}, fmt(grand(ver))),
-              h("td",{className:"tnum",style:{textAlign:"right"}}, ((grand(ver)-grand(prev))>0?"+":"")+fmt(grand(ver)-grand(prev))),
-              h("td",{className:"tnum",style:{textAlign:"right"}}, grand(prev)?(((grand(ver)-grand(prev))>0?"+":"")+Math.round((grand(ver)-grand(prev))/grand(prev)*100)+"%"):"—"))
+            segList.map(seg=>({seg,a:segAnnual(prev,seg),b:segAnnual(ver,seg),ra:segRev(prev,seg),rb:segRev(ver,seg)}))
+              .concat([{seg:"Total",tot:true,a:grand(prev),b:grand(ver),ra:grandRev(prev),rb:grandRev(ver)}])
+              .map(x=>{ const d=x.b-x.a, dr=x.rb-x.ra, col=v=>v>0?"var(--good)":v<0?"var(--bad)":"var(--muted)";
+                return h("tr",{key:x.seg,className:x.tot?"tot":""},
+                  h("td",null,x.seg),
+                  h("td",{className:"tnum",style:{textAlign:"right",color:x.tot?null:"var(--muted)"}}, fu(x.a)),
+                  h("td",{className:"tnum",style:{textAlign:"right",fontWeight:600}}, fu(x.b)),
+                  h("td",{className:"tnum",style:{textAlign:"right",fontWeight:600,color:x.tot?null:col(d)}}, (d>0?"+":"")+fu(d)),
+                  h("td",{className:"tnum",style:{textAlign:"right",color:x.tot?null:col(d)}}, x.a?((d>0?"+":"")+Math.round(d/x.a*100)+"%"):"—"),
+                  h("td",{className:"tnum",style:{textAlign:"right"}}, fr(x.rb)),
+                  h("td",{className:"tnum",style:{textAlign:"right",color:x.tot?null:col(dr)}}, (dr>0?"+":dr<0?"−":"")+fr(Math.abs(dr)))); })
           )))
     ):null,
 
-    // monthly plan grid by segment
-    h("div",{className:"card",style:{padding:0,overflow:"hidden"}},
-      h("div",{style:{padding:"13px 16px"}},
-        h("h3",null,"Monthly plan by segment — v"+ver.v+" · "+prod),
-        h("div",{className:"csub",style:{margin:0}},
-          (editable? "Editing the active version ("+prod+") — changes become the new baseline. "
-            : (ver.active
-                ? (prod==="All"? "Active baseline · MX7 + MX Pro combined — pick MX7 or MX Pro to edit. " : "Active baseline (view). ")
-                : "Older version (read-only). "))+
-          "Jan–Dec, scroll ↔ to see all months.")),
-      h("div",{className:"tbl-wrap"},
-        h("table",null,
-          h("thead",null,h("tr",null,
-            h("th",{style:{position:"sticky",left:0,background:"var(--surface)",zIndex:2}},"Channel / rep"),
-            MONTHS.map((mm,i)=>h("th",{key:i,style:{textAlign:"center",minWidth:38,padding:"8px 2px",fontSize:11}}, mm)),
-            h("th",{style:{textAlign:"right"}},"Annual"))),
-          h("tbody",null,
-            segList.map(seg=>h("tr",{key:seg},
-              h("td",{style:{position:"sticky",left:0,background:"var(--surface)",zIndex:1,whiteSpace:"nowrap",fontWeight:600}}, seg),
-              MONTHS.map((_,i)=>{ const v=marr(ver,seg)[i];
-                return h("td",{key:i,style:{padding:"3px 2px",textAlign:"center"}},
-                editable
-                  ? h("input",{type:"number",min:0,value:v||"",onFocus:e=>e.target.select(),placeholder:"0",onChange:e=>setCell(seg,i,e.target.value),
-                      style:{width:34,textAlign:"right",padding:"4px 3px",border:"1px solid var(--line)",borderRadius:5,
-                        background:"var(--surface)",color:"var(--ink)",font:"inherit",fontSize:11.5,fontWeight:500,fontVariantNumeric:"tabular-nums"}})
-                  : h("span",{className:"tnum",style:{fontSize:11.5,fontVariantNumeric:"tabular-nums"}}, fmt(v))); }),
-              h("td",{className:"tnum",style:{textAlign:"right",fontWeight:700}}, fmt(segAnnual(ver,seg))))),
-            h("tr",{className:"tot"},
-              h("td",{style:{position:"sticky",left:0,background:"var(--sun)",zIndex:1}},"Total"),
-              MONTHS.map((_,i)=>h("td",{key:i,className:"tnum",style:{textAlign:"center"}},
-                fmt(segList.reduce((a,seg)=>a+(marr(ver,seg)[i]||0),0)))),
-              h("td",{className:"tnum",style:{textAlign:"right"}}, fmt(grand(ver))))
-          )))
-    ),
+    grid("units"),
+    grid("revenue"),
     h("div",{className:"muted",style:{fontSize:11.5,marginTop:12,lineHeight:1.6}},
-      "The active version is the baseline the whole year is measured against. Editing it updates the plan in place; "+
-      "when the plan changes materially, save it as a new version — the old one is kept with its date and note so the change is auditable, "+
-      "and the year re-compares against the new active version.")
+      "The active version is the baseline the whole year is measured against. Edit it, then save it as a new version — "+
+      "the old one is kept with its date and note so the change is auditable, and the year re-compares against the new active version.")
   );
 }
 

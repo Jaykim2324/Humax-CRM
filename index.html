@@ -270,7 +270,7 @@ const EXTRA_TYPES=["bp","fcstlock"];
 async function pushChecked(type,payload){
   const res=(await pushToSheet(type,payload))||{ok:false,error:"no response"};
   if(res.ok && EXTRA_TYPES.indexOf(type)>=0 && res.extras!==true)
-    return {ok:false,error:"the Apps Script does not have ConsoleExtras.gs yet, so it did not store this"};
+    return {ok:false,error:"the Apps Script is an older version (install apps-script/Code.gs v4.0), so it did not store this"};
   return res; }
 async function saveToSheet(type,payload){
   const key=pendingKey(type,payload);
@@ -345,7 +345,7 @@ function unsavedList(){
 try{ window.addEventListener("beforeunload", e=>{ if(unsavedList().length){ e.preventDefault(); e.returnValue=""; return ""; } }); }catch(e){}
 
 /* ---- Extra Sheet data: BP versions and FCST reopen ----
-   Read with GET ?extras=1 and written with POST type "bp" / "fcstlock" (see apps-script/ConsoleExtras.gs).
+   Read with GET ?extras=1 and written with POST type "bp" / "fcstlock" (see apps-script/Code.gs).
    An Apps Script without that file just ignores the parameter: then nothing here changes. */
 const FCST_REOPEN = new Set(); // "yyyy-mm" months the Manager reopened after the fix deadline
 function bpPayload(yr){ return { year:String(yr), versions:(BPV[String(yr)]||[]).map(v=>({v:v.v,date:v.date,note:v.note,active:!!v.active,

@@ -180,7 +180,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v5.0 · 2026-12-05"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v5.1 · 2026-12-05"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -2003,18 +2003,24 @@ async function downloadCSV(filename, rows){
     document.body.appendChild(a); a.click(); document.body.removeChild(a); setTimeout(()=>URL.revokeObjectURL(a.href),1000);
   }catch(e){ alert("Export not available in this preview."); }
 }
-function PerfTab({user,year}){
+function PerfTab({user,year:yearProp}){
   const role=user.role, channel=user.channel;
+  usePipe(); useBpv(); useWeekly();
+  const [year,setYear]=useState(yearProp);
+  // last month that counts for YTD: a past year is complete, the current year runs to this month
+  const LM = year<CUR_YEAR ? 11 : year===CUR_YEAR ? CUR_MONTH : 11;
   const [repCh,setRepCh]=useState(role==="rep"?channel:"all"); // the Sales rep this report is about
-  const [period,setPeriod]=useState("ytd"); // "ytd" or a month index (0..CUR_MONTH)
+  const [period,setPeriod]=useState("ytd"); // "ytd" or a month index (0..LM)
+  useEffect(()=>{ setPeriod("ytd"); },[year]);
   const [prod,setProd]=useState("All");
   const [unit,setUnit]=useState("units");
   const price=priceFor(prod);
   const isMonth = period!=="ytd";
-  const m = isMonth ? +period : CUR_MONTH; // month in focus (for month view) or latest actual (ytd)
+  const m = isMonth ? +period : LM; // month in focus (for month view) or latest actual (ytd)
   // weekly-entered actuals carry their real product; only the older monthly totals are split by ratio
   const pv=(r,f)=>{
     if(prod==="All") return r[f];
+    if(f==="fc" && r.fcm) return r.fcm[PKEY[prod]];
     if(f==="ac" && r.wk){ const k=PKEY[prod], rest=splitByProduct(r.ac.map((v,i)=>v-r.wk[i]), r.ch)[k];
       return rest.map((v,i)=>v+(k==="mxpro"?r.wkPro[i]:r.wk7[i])); }
     return splitByProduct(r[f], r.ch)[PKEY[prod]]; };
@@ -2022,7 +2028,17 @@ function PerfTab({user,year}){
   const ytdTo=(arr,to)=>{ let s=0; for(let i=0;i<=to;i++) s+=arr[i]||0; return s; };
 
   // the selected rep's monthly BP/FCST/Actual (product-filtered)
-  const repRows = custFor(year).filter(r=> repCh==="all" || r.ch===repCh);
+  // FCST: 2026 = DM by customer; 2027+ = FCST tab (Live / Contract / Awarded deals), as on Dashboard and Sales
+  const fromDm=FC_FROM_DM(year);
+  const z=()=>Array(12).fill(0);
+  const allRows=custFor(year).map(r=>({...r, fc: fromDm ? r.fc : z()}));
+  if(!fromDm) pipeFor(year).filter(d=>FC_STAGES.indexOf(normStage(d.stage))>=0).forEach(d=>{
+    let r=allRows.find(x=>x.c===d.c&&x.ch===d.ch);
+    if(!r){ r={c:d.c,ch:d.ch,bp:z(),fc:z(),ac:z()}; allRows.push(r); }
+    if(!r.fcm) r.fcm={mx7:z(),mxpro:z()};
+    MONTHS.forEach((_,i)=>{ const a=(d.m&&d.m.mx7&&d.m.mx7[i])||0, b=(d.m&&d.m.mxpro&&d.m.mxpro[i])||0;
+      r.fcm.mx7[i]+=a; r.fcm.mxpro[i]+=b; r.fc[i]+=a+b; }); });
+  const repRows = allRows.filter(r=> repCh==="all" || r.ch===repCh);
   const chLabel = repCh==="all" ? "All segments" : repCh;
   const ownerLabel = repCh==="all" ? "All reps" : OWNER[repCh];
   const S={bp:Array(12).fill(0),fc:Array(12).fill(0),ac:Array(12).fill(0)};
@@ -2030,7 +2046,7 @@ function PerfTab({user,year}){
   // revenue: one product → units × its price; All → each product at its own price
   const SR={bp:Array(12).fill(0),fc:Array(12).fill(0),ac:Array(12).fill(0)};
   if(prod!=="All") ["bp","fc","ac"].forEach(f=>S[f].forEach((v,i)=>SR[f][i]=v*price));
-  else repRows.forEach(r=>{ const a=acRevRow(r), b=revSplit(r.bp,r.ch), f=revSplit(r.fc,r.ch);
+  else repRows.forEach(r=>{ const a=acRevRow(r), b=revSplit(r.bp,r.ch), f=r.fcm? revPM(r.fcm.mx7,r.fcm.mxpro) : revSplit(r.fc,r.ch);
     MONTHS.forEach((_,i)=>{ SR.ac[i]+=a[i]; SR.bp[i]+=b[i]; SR.fc[i]+=f[i]; }); });
   // BP comes from the active plan version by segment (same as Dashboard, Sales and the BP tab)
   { const ab=activeBp(year), segs=repCh==="all"?CHANNELS:[repCh];
@@ -2042,17 +2058,17 @@ function PerfTab({user,year}){
           S.bp[i]+=u; SR.bp[i]+= prod==="All" ? a*PRICE.mx7+b*PRICE.mxpro : u*price; }); }); } }
 
   // headline figures: month view = that month; ytd = Jan..latest actual
-  const hBp = isMonth ? S.bp[m] : ytdTo(S.bp,CUR_MONTH);
-  const hFc = isMonth ? S.fc[m] : ytdTo(S.fc,CUR_MONTH);
-  const hAc = isMonth ? S.ac[m] : ytdTo(S.ac,CUR_MONTH);
-  const hR = f => isMonth ? SR[f][m] : ytdTo(SR[f],CUR_MONTH);
-  const periodLabel = isMonth ? (MONTHS[m]+" "+year) : ("YTD · Jan–"+MONTHS[CUR_MONTH]+" "+year);
+  const hBp = isMonth ? S.bp[m] : ytdTo(S.bp,LM);
+  const hFc = isMonth ? S.fc[m] : ytdTo(S.fc,LM);
+  const hAc = isMonth ? S.ac[m] : ytdTo(S.ac,LM);
+  const hR = f => isMonth ? SR[f][m] : ytdTo(SR[f],LM);
+  const periodLabel = isMonth ? (MONTHS[m]+" "+year) : ("YTD · Jan–"+MONTHS[LM]+" "+year);
 
   // customer/branch detail for the chosen period (month = that month; ytd = Jan..latest)
   const detail=repRows.map(r=>{
-    const bp = isMonth? pv(r,"bp")[m] : ytdTo(pv(r,"bp"),CUR_MONTH);
-    const fc = isMonth? pv(r,"fc")[m] : ytdTo(pv(r,"fc"),CUR_MONTH);
-    const ac = isMonth? pv(r,"ac")[m] : ytdTo(pv(r,"ac"),CUR_MONTH);
+    const bp = isMonth? pv(r,"bp")[m] : ytdTo(pv(r,"bp"),LM);
+    const fc = isMonth? pv(r,"fc")[m] : ytdTo(pv(r,"fc"),LM);
+    const ac = isMonth? pv(r,"ac")[m] : ytdTo(pv(r,"ac"),LM);
     return {c:r.c, ch:r.ch, row:r, bp,fc,ac};
   }).sort((a,b)=>b.ac-a.ac);
 
@@ -2062,12 +2078,12 @@ function PerfTab({user,year}){
     const meta=[chLabel+" · "+ownerLabel+" · "+prod+" · "+periodLabel, "", ""];
     const cols=["Customer/Branch","BP (units)","FCST (units)","Actual (units)","vs BP %","vs FCST %","Actual revenue £"];
     const body=detail.map(r=>[r.c,Math.round(r.bp),Math.round(r.fc),Math.round(r.ac),pct(r.ac,r.bp),pct(r.ac,r.fc),Math.round(r.ac*price)]);
-    const tB=detail.reduce((a,r)=>a+r.bp,0),tF=detail.reduce((a,r)=>a+r.fc,0),tA=detail.reduce((a,r)=>a+r.ac,0);
+    const tB=hBp /* plan total for the scope (customer BP may not sum to it) */,tF=detail.reduce((a,r)=>a+r.fc,0),tA=detail.reduce((a,r)=>a+r.ac,0);
     body.push(["Total",Math.round(tB),Math.round(tF),Math.round(tA),pct(tA,tB),pct(tA,tF),Math.round(tA*price)]);
     if(!isMonth){
       // YTD: add the month-by-month breakdown (Jan … latest month) with the YTD total
-      const ms=MONTHS.slice(0,CUR_MONTH+1), mh=ms.map(mm=>mm.slice(0,3)+" "+year);
-      const yt=a=>ytdTo(a,CUR_MONTH), R=v=>Math.round(v);
+      const ms=MONTHS.slice(0,LM+1), mh=ms.map(mm=>mm.slice(0,3)+" "+year);
+      const yt=a=>ytdTo(a,LM), R=v=>Math.round(v);
       const totRow=(lbl,a)=>[lbl].concat(ms.map((_,i)=>R(a[i]))).concat([R(yt(a))]);
       body.push([],[],["Monthly totals — "+periodLabel],
         ["Line"].concat(mh).concat(["YTD Total"]),
@@ -2106,9 +2122,11 @@ function PerfTab({user,year}){
             h("option",{value:"all"},"All segments"),
             CHANNELS.map(c=>h("option",{key:c,value:c}, c)))
         : h("span",{className:"badge",style:{background:"var(--surface-2)"}}, channel+" · "+OWNER[channel]),
+      h("div",{className:"seg"}, [...new Set(PIPE_YEARS.concat(BP_YEARS))].sort().map(yy=>
+        h("button",{key:yy,className:year===yy?"on":"",onClick:()=>setYear(yy)}, String(yy)))),
       h("select",{value:period,onChange:e=>setPeriod(e.target.value)},
-        h("option",{value:"ytd"},"YTD (Jan–"+MONTHS[CUR_MONTH]+")"),
-        MONTHS.slice(0,CUR_MONTH+1).map((mm,i)=>h("option",{key:i,value:i}, mm+" "+year))),
+        h("option",{value:"ytd"},"YTD (Jan–"+MONTHS[LM]+")"),
+        MONTHS.slice(0,LM+1).map((mm,i)=>h("option",{key:i,value:i}, mm+" "+year))),
       ProdToggle(prod,setProd),
       h("div",{className:"seg"},
         h("button",{className:unit==="units"?"on":"",onClick:()=>setUnit("units")},"Units"),
@@ -2165,7 +2183,7 @@ function PerfTab({user,year}){
         const yB=v=> padT+(H-padT-padB)*(1-v/mx);
         const achMax=160;
         const yA=p=> padT+(H-padT-padB)*(1-Math.min(p,achMax)/achMax);
-        const linePts=MONTHS.map((_,i)=> i>CUR_MONTH?null:[padL+iw*i+iw/2, yA(pct(S.ac[i],S.bp[i]))]).filter(Boolean);
+        const linePts=MONTHS.map((_,i)=> i>LM?null:[padL+iw*i+iw/2, yA(pct(S.ac[i],S.bp[i]))]).filter(Boolean);
         const path=linePts.map((p,k)=>(k?"L":"M")+p[0].toFixed(1)+" "+p[1].toFixed(1)).join(" ");
         const bar=(i,arr,cls,off)=> h("rect",{x:padL+iw*i+iw/2-bw*1.5+off*bw, y:yB(vv(arr,i)), width:bw, height:Math.max(0,yB(0)-yB(vv(arr,i))), fill:cls, rx:1.5});
         return h("svg",{viewBox:"0 0 "+W+" "+H,width:"100%",style:{display:"block"},preserveAspectRatio:"none"},
@@ -2205,7 +2223,7 @@ function PerfTab({user,year}){
               h("td",{className:"tnum",style:{textAlign:"right",fontWeight:600,color:pct(r.ac,r.bp)>=100?"var(--good)":"var(--bad)"}}, pct(r.ac,r.bp)+"%"),
               h("td",{className:"tnum",style:{textAlign:"right",color:pct(r.ac,r.fc)>=100?"var(--good)":"var(--bad)"}}, pct(r.ac,r.fc)+"%"),
               h("td",{className:"tnum",style:{textAlign:"right"}}, gbpK(r.ac*price)))),
-            (function(){ const tB=detail.reduce((a,r)=>a+r.bp,0),tF=detail.reduce((a,r)=>a+r.fc,0),tA=detail.reduce((a,r)=>a+r.ac,0);
+            (function(){ const tB=hBp /* plan total for the scope (customer BP may not sum to it) */,tF=detail.reduce((a,r)=>a+r.fc,0),tA=detail.reduce((a,r)=>a+r.ac,0);
               return h("tr",{className:"tot"},
                 h("td",null,"Total"),
                 h("td",{className:"tnum",style:{textAlign:"right"}}, Math.round(tB).toLocaleString()),
@@ -2234,7 +2252,7 @@ function PerfTab({user,year}){
             h("th",{style:{textAlign:"right"}},"FCST"),
             h("th",{style:{textAlign:"right"}},"vs FCST"))),
           h("tbody",null,
-            MONTHS.map((mm,i)=>{ const b=S.bp[i],f=S.fc[i],a=S.ac[i], future=i>CUR_MONTH;
+            MONTHS.map((mm,i)=>{ const b=S.bp[i],f=S.fc[i],a=S.ac[i], future=i>LM;
               return h("tr",{key:i,style:(isMonth&&i===m)?{background:"var(--azure-soft)"}:null},
                 h("td",{style:{fontWeight:(isMonth&&i===m)?700:400}}, mm),
                 h("td",{className:"tnum",style:{textAlign:"right",color:"var(--muted)"}}, fmt(b)),
@@ -2242,7 +2260,7 @@ function PerfTab({user,year}){
                 h("td",{className:"tnum",style:{textAlign:"right",fontWeight:600,color:future?"var(--faint)":(pct(a,b)>=100?"var(--good)":"var(--bad)")}}, future?"–":pct(a,b)+"%"),
                 h("td",{className:"tnum",style:{textAlign:"right",color:"var(--blue)"}}, fmt(f)),
                 h("td",{className:"tnum",style:{textAlign:"right",color:future?"var(--faint)":(pct(a,f)>=100?"var(--good)":"var(--bad)")}}, future?"–":pct(a,f)+"%")); }),
-            (function(){ const b=ytdTo(S.bp,CUR_MONTH),f=ytdTo(S.fc,CUR_MONTH),a=ytdTo(S.ac,CUR_MONTH);
+            (function(){ const b=ytdTo(S.bp,LM),f=ytdTo(S.fc,LM),a=ytdTo(S.ac,LM);
               return h("tr",{className:"tot"},
                 h("td",null,"YTD"),
                 h("td",{className:"tnum",style:{textAlign:"right"}}, fmt(b)),

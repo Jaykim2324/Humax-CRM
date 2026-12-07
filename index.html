@@ -181,7 +181,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v6.2.1 · 2026-12-07"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.2.2 · 2026-12-07"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -2493,6 +2493,8 @@ function AccessTab({user}){
   const [saving,setSaving]=useState(false);
   const [msg,setMsg]=useState("");
   const [filter,setFilter]=useState("");
+  // edits here live only in this page: leaving it (after the warning) drops them, so the warning must not follow you around
+  useEffect(()=>()=>{ clearUnsaved("access"); },[]);
   if(!GMODE) return h("div",{className:"card"},h("h3",null,"Access"),
     h("div",{className:"csub"},"The Access list works with Google sign-in. In PIN mode, people and PINs are in the Users tab of the Sheet."));
   const dirty=()=>markUnsaved("access","list");

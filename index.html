@@ -180,7 +180,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v5.5 · 2026-12-05"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v5.6 · 2026-12-07"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -829,16 +829,16 @@ function Dashboard({year,setYear,user}){
     h("div",{className:"hl"},
       h("div",{className:"hlc bp"},
         h("div",{className:"hk"},"vs Business Plan · "+scope),
-        h("div",{className:"hbig "+(pct(acU,bpU)>=100?"up":"dn")}, pct(acU,bpU)+"%"),
+        h("div",{className:"hbig "+(bpU?(pct(acU,bpU)>=100?"up":"dn"):"")}, bpU? pct(acU,bpU)+"%" : "—"),
         h("div",{className:"hrow"},
-          h(PairCell,{k:"Units",a:acU.toLocaleString(),t:bpU.toLocaleString(),p:pct(acU,bpU)}),
-          h(PairCell,{k:"Revenue",a:gbpK(acR),t:gbpK(bpR),p:pct(acR,bpR)}))),
+          h(PairCell,{k:"Units",a:acU.toLocaleString(),t:bpU.toLocaleString(),p:bpU?pct(acU,bpU):null}),
+          h(PairCell,{k:"Revenue",a:gbpK(acR),t:gbpK(bpR),p:bpR?pct(acR,bpR):null}))),
       h("div",{className:"hlc fc"},
         h("div",{className:"hk"},"vs "+D.fcLabel+" · "+scope),
-        h("div",{className:"hbig "+(pct(acU,fcU)>=100?"up":"dn")}, pct(acU,fcU)+"%"),
+        h("div",{className:"hbig "+(fcU?(pct(acU,fcU)>=100?"up":"dn"):"")}, fcU? pct(acU,fcU)+"%" : "—"),
         h("div",{className:"hrow"},
-          h(PairCell,{k:"Units",a:acU.toLocaleString(),t:fcU.toLocaleString(),p:pct(acU,fcU)}),
-          h(PairCell,{k:"Revenue",a:gbpK(acR),t:gbpK(fcR),p:pct(acR,fcR)})))
+          h(PairCell,{k:"Units",a:acU.toLocaleString(),t:fcU.toLocaleString(),p:fcU?pct(acU,fcU):null}),
+          h(PairCell,{k:"Revenue",a:gbpK(acR),t:gbpK(fcR),p:fcR?pct(acR,fcR):null})))
     ),
 
     // tiles — vs Business Plan and vs FCST, each as Units and Revenue (Actual / Target)
@@ -1017,7 +1017,7 @@ function TileAch({l,act,tgt,kind}){
   return h("div",{className:"tile"},
     h("div",{className:"tl"},l),
     h("div",{className:"tv tnum"}, show(act)),
-    h("div",{className:"td"}, h("span",{className:p>=100?"up":"dn",style:{fontWeight:700}}, p+"%"),
+    h("div",{className:"td"}, tgt? h("span",{className:p>=100?"up":"dn",style:{fontWeight:700}}, p+"%") : h("span",{className:"muted"},"no target"),
       h("span",{className:"muted",style:{marginLeft:6,fontWeight:500}}, "of "+show(tgt))));
 }
 
@@ -1454,7 +1454,8 @@ const STAGE_COLOR={Live:"var(--good)",Contract:"#0f766e",Awarded:"var(--azure)",
 const PIPE_YEARS=[2026,2027];
 function PipelineTab({user,year}){
   const role=user.role, channel=user.channel;
-  const [pyear,setPyear]=useState(PIPE_YEARS.includes(CUR_YEAR)?CUR_YEAR:PIPE_YEARS[0]);
+  // opens on the year the FCST tab works on (in December that is already next year)
+  const [pyear,setPyear]=useState(PIPE_YEARS.includes(NEXT_M.yr)?NEXT_M.yr:(PIPE_YEARS.includes(CUR_YEAR)?CUR_YEAR:PIPE_YEARS[0]));
   const pipe=usePipe(pyear);
   const [chFilter,setChFilter]=useState(role==="rep"?channel:"all");
   const [stageFilter,setStageFilter]=useState("all");
@@ -1730,6 +1731,7 @@ function FcstTab({user,year}){
         h("button",{className:unit==="units"?"on":"",onClick:()=>setUnit("units")},"Units"),
         h("button",{className:unit==="value"?"on":"",onClick:()=>setUnit("value")},"Revenue £")),
       h("span",{className:"muted",style:{fontSize:12}}, rows.length+" Live / Contract / Awarded deals · "+prod),
+      prod==="All"? h("span",{className:"badge",style:{background:"var(--warn-bg)",color:"var(--warn)",borderColor:"var(--warn)"}},"View only — pick MX7 or MX Pro to enter quantities"):null,
       h("div",{style:{marginLeft:"auto",display:"flex",gap:10,alignItems:"center"}},
         nTouched? h("span",{className:"badge",style:{background:"var(--warn-bg)",color:"var(--warn)",borderColor:"var(--warn)"}},"Unsaved changes"):null,
         h("button",{className:"go",style:{width:"auto",padding:"8px 16px",fontSize:12.5,opacity:saving||!nTouched?.6:1},
@@ -2183,21 +2185,21 @@ function PerfTab({user,year:yearProp}){
     h("div",{className:"hl",style:{marginBottom:14}},
       h("div",{className:"hlc bp"},
         h("div",{className:"hk"}, periodLabel+" · vs Business Plan"),
-        h("div",{className:"hbig "+(pct(hAc,hBp)>=100?"up":"dn")}, pct(hAc,hBp)+"%",
+        h("div",{className:"hbig "+(hBp?(pct(hAc,hBp)>=100?"up":"dn"):"")}, hBp? pct(hAc,hBp)+"%" : "—",
           h("span",{style:{fontSize:13,fontWeight:600,color:"var(--muted)",marginLeft:8}},"vs BP")),
         h("div",{className:"hrow"},
-          h(PairCell,{k:"Units · Actual / BP",a:Math.round(hAc).toLocaleString(),t:Math.round(hBp).toLocaleString(),p:pct(hAc,hBp)}),
-          h(PairCell,{k:"Revenue · Actual / BP",a:gbpK(hR("ac")),t:gbpK(hR("bp")),p:pct(hR("ac"),hR("bp"))})),
+          h(PairCell,{k:"Units · Actual / BP",a:Math.round(hAc).toLocaleString(),t:Math.round(hBp).toLocaleString(),p:hBp?pct(hAc,hBp):null}),
+          h(PairCell,{k:"Revenue · Actual / BP",a:gbpK(hR("ac")),t:gbpK(hR("bp")),p:hR("bp")?pct(hR("ac"),hR("bp")):null})),
         h("div",{className:"hrow",style:{marginTop:8}},
           h("div",null,h("div",{className:"hk2"},"Gap · units"),h("div",{className:"hv2 tnum "+(hAc-hBp>=0?"up":"dn")}, (hAc-hBp>=0?"+":"")+Math.round(hAc-hBp).toLocaleString())),
           h("div",null,h("div",{className:"hk2"},"Gap · revenue"),h("div",{className:"hv2 tnum "+(hR("ac")-hR("bp")>=0?"up":"dn")}, (hR("ac")-hR("bp")>=0?"+":"−")+gbpK(Math.abs(hR("ac")-hR("bp"))))))),
       h("div",{className:"hlc fc"},
         h("div",{className:"hk"}, periodLabel+" · vs Forecast"),
-        h("div",{className:"hbig "+(pct(hAc,hFc)>=100?"up":"dn")}, pct(hAc,hFc)+"%",
+        h("div",{className:"hbig "+(hFc?(pct(hAc,hFc)>=100?"up":"dn"):"")}, hFc? pct(hAc,hFc)+"%" : "—",
           h("span",{style:{fontSize:13,fontWeight:600,color:"var(--muted)",marginLeft:8}},"vs FCST")),
         h("div",{className:"hrow"},
-          h(PairCell,{k:"Units · Actual / FCST",a:Math.round(hAc).toLocaleString(),t:Math.round(hFc).toLocaleString(),p:pct(hAc,hFc)}),
-          h(PairCell,{k:"Revenue · Actual / FCST",a:gbpK(hR("ac")),t:gbpK(hR("fc")),p:pct(hR("ac"),hR("fc"))})),
+          h(PairCell,{k:"Units · Actual / FCST",a:Math.round(hAc).toLocaleString(),t:Math.round(hFc).toLocaleString(),p:hFc?pct(hAc,hFc):null}),
+          h(PairCell,{k:"Revenue · Actual / FCST",a:gbpK(hR("ac")),t:gbpK(hR("fc")),p:hR("fc")?pct(hR("ac"),hR("fc")):null})),
         h("div",{className:"hrow",style:{marginTop:8}},
           h("div",null,h("div",{className:"hk2"},"Gap · units"),h("div",{className:"hv2 tnum "+(hAc-hFc>=0?"up":"dn")}, (hAc-hFc>=0?"+":"")+Math.round(hAc-hFc).toLocaleString())),
           h("div",null,h("div",{className:"hk2"},"Gap · revenue"),h("div",{className:"hv2 tnum "+(hR("ac")-hR("fc")>=0?"up":"dn")}, (hR("ac")-hR("fc")>=0?"+":"−")+gbpK(Math.abs(hR("ac")-hR("fc")))))))

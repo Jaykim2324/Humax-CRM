@@ -1,5 +1,12 @@
 /**
- * Code.gs — B2B Pipeline Console · complete Apps Script backend (v6.2 — Google sign-in, page-level access)
+ * Code.gs — B2B Pipeline Console · complete Apps Script backend (v6.3 — Google sign-in, page-level access, Stock)
+ *
+ * NEW in v6.3 — Stock
+ *   • Stock_SKU (sku | product | hq_name | active) · Stock_Plan (sku | kind | week | qty …) — kind = prod / air / sea, week = 2026-W50
+ *   • Stock_Shipments (key | ref | eta | status …) — key = "Sea|2026-W44" (mode | ETD week); a booking overrides the lead-time ETA
+ *   • Stock_Counts (date | location | sku | counted | calculated | by …) — location GB or KR
+ *   • Config keys stock_lt_sea / stock_lt_air / stock_lt_port / stock_safety (weeks)
+ *   • POST stockplan / stockship / stockcount / stockcfg — need Stock = edit (or Manager)
  *
  * NEW in v6.2
  *   • Access per person and per page: Users tab columns Dashboard · Insight · Sales · FCST · Pipeline · BP · Stock · Performance
@@ -139,6 +146,10 @@ function doPost(e) {
       case 'sales':    res = saveSales_(String(body.year || ''), body.rows || []); break;
       case 'sku':      res = saveSku_(String(body.year || ''), body.rows || []); break;
       case 'users':    res = saveUsers_(body.rows || []); break;
+      case 'stockplan':  res = saveStockPlan_(body.rows || [], me); break;
+      case 'stockship':  res = saveStockShip_(body, me); break;
+      case 'stockcount': res = saveStockCount_(body, me); break;
+      case 'stockcfg':   res = saveStockCfg_(body, me); break;
       default:         return json_({ ok: false, error: 'unknown type: ' + type });
     }
     if (res && res.ok && !(type === 'fcstsnap' && !res.saved)) logChange_(me, type, body, res);
@@ -169,6 +180,10 @@ function setup() {
     users.getRange(users.getLastRow() + 1, 1, 1, row.length).setValues([row]);
   }
   tab_('Change_Log', ['at', 'email', 'type', 'detail']);
+  var sk = tab_('Stock_SKU', STOCK_SKU_HDR);
+  if (sk.getLastRow() < 2) sk.getRange(2, 1, 4, 4).setValues([['MX7 Socket', 'mx7', 'Socket', true], ['MX7 5m', 'mx7', 'Cable 5m', true],
+    ['MX7 7.5m', 'mx7', 'Cable 7.5m', true], ['MX Pro 22kW', 'mxpro', 'MX Pro', true]]);
+  tab_('Stock_Plan', STOCK_PLAN_HDR); tab_('Stock_Shipments', STOCK_SHIP_HDR); tab_('Stock_Counts', STOCK_COUNT_HDR);
   tab_('Sales_Weekly', WEEKLY_HDR);
   tab_('BP_Versions', ['year', 'version', 'date', 'note', 'active', 'data_json', 'saved_at']);
   tab_('FCST_Locks', ['month', 'status', 'saved_at']);
@@ -246,7 +261,8 @@ function publicMe_(me) {
 /** null = allowed; otherwise the reason. PIN mode (me === null) keeps the old behaviour: everything allowed. */
 function permission_(me, type, body) {
   if (!me || me.manager) return null;
-  var need = { weekly: ['sales'], pipeline: ['pipeline', 'fcst'], fcstlock: ['fcst'], bp: ['bp'] }[type];
+  var need = { weekly: ['sales'], pipeline: ['pipeline', 'fcst'], fcstlock: ['fcst'], bp: ['bp'],
+    stockplan: ['stock'], stockship: ['stock'], stockcount: ['stock'], stockcfg: ['stock'] }[type];
   if (type === 'fcstsnap') return null;                                   // saveSnap_ decides: create a missing snapshot, or replace with FCST edit rights
   if (type === 'sales' || type === 'sku' || type === 'users') return 'Only the Manager can do this';
   if (!need) return 'Not allowed';
@@ -324,7 +340,7 @@ function replaceTab_(name, header, data) {
 /* ============================== readers ============================== */
 
 function readAll_() {
-  var out = { config: readConfig_(), pipeline: {}, sales: {}, sku: {}, weekly: readWeekly_(), bp: readExtras_().bp };
+  var out = { config: readConfig_(), pipeline: {}, sales: {}, sku: {}, weekly: readWeekly_(), bp: readExtras_().bp, stock: readStock_() };
   ss_().getSheets().forEach(function (sh) {
     var n = sh.getName(), m;
     if ((m = n.match(/^Pipeline_(\d{4})$/))) out.pipeline[m[1]] = readPipeline_(sh);
@@ -585,4 +601,100 @@ function saveUsers_(list) {
   if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, sh.getLastColumn()).clearContent();
   if (all2.length) sh.getRange(2, 1, all2.length, hdr.length).setValues(all2);
   return { ok: true, saved: out.length, access: accessList_() };
+}
+
+/* ============================== Stock ============================== */
+var STOCK_SKU_HDR = ['sku', 'product', 'hq_name', 'active'];
+var STOCK_PLAN_HDR = ['sku', 'kind', 'week', 'qty', 'saved_at', 'by'];
+var STOCK_SHIP_HDR = ['key', 'ref', 'eta', 'status', 'saved_at', 'by'];
+var STOCK_COUNT_HDR = ['date', 'location', 'sku', 'counted', 'calculated', 'by', 'saved_at'];
+var STOCK_DEFAULT_SKU = [{ sku: 'MX7 Socket', product: 'mx7', hq: 'Socket', active: true }, { sku: 'MX7 5m', product: 'mx7', hq: 'Cable 5m', active: true },
+  { sku: 'MX7 7.5m', product: 'mx7', hq: 'Cable 7.5m', active: true }, { sku: 'MX Pro 22kW', product: 'mxpro', hq: 'MX Pro', active: true }];
+function wkKey_(v) { var s = String(v || '').trim().toUpperCase().replace(/\s/g, ''); var m = s.match(/^(\d{4})-?W(\d{1,2})$/); return m ? m[1] + '-W' + ('0' + Number(m[2])).slice(-2) : ''; }
+
+function readStock_() {
+  var ss = ss_();
+  var sku = rows_(ss.getSheetByName('Stock_SKU')).map(function (r) {
+    var a = pick_(r, ['active']);
+    return { sku: String(pick_(r, ['sku'])).trim(), product: String(pick_(r, ['product']) || 'mx7').trim().toLowerCase(),
+      hq: String(pick_(r, ['hq_name', 'hq'])).trim(), active: a === '' ? true : bool_(a) };
+  }).filter(function (x) { return x.sku; });
+  var plan = rows_(ss.getSheetByName('Stock_Plan')).map(function (r) {
+    return { sku: String(pick_(r, ['sku'])).trim(), kind: String(pick_(r, ['kind'])).trim().toLowerCase(), week: wkKey_(pick_(r, ['week'])), qty: Number(pick_(r, ['qty'])) || 0 };
+  }).filter(function (x) { return x.sku && x.week && x.qty && ['prod', 'air', 'sea'].indexOf(x.kind) >= 0; });
+  var ship = rows_(ss.getSheetByName('Stock_Shipments')).map(function (r) {
+    return { key: String(pick_(r, ['key'])).trim(), ref: String(pick_(r, ['ref'])).trim(), eta: ymd_(pick_(r, ['eta'])), status: String(pick_(r, ['status']) || 'Confirmed').trim() };
+  }).filter(function (x) { return x.key; });
+  var counts = rows_(ss.getSheetByName('Stock_Counts')).map(function (r) {
+    return { date: ymd_(pick_(r, ['date'])), loc: String(pick_(r, ['location', 'loc'])).trim().toUpperCase(), sku: String(pick_(r, ['sku'])).trim(),
+      count: Number(pick_(r, ['counted', 'count'])) || 0, calc: Number(pick_(r, ['calculated', 'calc'])) || 0, by: String(pick_(r, ['by'])) };
+  }).filter(function (x) { return x.date && x.sku && (x.loc === 'GB' || x.loc === 'KR'); });
+  var c = readConfig_();
+  var cfg = { sea: Number(c.stock_lt_sea) || 9, air: c.stock_lt_air === undefined || c.stock_lt_air === '' ? 1 : Number(c.stock_lt_air) || 0,
+    port: c.stock_lt_port === undefined || c.stock_lt_port === '' ? 1 : Number(c.stock_lt_port) || 0, safety: Number(c.stock_safety) || 10 };
+  return { sku: sku.length ? sku : STOCK_DEFAULT_SKU, plan: plan, ship: ship, counts: counts, cfg: cfg };
+}
+
+/** Upsert plan cells by sku + kind + week; qty 0 removes the cell. */
+function saveStockPlan_(rows, me) {
+  var sh = tab_('Stock_Plan', STOCK_PLAN_HDR);
+  var last = sh.getLastRow(), idx = {}, cur = last > 1 ? sh.getRange(2, 1, last - 1, 6).getValues() : [];
+  cur.forEach(function (r, i) { idx[[String(r[0]).trim(), String(r[1]).trim().toLowerCase(), wkKey_(r[2])].join('|')] = i; });
+  var now = new Date(), by = me ? me.email : 'PIN user', del = [], add = [], upd = 0, bad = 0;
+  rows.forEach(function (r) {
+    var k = [String(r.sku || '').trim(), String(r.kind || '').toLowerCase(), wkKey_(r.week)];
+    if (!k[0] || !k[2] || ['prod', 'air', 'sea'].indexOf(k[1]) < 0) { bad++; return; }
+    var key = k.join('|'), q = Math.max(0, Math.round(Number(r.qty) || 0));
+    if (idx[key] === -1) return;
+    if (idx[key] !== undefined) {
+      if (q) { sh.getRange(idx[key] + 2, 4, 1, 3).setValues([[q, now, by]]); upd++; } else del.push(idx[key] + 2);
+    } else if (q) { add.push([k[0], k[1], k[2], q, now, by]); idx[key] = -1; }
+  });
+  del.sort(function (a, b) { return b - a; }).forEach(function (rn) { sh.deleteRow(rn); });
+  if (add.length) { var st = sh.getLastRow() + 1; sh.getRange(st, 3, add.length, 1).setNumberFormat('@'); sh.getRange(st, 1, add.length, 6).setValues(add); }
+  return { ok: true, added: add.length, updated: upd, deleted: del.length, skipped: bad };
+}
+
+/** Booking for one shipment (mode | ETD week): vessel / flight, ETA at the UK port, status. status "Planned" removes the booking. */
+function saveStockShip_(b, me) {
+  var key = String(b.key || '').trim(), m = key.match(/^(Sea|Air)\|(\d{4}-W\d{2})$/);
+  if (!m) return { ok: false, error: 'bad shipment key' };
+  var st = String(b.status || 'Confirmed'); if (['Planned', 'Confirmed', 'Delivered'].indexOf(st) < 0) return { ok: false, error: 'bad status' };
+  var sh = tab_('Stock_Shipments', STOCK_SHIP_HDR), last = sh.getLastRow(), row = 0;
+  if (last > 1) { var ks = sh.getRange(2, 1, last - 1, 1).getDisplayValues(); for (var i = 0; i < ks.length; i++) if (ks[i][0] === key) { row = i + 2; break; } }
+  if (st === 'Planned') { if (row) sh.deleteRow(row); return { ok: true, removed: !!row }; }
+  var eta = ymd_(b.eta); if (!/^\d{4}-\d{2}-\d{2}$/.test(eta)) return { ok: false, error: 'ETA date missing' };
+  if (!row) row = sh.getLastRow() + 1;
+  sh.getRange(row, 3).setNumberFormat('@');
+  sh.getRange(row, 1, 1, 6).setValues([[key, String(b.ref || ''), eta, st, new Date(), me ? me.email : 'PIN user']]);
+  return { ok: true };
+}
+
+function saveStockCount_(b, me) {
+  var date = ymd_(b.date), loc = String(b.loc || '').toUpperCase();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || (loc !== 'GB' && loc !== 'KR')) return { ok: false, error: 'bad date or location' };
+  var rows = (b.rows || []).filter(function (r) { return r && r.sku && r.count !== '' && r.count !== null && !isNaN(Number(r.count)); });
+  if (!rows.length) return { ok: false, error: 'no counts' };
+  var sh = tab_('Stock_Counts', STOCK_COUNT_HDR), st = sh.getLastRow() + 1, now = new Date(), by = me ? me.email : 'PIN user';
+  sh.getRange(st, 1, rows.length, 1).setNumberFormat('@');
+  sh.getRange(st, 1, rows.length, 7).setValues(rows.map(function (r) { return [date, loc, String(r.sku), Number(r.count), Number(r.calc) || 0, by, now]; }));
+  return { ok: true, saved: rows.length };
+}
+
+function saveStockCfg_(b, me) {
+  var cfg = b.cfg || {}, sh = tab_('Config', ['key', 'value']);
+  var set = { stock_lt_sea: cfg.sea, stock_lt_air: cfg.air, stock_lt_port: cfg.port, stock_safety: cfg.safety };
+  var last = sh.getLastRow(), keys = last > 1 ? sh.getRange(2, 1, last - 1, 1).getDisplayValues().map(function (r) { return r[0]; }) : [];
+  Object.keys(set).forEach(function (k) {
+    var v = Number(set[k]); if (set[k] === undefined || isNaN(v) || v < 0 || v > 52) return;
+    var i = keys.indexOf(k);
+    if (i >= 0) sh.getRange(i + 2, 2).setValue(v); else { sh.appendRow([k, v]); keys.push(k); }
+  });
+  if (Array.isArray(b.skus)) {
+    var list = b.skus.filter(function (x) { return x && String(x.sku || '').trim(); }).map(function (x) {
+      return [String(x.sku).trim(), String(x.product || 'mx7').toLowerCase() === 'mxpro' ? 'mxpro' : 'mx7', String(x.hq || '').trim(), x.active !== false]; });
+    if (!list.length) return { ok: false, error: 'at least one SKU is needed' };
+    replaceTab_('Stock_SKU', STOCK_SKU_HDR, list);
+  }
+  return { ok: true, stock: readStock_() };
 }

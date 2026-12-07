@@ -181,7 +181,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v6.0 · 2026-12-07"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.0.1 · 2026-12-07"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -241,7 +241,7 @@ const CUR_YEAR=_NOW.getFullYear(), CUR_MONTH=_NOW.getMonth(); // real "today" (0
    GOOGLE_CLIENT_ID filled → "Sign in with Google"; the Apps Script checks the token and the Users tab
    (email | role | channel) on every request, so only approved people get any data.
    Roles: manager · admin (Sales admin = manager rights) · rep (own channel) · viewer (read-only, all channels). */
-const GOOGLE_CLIENT_ID = ""; // …apps.googleusercontent.com — must match GOOGLE_CLIENT_ID in Code.gs
+const GOOGLE_CLIENT_ID = "509402171684-riem7d9lsjm9vm29gsr8rmce37r1rb80.apps.googleusercontent.com"; // …apps.googleusercontent.com — must match GOOGLE_CLIENT_ID in Code.gs
 const GMODE = !!GOOGLE_CLIENT_ID;
 let ID_TOKEN = "";        // Google ID token (kept for this browser tab only)
 let VIEW_ONLY = false;    // viewer role: nothing can be changed or saved

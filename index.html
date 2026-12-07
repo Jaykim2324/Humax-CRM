@@ -181,7 +181,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v6.0.1 · 2026-12-07"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.2 · 2026-12-07"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -244,7 +244,23 @@ const CUR_YEAR=_NOW.getFullYear(), CUR_MONTH=_NOW.getMonth(); // real "today" (0
 const GOOGLE_CLIENT_ID = "509402171684-riem7d9lsjm9vm29gsr8rmce37r1rb80.apps.googleusercontent.com"; // …apps.googleusercontent.com — must match GOOGLE_CLIENT_ID in Code.gs
 const GMODE = !!GOOGLE_CLIENT_ID;
 let ID_TOKEN = "";        // Google ID token (kept for this browser tab only)
-let VIEW_ONLY = false;    // viewer role: nothing can be changed or saved
+/* ---- Access per page ----
+   Each person has, per page, "edit" / "view" / "" (page hidden), plus an optional channel limit.
+   The Manager has everything and the Access page. The Apps Script checks the same rights on every save. */
+const PAGES=[["dashboard","Dashboard"],["insight","Insight"],["sales","Sales"],["fcst","FCST"],["pipeline","Pipeline"],["bp","Business plan"],["stock","Stock"],["perf","Performance"]];
+const ROLE_PAGES={
+  admin: {dashboard:"edit",insight:"edit",sales:"edit",fcst:"edit",pipeline:"edit",bp:"edit",stock:"edit",perf:"edit"},
+  rep:   {dashboard:"view",insight:"view",sales:"view",fcst:"edit",pipeline:"edit",bp:"view",stock:"view",perf:"view"},
+  viewer:{dashboard:"view",insight:"view",sales:"view",fcst:"view",pipeline:"view",bp:"view",stock:"view",perf:"view"}};
+// quick-fill buttons on the Access page
+const ACCESS_PRESETS=[
+  ["Sales admin",{dashboard:"view",insight:"view",sales:"edit",fcst:"view",pipeline:"view",bp:"view",stock:"view",perf:"view"},false],
+  ["Sales rep",ROLE_PAGES.rep,true],
+  ["HQ production",{dashboard:"view",stock:"edit"},false],
+  ["HQ view only",ROLE_PAGES.viewer,false]];
+let ME=null; // the signed-in person: {manager, perms, channel}
+function can(page,lvl){ if(!ME) return false; if(ME.manager) return true; const v=(ME.perms||{})[page]||""; return lvl==="view" ? !!v : v==="edit"; }
+const ACCESS={ list:[], loaded:false }; // Access page data (Manager only)
 const AUTH = { expired:false, ver:0, subs:new Set() }; // "sign in again" banner
 function authBump(){ AUTH.ver++; AUTH.subs.forEach(f=>f(AUTH.ver)); }
 function useAuth(){ const [,set]=useState(AUTH.ver); useEffect(()=>{ AUTH.subs.add(set); return ()=>AUTH.subs.delete(set); },[]); return AUTH; }
@@ -252,11 +268,21 @@ function jwtPayload(t){ try{ const b=t.split(".")[1].replace(/-/g,"+").replace(/
 function setIdToken(t){ ID_TOKEN=t||""; try{ if(t) sessionStorage.setItem("hx_idt",t); else sessionStorage.removeItem("hx_idt"); }catch(e){} }
 function storedIdToken(){ try{ const t=sessionStorage.getItem("hx_idt")||""; const p=jwtPayload(t); return (p.exp && p.exp*1000>Date.now()+60000) ? t : ""; }catch(e){ return ""; } }
 // one shape for every signed-in person (from the PIN list or from the Apps Script "me")
+// role here only means scope: "rep" = one channel, "manager" = all channels. Rights come from perms.
 function normUser(u){
   const r=String(u.role||"").toLowerCase();
-  const role = (r==="admin"||r==="manager") ? "manager" : (r==="viewer" ? "viewer" : "rep");
-  const name = u.name || (r==="admin" ? "Sales Admin" : r==="manager" ? "Manager" : r==="viewer" ? "Viewer" : ((u.channel||"Sales")+" rep"));
-  return { name, role, channel: role==="rep" ? (u.channel||null) : null, email: u.email||"", admin: r==="admin" };
+  const manager = u.manager===true || r==="manager";
+  let perms;
+  if(manager){ perms={}; PAGES.forEach(([p])=>perms[p]="edit"); }
+  else if(u.perms && Object.values(u.perms).some(Boolean)) perms=Object.assign({},u.perms);
+  else perms=Object.assign({}, ROLE_PAGES[r] || ROLE_PAGES[u.channel?"rep":"viewer"]);
+  const channel = manager ? null : (u.channel||null);
+  const name = u.name || (manager ? "Manager" : r==="admin" ? "Sales Admin" : channel ? channel+" rep" : "User");
+  return { name, role: channel ? "rep" : "manager", channel, email:u.email||"", manager, perms };
+}
+function scopeLabel(u){
+  const ro = !u.manager && !Object.values(u.perms||{}).some(v=>v==="edit");
+  return u.name + (u.channel ? " · "+u.channel : " · all channels") + (ro?" · view only":"");
 }
 // load the Google sign-in library once
 let _gisP=null;
@@ -275,7 +301,6 @@ const LIVE = true; // reads from / writes to the Google Sheet
 // POST a batch of changes to the Sheet (no-op in demo mode)
 async function pushToSheet(type, payload){
   if(!LIVE || !API_URL || API_URL.indexOf("PASTE_")===0) return {ok:false, demo:true};
-  if(VIEW_ONLY && type!=="load" && type!=="extras") return {ok:false, error:"View-only account — nothing is saved"};
   try{
     // text/plain keeps this a "simple" request → no CORS preflight (Apps Script JSON.parses the body)
     const body=Object.assign({type}, payload); if(GMODE) body.id_token=ID_TOKEN;
@@ -378,7 +403,7 @@ function PendingBanner(){
    What each screen has changed but not yet sent. Kept outside the screens, so switching menus keeps
    the edits and the reminder; drives the "leave without saving?" warnings.
    weekly: "year|monthIdx|mx7|mxpro" · pipeline: year (Pipeline and FCST both write Pipeline_<year>) · bp: year */
-const UNSAVED = { weekly:new Set(), pipeline:new Set(), bp:new Set() };
+const UNSAVED = { weekly:new Set(), pipeline:new Set(), bp:new Set(), access:new Set() };
 let UNS_VER=0; const unsSubs=new Set();
 function _unsBump(){ UNS_VER++; unsSubs.forEach(f=>f(UNS_VER)); }
 function markUnsaved(kind,key){ UNSAVED[kind].add(String(key)); _unsBump(); }
@@ -391,6 +416,7 @@ function unsavedList(){
   UNSAVED.weekly.forEach(k=>{ const [y,mi,pk]=k.split("|"); out.push("Weekly actuals · "+MONTHS[+mi]+" "+y+" · "+(pk==="mxpro"?"MX Pro":"MX7")); });
   UNSAVED.pipeline.forEach(y=>out.push("Pipeline / FCST · "+y));
   UNSAVED.bp.forEach(y=>out.push("Business Plan · "+y+" (not saved as a new version)"));
+  if(UNSAVED.access.size) out.push("Access list");
   return out; }
 try{ window.addEventListener("beforeunload", e=>{ if(unsavedList().length){ e.preventDefault(); e.returnValue=""; return ""; } }); }catch(e){}
 
@@ -443,55 +469,9 @@ async function loadExtras(){
 /* Until the Sheet + Apps Script are wired, the console runs on realistic sample data
    so the UI and UX can be reviewed. Replace loadData() with CSV fetch at deploy. */
 const SAMPLE = {
-  // monthly totals per year: BP / DM / Actual (units)
-  years:{
-    2025:{ bp:[60,55,70,80,95,110,120,130,140,150,160,170], dm:[58,52,66,76,90,104,112,122,130,140,150,158], ac:[55,50,64,72,88,100,108,118,126,135,146,150] },
-    2026:{ bp:[72,17,35,115,347,461,635,782,1015,1439,1692,1778], dm:[71,19,38,86,100,190,270,340,390,510,525,587], ac:[73,17,37,78,65,67,52,18,43,38,65,0] }, // KPI & DM: Sales Dashboard · Actual: Weekly Sales Report WK48 (to Nov)
-    2027:{ bp:[300,460,752,830,991,1219,1264,1166,1932,1764,1764,1440], dm:[0,0,0,0,0,0,0,0,0,0,0,0], ac:[0,0,0,0,0,0,0,0,0,0,0,0] }
-  },
-  // this-week by customer (demo) — with channel for rep filtering
-  // WK48 units by customer (Weekly Sales Report), £k at MX7 blended price
-  week:[{"c":"TGB-OCS (Toyota)","ch":"Automotive","u":50,"r":19.2}],
-  // pipeline deals — segment × status, with MONTHLY expected quantities (m[12]).
-  // stage ∈ Suspect|Prospect|Proposal|Contract|FCST|Live. m[] = expected units by month (Jan..Dec).
-  // Annual FCST = sum(m). For FCST/Live deals, the current month + next 2 feed the FCST tab's 3-month view.
-  // Current demo month = Oct (idx 9), so idx 9/10/11 carry the near-term numbers.
-  pipeline:[
-    {c:"Yesss",ch:"Retail",stage:"Live",isNew:false,         m:[40,42,44,42,44,46,44,46,42,44,43,43]},
-    {c:"CEF",ch:"Retail",stage:"FCST",isNew:false,           m:[2,0,2,2,6,30,0,2,12,18,10,11]},
-    {c:"Toolstation",ch:"Retail",stage:"Proposal",isNew:true,m:[0,0,0,0,0,0,0,20,30,40,45,45]},
-    {c:"Argos",ch:"Retail",stage:"Prospect",isNew:false,     m:[2,3,4,3,4,3,4,3,3,4,3,4]},
-    {c:"Wickes",ch:"Retail",stage:"Suspect",isNew:true,      m:[0,0,0,0,0,0,0,0,0,20,40,60]},
-    {c:"BYD Harmony",ch:"Automotive",stage:"Live",isNew:false,m:[50,52,54,52,54,56,54,56,52,54,53,53]},
-    {c:"BYD CG",ch:"Automotive",stage:"FCST",isNew:false,    m:[10,12,14,16,18,20,18,16,14,24,18,20]},
-    {c:"Novuna",ch:"Automotive",stage:"Contract",isNew:true, m:[0,0,0,0,0,0,0,0,0,30,40,80]},
-    {c:"Arnold Clark",ch:"Automotive",stage:"Proposal",isNew:true,m:[0,0,0,0,0,0,0,0,40,60,80,80]},
-    {c:"Stellantis",ch:"Automotive",stage:"Suspect",isNew:true,m:[0,0,0,0,0,0,0,0,0,0,100,200]},
-    {c:"ChargedEV",ch:"Installer/Reseller",stage:"Live",isNew:false,m:[8,9,10,9,10,9,10,9,9,10,8,9]},
-    {c:"Online (reseller)",ch:"Installer/Reseller",stage:"FCST",isNew:false,m:[4,4,5,4,5,4,5,4,4,6,5,5]},
-    {c:"GreenGear",ch:"Installer/Reseller",stage:"Contract",isNew:true,m:[0,0,0,0,0,0,0,0,0,20,30,40]},
-    {c:"EV Installers Co",ch:"Installer/Reseller",stage:"Prospect",isNew:true,m:[0,0,0,0,0,0,0,0,0,0,30,40]},
-    {c:"eCommerce store",ch:"eCommerce",stage:"Live",isNew:false,m:[10,11,12,11,12,11,12,11,11,12,8,9]},
-    {c:"Amazon UK",ch:"eCommerce",stage:"Proposal",isNew:true,m:[0,0,0,0,0,0,0,0,30,40,40,40]},
-    {c:"eBay seller",ch:"eCommerce",stage:"Prospect",isNew:true,m:[0,0,0,0,0,0,0,0,0,0,20,25]},
-  ],
-  // annual BP target (units) per channel — 2026 demo
-  bpAnnual:{Retail:760,Automotive:1180,"Installer/Reseller":260,eCommerce:290},
-  // Business Plan by YEAR → by CHANNEL (= Sales rep), split by product.
-  // MX7 = Home charger, MX Pro = Commercial 22kW. Each year keeps its own version history;
-  // within a year the whole plan re-compares against that year's active version.
-  bpVersions:{
-    2026:[{"v":1,"date":"2026-07-01","note":"2026 KPI (New Plan) — from Sales Dashboard. Retail Commercial / B2B Commercial = MX Pro","active":true,"data":{"Retail":{"mx7":[14,11,33,76,214,301,391,463,541,603,716,659],"mxpro":[0,0,0,0,9,10,10,10,45,90,160,190]},"Automotive":{"mx7":[53,3,0,20,105,130,210,270,345,555,575,540],"mxpro":[0,0,0,0,0,0,0,15,60,160,210,360]},"Installer/Reseller":{"mx7":[0,0,0,0,0,0,0,0,0,0,0,0],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]},"eCommerce":{"mx7":[5,3,2,19,19,20,24,24,24,31,31,29],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}}},{"v":2,"date":"2026-11-30","note":"Demand Plan re-forecast (DM) — from Sales Dashboard","active":false,"data":{"Retail":{"mx7":[14,11,33,76,90,131,150,200,230,250,250,280],"mxpro":[0,0,0,0,0,0,0,0,0,30,30,42]},"Automotive":{"mx7":[53,3,0,0,0,49,110,130,150,170,180,200],"mxpro":[0,0,0,0,0,0,0,0,0,50,50,50]},"Installer/Reseller":{"mx7":[0,0,0,0,0,0,0,0,0,0,0,0],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]},"eCommerce":{"mx7":[4,5,5,10,10,10,10,10,10,10,15,15],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}}}],
-    2027:[{"v":1,"date":"2026-12-04","note":"2027 business plan — Best scenario, EV sheet of HUK_Deal_Pipeline_Simulation.xlsx (MX7 12,142 · MX Pro 1,740)","active":true,"data":{"Retail":{"mx7":[50,120,180,240,180,120,240,240,240,180,180,180],"mxpro":[0,0,0,0,10,20,30,40,50,50,50,50]},"Automotive":{"mx7":[215,270,452,480,555,805,670,590,1150,1070,1070,830],"mxpro":[0,0,0,0,126,144,144,126,252,234,234,180]},"Installer/Reseller":{"mx7":[30,40,70,60,70,80,80,70,140,130,130,100],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]},"eCommerce":{"mx7":[5,30,50,50,50,50,100,100,100,100,100,100],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}}}],
-  },
-  // FCST monthly totals (3-month) for current year
-  fcst2026:[71,19,38,86,100,190,270,340,390,510,525,587],
-  // per-customer monthly BP / FCST / Actual (units), year 2026 demo.
-  // Actual filled Jan..Oct (idx 0..9), later months 0. FCST only meaningful for near months.
-  // 2026 actual units by customer (Weekly Sales Report WK48, Jan–Nov; EQ7 counted with MX7).
-  // WK48's "ETC (B2B)" line is split into its customers: ChargedEV (Jan/Feb/Jun) and TGB-OCS (Toyota, Nov) — as in the Sales Dashboard.
-  // bp = 2026 KPI (Sales Dashboard) by channel, split across that channel's customers by their Jan–Nov actual share; fc = DM (Sales Dashboard), split the same way.
-  customers:[{"c":"CEF","ch":"Retail","bp":[2,2,5,11,32,44,57,68,84,99,125,122],"fc":[2,2,5,11,13,19,21,29,33,40,40,46],"ac":[1,0,1,1,4,26,0,1,10,0,1,0]},{"c":"Yesss","ch":"Retail","bp":[5,4,12,28,81,113,146,172,213,252,318,308],"fc":[5,4,12,28,33,48,54,73,83,102,102,117],"ac":[12,9,34,8,18,7,12,0,10,2,2,0]},{"c":"Kelvelec","ch":"Retail","bp":[2,1,3,8,25,35,45,53,65,77,98,94],"fc":[2,1,3,8,10,15,17,22,26,31,31,36],"ac":[2,2,0,4,2,2,10,0,4,5,4,0]},{"c":"Stearn","ch":"Retail","bp":[4,3,11,25,72,101,130,153,190,225,285,276],"fc":[4,3,11,25,29,42,49,65,75,91,91,105],"ac":[0,0,0,48,18,0,6,0,7,23,0,0]},{"c":"Argos","ch":"eCommerce","bp":[1,1,2,4,13,18,23,27,34,40,50,49],"fc":[1,1,2,4,5,7,9,11,13,16,16,18],"ac":[0,0,0,0,1,2,5,3,4,0,3,0]},{"c":"Humax Direct (online)","ch":"eCommerce","bp":[5,3,2,19,19,20,24,24,24,31,31,29],"fc":[4,5,5,10,10,10,10,10,10,10,15,15],"ac":[5,3,2,3,5,0,2,3,2,1,2,0]},{"c":"BYD Harmony","ch":"Automotive","bp":[25,1,0,9,49,60,97,132,188,332,365,418],"fc":[25,1,0,0,0,23,51,60,70,102,107,116],"ac":[0,0,0,14,17,23,17,11,6,7,3,0]},{"c":"ChargedEV","ch":"Automotive","bp":[16,1,0,6,31,39,63,85,121,214,234,269],"fc":[16,1,0,0,0,15,33,39,45,66,69,75],"ac":[53,3,0,0,0,7,0,0,0,0,0,0]},{"c":"TGB-OCS (Toyota)","ch":"Automotive","bp":[12,1,0,5,25,31,50,68,96,169,186,213],"fc":[12,1,0,0,0,11,26,31,35,52,54,59],"ac":[0,0,0,0,0,0,0,0,0,0,50,0]}]
+  // All business data now lives in the Google Sheet (read after sign-in). These stay empty on purpose,
+  // so the public web page carries no figures.
+  years:{}, week:[], pipeline:[], bpAnnual:{}, bpVersions:{}, fcst2026:[], customers:[]
 };
 
 function gbpK(n){ const a=Math.abs(n); if(a>=1e6)return "£"+(n/1e6).toFixed(2)+"M"; if(a>=1e3)return "£"+(n/1e3).toFixed(1)+"k"; return "£"+Math.round(n); }
@@ -534,8 +514,7 @@ function normStage(st){ if(st==="FCST") return "Awarded"; return NEW_STAGES.incl
 const PIPE_BY_YEAR = {};
 // Pipeline seed from HUK_Deal_Pipeline_Simulation.xlsx (Deal Pipeline + 2027 FCST sheets, Dec 2026).
 // Used when the Sheet has no pipeline yet (or only the old demo rows).
-const SEED_PIPE = {"2026":[{"c":"Stearn/Wholesaler","ch":"Retail","stage":"Live","isNew":false,"m":{"mx7":[0,0,0,0,0,0,0,0,0,0,0,0],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"eCommerce and Retailer","ch":"eCommerce","stage":"Live","isNew":false,"m":{"mx7":[0,0,0,0,0,0,0,0,0,0,0,0],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"BYD (Harmony)","ch":"Automotive","stage":"Live","isNew":false,"m":{"mx7":[0,0,0,0,0,0,0,0,0,0,0,0],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"Toyota (OCS + ETC)","ch":"Automotive","stage":"Live","isNew":false,"m":{"mx7":[0,0,0,0,0,0,0,0,0,0,50,50],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"NZHC - Electric Car Scheme","ch":"Automotive","stage":"Live","isNew":false,"m":{"mx7":[0,0,0,0,0,0,0,0,0,0,0,0],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"Fleet Operations - Fleet","ch":"Automotive","stage":"Live","isNew":false,"m":{"mx7":[0,0,0,0,0,0,0,0,0,0,0,0],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"Fleet Operations - Sal Sac","ch":"Automotive","stage":"Live","isNew":false,"m":{"mx7":[0,0,0,0,0,0,0,0,0,0,0,0],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"Radius","ch":"Automotive","stage":"Awarded","isNew":true,"m":{"mx7":[0,0,0,0,0,0,0,0,0,0,0,0],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"Novuna Vehicle Solution","ch":"Automotive","stage":"Awarded","isNew":true,"m":{"mx7":[0,0,0,0,0,0,0,0,0,0,0,0],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"VW Employees","ch":"Automotive","stage":"Awarded","isNew":true,"m":{"mx7":[0,0,0,0,0,0,0,0,0,0,0,0],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"Powerverse","ch":"Automotive","stage":"Contract","isNew":true,"m":{"mx7":[0,0,0,0,0,0,0,0,0,0,0,0],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"Volkswagen Group","ch":"Automotive","stage":"RFP","isNew":true,"m":{"mx7":[0,0,0,0,0,0,0,0,0,0,0,0],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"Northgate","ch":"Automotive","stage":"RFP","isNew":true,"m":{"mx7":[0,0,0,0,0,0,0,0,0,0,0,0],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"OVO","ch":"Automotive","stage":"RFP","isNew":true,"m":{"mx7":[0,0,0,0,0,0,0,0,0,0,0,0],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"Allstar","ch":"Automotive","stage":"Proposal","isNew":true,"m":{"mx7":[0,0,0,0,0,0,0,0,0,0,0,0],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"NIUKS - Dirver","ch":"Automotive","stage":"Proposal","isNew":true,"m":{"mx7":[0,0,0,0,0,0,0,0,0,0,0,0],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"Octopus Fleet","ch":"Automotive","stage":"Proposal","isNew":true,"m":{"mx7":[0,0,0,0,0,0,0,0,0,0,0,0],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"WPYC - Fleet co","ch":"Installer/Reseller","stage":"Proposal","isNew":true,"m":{"mx7":[0,0,0,0,0,0,0,0,0,0,0,0],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"Toyota - Fleet","ch":"Automotive","stage":"Proposal","isNew":true,"m":{"mx7":[0,0,0,0,0,0,0,0,0,0,0,0],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"Stearn/Wholesaler · MX Pro","ch":"Retail","stage":"Proposal","isNew":true,"m":{"mx7":[0,0,0,0,0,0,0,0,0,0,0,0],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"Mer UK · MX Pro","ch":"Automotive","stage":"RFP","isNew":true,"m":{"mx7":[0,0,0,0,0,0,0,0,0,0,0,0],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"Drax · MX Pro","ch":"Automotive","stage":"Proposal","isNew":true,"m":{"mx7":[0,0,0,0,0,0,0,0,0,0,0,0],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"Radius · MX Pro","ch":"Automotive","stage":"Proposal","isNew":true,"m":{"mx7":[0,0,0,0,0,0,0,0,0,0,0,0],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"Novuna Vehicle Solution · MX Pro","ch":"Automotive","stage":"Proposal","isNew":true,"m":{"mx7":[0,0,0,0,0,0,0,0,0,0,0,0],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"ParkRecharge - NIUKS · MX Pro","ch":"Automotive","stage":"Proposal","isNew":true,"m":{"mx7":[0,0,0,0,0,0,0,0,0,0,0,0],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"Maxus","ch":"Automotive","stage":"Proposal","isNew":true,"m":{"mx7":[0,0,0,0,0,0,0,0,0,0,0,0],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"Honda Fleet","ch":"Automotive","stage":"Prospect","isNew":true,"m":{"mx7":[0,0,0,0,0,0,0,0,0,0,0,0],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"Xpeng Fleet","ch":"Automotive","stage":"Prospect","isNew":true,"m":{"mx7":[0,0,0,0,0,0,0,0,0,0,0,0],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"Geely Fleet","ch":"Automotive","stage":"Prospect","isNew":true,"m":{"mx7":[0,0,0,0,0,0,0,0,0,0,0,0],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"Farizon","ch":"Automotive","stage":"Prospect","isNew":true,"m":{"mx7":[0,0,0,0,0,0,0,0,0,0,0,0],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"Motability","ch":"Automotive","stage":"RFP","isNew":true,"m":{"mx7":[0,0,0,0,0,0,0,0,0,0,0,0],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"Ascent - Novuna","ch":"Automotive","stage":"Proposal","isNew":true,"m":{"mx7":[0,0,0,0,0,0,0,0,0,0,0,0],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"SHC - Electric Car Scheme","ch":"Automotive","stage":"Proposal","isNew":true,"m":{"mx7":[0,0,0,0,0,0,0,0,0,0,0,0],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"Serco - Novuna","ch":"Automotive","stage":"Awarded","isNew":true,"m":{"mx7":[0,0,0,0,0,0,0,0,0,0,0,0],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"Axle Energy","ch":"Automotive","stage":"Proposal","isNew":true,"m":{"mx7":[0,0,0,0,0,0,0,0,0,0,0,0],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"Sal Sac - Eden Red","ch":"Automotive","stage":"Proposal","isNew":true,"m":{"mx7":[0,0,0,0,0,0,0,0,0,0,0,0],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"Driveway Vehicle Solutions","ch":"Automotive","stage":"Proposal","isNew":true,"m":{"mx7":[0,0,0,0,0,0,0,0,0,0,0,0],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"ePassi","ch":"Automotive","stage":"Proposal","isNew":true,"m":{"mx7":[0,0,0,0,0,0,0,0,0,0,0,0],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"Fleet Evolution","ch":"Automotive","stage":"Proposal","isNew":true,"m":{"mx7":[0,0,0,0,0,0,0,0,0,0,0,0],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"So Go Mobility","ch":"Automotive","stage":"Proposal","isNew":true,"m":{"mx7":[0,0,0,0,0,0,0,0,0,0,0,0],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"Bumblebee","ch":"Installer/Reseller","stage":"Proposal","isNew":true,"m":{"mx7":[0,0,0,0,0,0,0,0,0,0,0,0],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"VW","ch":"Automotive","stage":"RFP","isNew":true,"m":{"mx7":[0,0,0,0,0,0,0,0,0,0,0,0],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"Algeco","ch":"Automotive","stage":"RFP","isNew":true,"m":{"mx7":[0,0,0,0,0,0,0,0,0,0,0,0],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"Yesss - MX Pro (National Account)","ch":"Retail","stage":"RFP","isNew":true,"m":{"mx7":[0,0,0,0,0,0,0,0,0,0,0,0],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"CEF-National Account · MX Pro","ch":"Retail","stage":"Proposal","isNew":true,"m":{"mx7":[0,0,0,0,0,0,0,0,0,0,0,0],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}}],
-"2027":[{"c":"Stearn/Wholesaler","ch":"Retail","stage":"Live","isNew":false,"m":{"mx7":[50,120,180,240,180,120,240,240,240,180,180,180],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"eCommerce and Retailer","ch":"eCommerce","stage":"Live","isNew":false,"m":{"mx7":[5,30,50,50,50,50,100,100,100,100,100,100],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"BYD (Harmony)","ch":"Automotive","stage":"Live","isNew":false,"m":{"mx7":[15,20,35,30,35,40,40,35,70,65,65,50],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"Toyota (OCS + ETC)","ch":"Automotive","stage":"Live","isNew":false,"m":{"mx7":[50,50,67,30,30,30,30,30,30,30,30,30],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"NZHC - Electric Car Scheme","ch":"Automotive","stage":"Live","isNew":false,"m":{"mx7":[15,20,35,30,35,40,40,35,70,65,65,50],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"Fleet Operations - Fleet","ch":"Automotive","stage":"Live","isNew":false,"m":{"mx7":[30,40,70,60,70,80,80,70,140,130,130,100],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"Fleet Operations - Sal Sac","ch":"Automotive","stage":"Live","isNew":false,"m":{"mx7":[30,40,70,60,70,80,80,70,140,130,130,100],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"Radius","ch":"Automotive","stage":"Awarded","isNew":true,"m":{"mx7":[9,12,21,18,21,24,24,21,42,39,39,30],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"Novuna Vehicle Solution","ch":"Automotive","stage":"Awarded","isNew":true,"m":{"mx7":[15,20,35,30,35,40,40,35,70,65,65,50],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"VW Employees","ch":"Automotive","stage":"Awarded","isNew":true,"m":{"mx7":[12,16,28,24,28,32,32,28,56,52,52,40],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"Powerverse","ch":"Automotive","stage":"Contract","isNew":true,"m":{"mx7":[15,20,35,30,35,40,40,35,70,65,65,50],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"Volkswagen Group","ch":"Automotive","stage":"RFP","isNew":true,"m":{"mx7":[0,0,0,60,70,80,80,70,140,130,130,100],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"Northgate","ch":"Automotive","stage":"RFP","isNew":true,"m":{"mx7":[0,0,0,60,70,80,80,70,140,130,130,100],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"OVO","ch":"Automotive","stage":"RFP","isNew":true,"m":{"mx7":[0,0,0,0,0,175,40,35,70,65,65,50],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"Allstar","ch":"Automotive","stage":"Proposal","isNew":true,"m":{"mx7":[9,12,21,18,21,24,24,21,42,39,39,30],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"NIUKS - Dirver","ch":"Automotive","stage":"Proposal","isNew":true,"m":{"mx7":[5,5,5,5,5,5,5,5,5,5,5,5],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"Octopus Fleet","ch":"Automotive","stage":"Proposal","isNew":true,"m":{"mx7":[15,20,35,30,35,40,40,35,70,65,65,50],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"WPYC - Fleet co","ch":"Installer/Reseller","stage":"Proposal","isNew":true,"m":{"mx7":[30,40,70,60,70,80,80,70,140,130,130,100],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"Toyota - Fleet","ch":"Automotive","stage":"Proposal","isNew":true,"m":{"mx7":[30,40,70,60,70,80,80,70,140,130,130,100],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"Stearn/Wholesaler · MX Pro","ch":"Retail","stage":"Proposal","isNew":true,"m":{"mx7":[0,0,0,0,0,0,0,0,0,0,0,0],"mxpro":[0,0,0,0,10,20,30,40,50,50,50,50]}},{"c":"Mer UK · MX Pro","ch":"Automotive","stage":"RFP","isNew":true,"m":{"mx7":[0,0,0,0,0,0,0,0,0,0,0,0],"mxpro":[0,0,0,0,21,24,24,21,42,39,39,30]}},{"c":"Drax · MX Pro","ch":"Automotive","stage":"Proposal","isNew":true,"m":{"mx7":[0,0,0,0,0,0,0,0,0,0,0,0],"mxpro":[0,0,0,0,21,24,24,21,42,39,39,30]}},{"c":"Radius · MX Pro","ch":"Automotive","stage":"Proposal","isNew":true,"m":{"mx7":[0,0,0,0,0,0,0,0,0,0,0,0],"mxpro":[0,0,0,0,21,24,24,21,42,39,39,30]}},{"c":"Novuna Vehicle Solution · MX Pro","ch":"Automotive","stage":"Proposal","isNew":true,"m":{"mx7":[0,0,0,0,0,0,0,0,0,0,0,0],"mxpro":[0,0,0,0,14,16,16,14,28,26,26,20]}},{"c":"ParkRecharge - NIUKS · MX Pro","ch":"Automotive","stage":"Proposal","isNew":true,"m":{"mx7":[0,0,0,0,0,0,0,0,0,0,0,0],"mxpro":[0,0,0,0,49,56,56,49,98,91,91,70]}},{"c":"Maxus","ch":"Automotive","stage":"Proposal","isNew":true,"m":{"mx7":[84,84,84,84,83,83,83,83,83,83,83,83],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"Honda Fleet","ch":"Automotive","stage":"Prospect","isNew":true,"m":{"mx7":[21,21,21,21,21,21,21,21,21,21,20,20],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"Xpeng Fleet","ch":"Automotive","stage":"Prospect","isNew":true,"m":{"mx7":[42,42,42,42,42,42,42,42,41,41,41,41],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"Geely Fleet","ch":"Automotive","stage":"Prospect","isNew":true,"m":{"mx7":[42,42,42,42,42,42,42,42,41,41,41,41],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"Farizon","ch":"Automotive","stage":"Prospect","isNew":true,"m":{"mx7":[42,42,42,42,42,42,42,42,41,41,41,41],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"Motability","ch":"Automotive","stage":"RFP","isNew":true,"m":{"mx7":[250,250,250,250,250,250,250,250,250,250,250,250],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"Ascent - Novuna","ch":"Automotive","stage":"Proposal","isNew":true,"m":{"mx7":[17,17,17,17,17,17,17,17,16,16,16,16],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"SHC - Electric Car Scheme","ch":"Automotive","stage":"Proposal","isNew":true,"m":{"mx7":[17,17,17,17,17,17,17,17,16,16,16,16],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"Serco - Novuna","ch":"Automotive","stage":"Awarded","isNew":true,"m":{"mx7":[42,42,42,42,42,42,42,42,41,41,41,41],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"Axle Energy","ch":"Automotive","stage":"Proposal","isNew":true,"m":{"mx7":[42,42,42,42,42,42,42,42,41,41,41,41],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"Sal Sac - Eden Red","ch":"Automotive","stage":"Proposal","isNew":true,"m":{"mx7":[5,5,4,4,4,4,4,4,4,4,4,4],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"Driveway Vehicle Solutions","ch":"Automotive","stage":"Proposal","isNew":true,"m":{"mx7":[5,5,4,4,4,4,4,4,4,4,4,4],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"ePassi","ch":"Automotive","stage":"Proposal","isNew":true,"m":{"mx7":[5,5,4,4,4,4,4,4,4,4,4,4],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"Fleet Evolution","ch":"Automotive","stage":"Proposal","isNew":true,"m":{"mx7":[5,5,4,4,4,4,4,4,4,4,4,4],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"So Go Mobility","ch":"Automotive","stage":"Proposal","isNew":true,"m":{"mx7":[5,5,4,4,4,4,4,4,4,4,4,4],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"Bumblebee","ch":"Installer/Reseller","stage":"Proposal","isNew":true,"m":{"mx7":[42,42,42,42,42,42,42,42,41,41,41,41],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"VW","ch":"Automotive","stage":"RFP","isNew":true,"m":{"mx7":[84,84,84,84,83,83,83,83,83,83,83,83],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"Algeco","ch":"Automotive","stage":"RFP","isNew":true,"m":{"mx7":[5,5,4,4,4,4,4,4,4,4,4,4],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0]}},{"c":"Yesss - MX Pro (National Account)","ch":"Retail","stage":"RFP","isNew":true,"m":{"mx7":[0,0,0,0,0,0,0,0,0,0,0,0],"mxpro":[25,25,25,25,25,25,25,25,25,25,25,25]}},{"c":"CEF-National Account · MX Pro","ch":"Retail","stage":"Proposal","isNew":true,"m":{"mx7":[0,0,0,0,0,0,0,0,0,0,0,0],"mxpro":[25,25,25,25,25,25,25,25,25,25,25,25]}}]};
+const SEED_PIPE = {}; // data is read from the Sheet
 const DEMO_PIPE_NAMES = new Set(SAMPLE.pipeline.map(d=>d.c));
 Object.entries(SEED_PIPE).forEach(([yr,rows])=>{ PIPE_BY_YEAR[yr]=rows.map(d=>({c:d.c,ch:d.ch,stage:normStage(d.stage),isNew:d.isNew,m:{mx7:d.m.mx7.slice(),mxpro:d.m.mxpro.slice()}})); });
 // Deals removed in the console, per year. Saved to the Sheet as rows with stage "Removed" so a
@@ -576,8 +555,8 @@ function pipeFor(year){
    Years without live data fall back to the demo customers so the UI isn't blank. */
 const SALES_BY_YEAR = {};
 // Units by customer × model SKU (Weekly Sales Report WK48, Jan–Nov 2026). Months not in here show as "SKU not recorded".
-const SKU_BY_YEAR = {"2026":[{"c":"CEF","ch":"Retail","sku":"MX7 7.5m","ac":[0,0,0,0,0,8,0,0,4,0,0,0]},{"c":"CEF","ch":"Retail","sku":"MX7 5m","ac":[1,0,0,1,1,4,0,1,3,0,1,0]},{"c":"CEF","ch":"Retail","sku":"MX7 Socket","ac":[0,0,1,0,3,14,0,0,3,0,0,0]},{"c":"Yesss","ch":"Retail","sku":"MX7 7.5m","ac":[2,1,5,1,6,1,5,0,2,2,2,0]},{"c":"Yesss","ch":"Retail","sku":"MX7 5m","ac":[4,1,9,4,3,6,3,0,5,0,0,0]},{"c":"Yesss","ch":"Retail","sku":"MX7 Socket","ac":[6,7,20,3,9,0,4,0,3,0,0,0]},{"c":"Kelvelec","ch":"Retail","sku":"EQ7 4m","ac":[0,0,0,0,0,1,0,0,1,0,0,0]},{"c":"Kelvelec","ch":"Retail","sku":"EQ7 7m","ac":[2,2,0,4,2,1,0,0,3,1,0,0]},{"c":"Kelvelec","ch":"Retail","sku":"MX7 7.5m","ac":[0,0,0,0,0,0,0,0,0,4,4,0]},{"c":"Kelvelec","ch":"Retail","sku":"MX7 Socket","ac":[0,0,0,0,0,0,10,0,0,0,0,0]},{"c":"Stearn","ch":"Retail","sku":"MX7 7.5m","ac":[0,0,0,16,6,0,2,0,0,6,0,0]},{"c":"Stearn","ch":"Retail","sku":"MX7 5m","ac":[0,0,0,16,6,0,4,0,0,5,0,0]},{"c":"Stearn","ch":"Retail","sku":"MX7 Socket","ac":[0,0,0,16,6,0,0,0,7,12,0,0]},{"c":"Argos","ch":"eCommerce","sku":"EQ7 4m","ac":[0,0,0,0,1,1,2,1,0,0,0,0]},{"c":"Argos","ch":"eCommerce","sku":"EQ7 7m","ac":[0,0,0,0,0,0,0,0,0,0,1,0]},{"c":"Argos","ch":"eCommerce","sku":"MX7 7.5m","ac":[0,0,0,0,0,1,1,1,3,0,1,0]},{"c":"Argos","ch":"eCommerce","sku":"MX7 5m","ac":[0,0,0,0,0,0,0,1,0,0,0,0]},{"c":"Argos","ch":"eCommerce","sku":"MX7 Socket","ac":[0,0,0,0,0,0,2,0,1,0,1,0]},{"c":"Humax Direct (online)","ch":"eCommerce","sku":"EQ7 4m","ac":[0,1,0,0,0,0,0,0,0,0,0,0]},{"c":"Humax Direct (online)","ch":"eCommerce","sku":"MX7 7.5m","ac":[1,2,0,2,0,0,2,1,1,1,2,0]},{"c":"Humax Direct (online)","ch":"eCommerce","sku":"MX7 5m","ac":[2,0,1,0,1,0,0,1,1,0,0,0]},{"c":"Humax Direct (online)","ch":"eCommerce","sku":"MX7 Socket","ac":[2,0,1,1,4,0,0,1,0,0,0,0]},{"c":"BYD Harmony","ch":"Automotive","sku":"MX7 7.5m","ac":[0,0,0,2,9,5,9,2,3,3,2,0]},{"c":"BYD Harmony","ch":"Automotive","sku":"MX7 5m","ac":[0,0,0,4,3,5,3,5,1,1,0,0]},{"c":"BYD Harmony","ch":"Automotive","sku":"MX7 Socket","ac":[0,0,0,8,5,13,5,4,2,3,1,0]},{"c":"ChargedEV","ch":"Automotive","sku":"MX7 7.5m","ac":[5,3,0,0,0,7,0,0,0,0,0,0]},{"c":"TGB-OCS (Toyota)","ch":"Automotive","sku":"MX7 7.5m","ac":[0,0,0,0,0,0,0,0,0,0,8,0]},{"c":"ChargedEV","ch":"Automotive","sku":"MX7 5m","ac":[18,0,0,0,0,0,0,0,0,0,0,0]},{"c":"TGB-OCS (Toyota)","ch":"Automotive","sku":"MX7 5m","ac":[0,0,0,0,0,0,0,0,0,0,4,0]},{"c":"ChargedEV","ch":"Automotive","sku":"MX7 Socket","ac":[30,0,0,0,0,0,0,0,0,0,0,0]},{"c":"TGB-OCS (Toyota)","ch":"Automotive","sku":"MX7 Socket","ac":[0,0,0,0,0,0,0,0,0,0,38,0]}]};
-const DEMO_SALES = new Set(["Yesss|[21,9,10,27,31,53,70,88,19,22,0,0]","CEF|[1,0,1,1,4,26,0,1,10,25,0,0]","Argos|[0,1,2,3,5,2,5,2,0,1,0,0]","BYD Harmony|[53,3,0,20,54,44,108,126,29,31,0,0]","BYD CG|[0,0,0,0,25,25,25,0,0,0,0,0]","Novuna|[0,0,0,0,0,0,0,0,32,38,0,0]","ChargedEV|[30,3,0,0,0,7,0,0,10,20,0,0]","Online (reseller)|[0,0,2,1,3,2,3,2,5,5,0,0]","eCommerce store|[4,3,2,9,9,10,10,9,10,11,0,0]"]); // {2025:[...customers], 2026:[...], ...} filled at boot in LIVE mode
+const SKU_BY_YEAR = {}; // data is read from the Sheet
+const DEMO_SALES = new Set(); // no built-in data any more
 function custBase(year){
   const y = SALES_BY_YEAR[year] || SALES_BY_YEAR[String(year)];
   if(y && y.length) return y;
@@ -610,7 +589,7 @@ function custFor(year){
 // 2026 weekly actuals by customer and branch, from the Sales Dashboard order masters (Confirmed PO rows,
 // read 5 Dec 2026). Matches the dashboard's "Actual by Wholesaler / Branch" export for all 40 customer/branch rows (547 units).
 // EQ7 counted as MX7; a return (−1) is netted into the same branch's previous week of that month.
-const SEED_WEEKLY = {"2026":[{"c":"Yesss","ch":"Retail","b":"Winchester","product":"mx7","we":"2026-01-18","units":1},{"c":"CEF","ch":"Retail","b":"Brighton West","product":"mx7","we":"2026-01-31","units":1},{"c":"ChargedEV","ch":"Automotive","b":"","product":"mx7","we":"2026-01-31","units":53},{"c":"Humax Direct (online)","ch":"eCommerce","b":"","product":"mx7","we":"2026-01-31","units":5},{"c":"Kelvelec","ch":"Retail","b":"","product":"mx7","we":"2026-01-31","units":2},{"c":"Yesss","ch":"Retail","b":"Hastings","product":"mx7","we":"2026-01-31","units":10},{"c":"ChargedEV","ch":"Automotive","b":"","product":"mx7","we":"2026-02-15","units":3},{"c":"Kelvelec","ch":"Retail","b":"","product":"mx7","we":"2026-02-15","units":1},{"c":"Yesss","ch":"Retail","b":"Winchester","product":"mx7","we":"2026-02-22","units":9},{"c":"Humax Direct (online)","ch":"eCommerce","b":"","product":"mx7","we":"2026-02-28","units":3},{"c":"Kelvelec","ch":"Retail","b":"","product":"mx7","we":"2026-02-28","units":1},{"c":"Humax Direct (online)","ch":"eCommerce","b":"","product":"mx7","we":"2026-03-01","units":2},{"c":"Yesss","ch":"Retail","b":"Aberdeen","product":"mx7","we":"2026-03-08","units":10},{"c":"Yesss","ch":"Retail","b":"Elgin","product":"mx7","we":"2026-03-08","units":10},{"c":"Yesss","ch":"Retail","b":"Northampton","product":"mx7","we":"2026-03-08","units":5},{"c":"CEF","ch":"Retail","b":"Telford","product":"mx7","we":"2026-03-29","units":1},{"c":"Yesss","ch":"Retail","b":"Elgin","product":"mx7","we":"2026-03-29","units":2},{"c":"Kelvelec","ch":"Retail","b":"","product":"mx7","we":"2026-04-05","units":1},{"c":"Kelvelec","ch":"Retail","b":"","product":"mx7","we":"2026-04-12","units":2},{"c":"Yesss","ch":"Retail","b":"Winchester","product":"mx7","we":"2026-04-19","units":1},{"c":"BYD Harmony","ch":"Automotive","b":"Bristol South","product":"mx7","we":"2026-04-30","units":9},{"c":"BYD Harmony","ch":"Automotive","b":"Lakeside","product":"mx7","we":"2026-04-30","units":1},{"c":"BYD Harmony","ch":"Automotive","b":"Mayfair","product":"mx7","we":"2026-04-30","units":1},{"c":"BYD Harmony","ch":"Automotive","b":"Warwick","product":"mx7","we":"2026-04-30","units":3},{"c":"CEF","ch":"Retail","b":"Brighton West","product":"mx7","we":"2026-04-30","units":1},{"c":"Humax Direct (online)","ch":"eCommerce","b":"","product":"mx7","we":"2026-04-30","units":3},{"c":"Kelvelec","ch":"Retail","b":"","product":"mx7","we":"2026-04-30","units":1},{"c":"Stearn","ch":"Retail","b":"Bristol","product":"mx7","we":"2026-04-30","units":6},{"c":"Stearn","ch":"Retail","b":"Exeter","product":"mx7","we":"2026-04-30","units":6},{"c":"Stearn","ch":"Retail","b":"Glasgow","product":"mx7","we":"2026-04-30","units":6},{"c":"Stearn","ch":"Retail","b":"Leeds","product":"mx7","we":"2026-04-30","units":6},{"c":"Stearn","ch":"Retail","b":"Liverpool","product":"mx7","we":"2026-04-30","units":6},{"c":"Stearn","ch":"Retail","b":"Manchester","product":"mx7","we":"2026-04-30","units":6},{"c":"Stearn","ch":"Retail","b":"Nottingham","product":"mx7","we":"2026-04-30","units":6},{"c":"Stearn","ch":"Retail","b":"West Midlands","product":"mx7","we":"2026-04-30","units":6},{"c":"CEF","ch":"Retail","b":"Cheam","product":"mx7","we":"2026-05-10","units":2},{"c":"Stearn","ch":"Retail","b":"Leighton Buzzard","product":"mx7","we":"2026-05-10","units":6},{"c":"Stearn","ch":"Retail","b":"Newcastle","product":"mx7","we":"2026-05-10","units":6},{"c":"Yesss","ch":"Retail","b":"Elgin","product":"mx7","we":"2026-05-10","units":3},{"c":"Stearn","ch":"Retail","b":"London South","product":"mx7","we":"2026-05-17","units":6},{"c":"Argos","ch":"eCommerce","b":"","product":"mx7","we":"2026-05-24","units":1},{"c":"Kelvelec","ch":"Retail","b":"","product":"mx7","we":"2026-05-24","units":1},{"c":"Yesss","ch":"Retail","b":"Brighton","product":"mx7","we":"2026-05-24","units":11},{"c":"Yesss","ch":"Retail","b":"Elgin","product":"mx7","we":"2026-05-24","units":2},{"c":"BYD Harmony","ch":"Automotive","b":"Bristol North","product":"mx7","we":"2026-05-31","units":1},{"c":"BYD Harmony","ch":"Automotive","b":"Bristol South","product":"mx7","we":"2026-05-31","units":4},{"c":"BYD Harmony","ch":"Automotive","b":"Lakeside","product":"mx7","we":"2026-05-31","units":3},{"c":"BYD Harmony","ch":"Automotive","b":"Mayfair","product":"mx7","we":"2026-05-31","units":2},{"c":"BYD Harmony","ch":"Automotive","b":"Warwick","product":"mx7","we":"2026-05-31","units":7},{"c":"CEF","ch":"Retail","b":"Wimbledon","product":"mx7","we":"2026-05-31","units":2},{"c":"Humax Direct (online)","ch":"eCommerce","b":"","product":"mx7","we":"2026-05-31","units":5},{"c":"Kelvelec","ch":"Retail","b":"","product":"mx7","we":"2026-05-31","units":1},{"c":"BYD Harmony","ch":"Automotive","b":"Bristol North","product":"mx7","we":"2026-06-07","units":2},{"c":"BYD Harmony","ch":"Automotive","b":"Lakeside","product":"mx7","we":"2026-06-07","units":2},{"c":"BYD Harmony","ch":"Automotive","b":"Warwick","product":"mx7","we":"2026-06-07","units":5},{"c":"CEF","ch":"Retail","b":"Caerphilly","product":"mx7","we":"2026-06-07","units":1},{"c":"Yesss","ch":"Retail","b":"Elgin","product":"mx7","we":"2026-06-07","units":2},{"c":"Yesss","ch":"Retail","b":"Hastings","product":"mx7","we":"2026-06-07","units":4},{"c":"BYD Harmony","ch":"Automotive","b":"Brighton","product":"mx7","we":"2026-06-14","units":1},{"c":"BYD Harmony","ch":"Automotive","b":"Bristol South","product":"mx7","we":"2026-06-14","units":2},{"c":"BYD Harmony","ch":"Automotive","b":"Warwick","product":"mx7","we":"2026-06-14","units":4},{"c":"Argos","ch":"eCommerce","b":"","product":"mx7","we":"2026-06-21","units":1},{"c":"BYD Harmony","ch":"Automotive","b":"Bristol North","product":"mx7","we":"2026-06-21","units":1},{"c":"BYD Harmony","ch":"Automotive","b":"Bristol South","product":"mx7","we":"2026-06-21","units":1},{"c":"BYD Harmony","ch":"Automotive","b":"Warwick","product":"mx7","we":"2026-06-21","units":2},{"c":"CEF","ch":"Retail","b":"Barry","product":"mx7","we":"2026-06-21","units":10},{"c":"CEF","ch":"Retail","b":"Carmarthen","product":"mx7","we":"2026-06-21","units":10},{"c":"CEF","ch":"Retail","b":"Harrow","product":"mx7","we":"2026-06-21","units":1},{"c":"CEF","ch":"Retail","b":"Tamworth","product":"mx7","we":"2026-06-21","units":2},{"c":"Kelvelec","ch":"Retail","b":"","product":"mx7","we":"2026-06-21","units":2},{"c":"Argos","ch":"eCommerce","b":"","product":"mx7","we":"2026-06-28","units":1},{"c":"BYD Harmony","ch":"Automotive","b":"Lakeside","product":"mx7","we":"2026-06-28","units":1},{"c":"BYD Harmony","ch":"Automotive","b":"Warwick","product":"mx7","we":"2026-06-28","units":2},{"c":"CEF","ch":"Retail","b":"Chesterfield","product":"mx7","we":"2026-06-28","units":2},{"c":"ChargedEV","ch":"Automotive","b":"","product":"mx7","we":"2026-06-28","units":7},{"c":"Yesss","ch":"Retail","b":"Sheffield East","product":"mx7","we":"2026-06-28","units":1},{"c":"BYD Harmony","ch":"Automotive","b":"Warwick","product":"mx7","we":"2026-07-05","units":1},{"c":"Argos","ch":"eCommerce","b":"","product":"mx7","we":"2026-07-12","units":2},{"c":"BYD Harmony","ch":"Automotive","b":"Bristol North","product":"mx7","we":"2026-07-12","units":2},{"c":"BYD Harmony","ch":"Automotive","b":"Bristol South","product":"mx7","we":"2026-07-12","units":1},{"c":"BYD Harmony","ch":"Automotive","b":"Lakeside","product":"mx7","we":"2026-07-12","units":1},{"c":"BYD Harmony","ch":"Automotive","b":"Warwick","product":"mx7","we":"2026-07-12","units":2},{"c":"BYD Harmony","ch":"Automotive","b":"Bristol North","product":"mx7","we":"2026-07-19","units":1},{"c":"BYD Harmony","ch":"Automotive","b":"Bristol South","product":"mx7","we":"2026-07-19","units":1},{"c":"BYD Harmony","ch":"Automotive","b":"Warwick","product":"mx7","we":"2026-07-19","units":2},{"c":"Humax Direct (online)","ch":"eCommerce","b":"","product":"mx7","we":"2026-07-19","units":2},{"c":"Stearn","ch":"Retail","b":"Southampton","product":"mx7","we":"2026-07-19","units":6},{"c":"Yesss","ch":"Retail","b":"Elgin","product":"mx7","we":"2026-07-19","units":7},{"c":"Argos","ch":"eCommerce","b":"","product":"mx7","we":"2026-07-26","units":2},{"c":"BYD Harmony","ch":"Automotive","b":"Warwick","product":"mx7","we":"2026-07-26","units":2},{"c":"Kelvelec","ch":"Retail","b":"","product":"mx7","we":"2026-07-26","units":10},{"c":"Yesss","ch":"Retail","b":"Elgin","product":"mx7","we":"2026-07-26","units":2},{"c":"Argos","ch":"eCommerce","b":"","product":"mx7","we":"2026-07-31","units":1},{"c":"BYD Harmony","ch":"Automotive","b":"Bristol North","product":"mx7","we":"2026-07-31","units":4},{"c":"Yesss","ch":"Retail","b":"Elgin","product":"mx7","we":"2026-07-31","units":3},{"c":"BYD Harmony","ch":"Automotive","b":"Lakeside","product":"mx7","we":"2026-08-09","units":1},{"c":"BYD Harmony","ch":"Automotive","b":"Warwick","product":"mx7","we":"2026-08-09","units":1},{"c":"CEF","ch":"Retail","b":"Wimbledon","product":"mx7","we":"2026-08-09","units":1},{"c":"Argos","ch":"eCommerce","b":"","product":"mx7","we":"2026-08-16","units":2},{"c":"BYD Harmony","ch":"Automotive","b":"Bristol North","product":"mx7","we":"2026-08-16","units":1},{"c":"BYD Harmony","ch":"Automotive","b":"Bristol South","product":"mx7","we":"2026-08-16","units":1},{"c":"BYD Harmony","ch":"Automotive","b":"Warwick","product":"mx7","we":"2026-08-16","units":1},{"c":"BYD Harmony","ch":"Automotive","b":"Bristol North","product":"mx7","we":"2026-08-23","units":2},{"c":"BYD Harmony","ch":"Automotive","b":"Lakeside","product":"mx7","we":"2026-08-23","units":1},{"c":"BYD Harmony","ch":"Automotive","b":"Warwick","product":"mx7","we":"2026-08-23","units":2},{"c":"Humax Direct (online)","ch":"eCommerce","b":"","product":"mx7","we":"2026-08-23","units":1},{"c":"Argos","ch":"eCommerce","b":"","product":"mx7","we":"2026-08-30","units":1},{"c":"BYD Harmony","ch":"Automotive","b":"Bristol North","product":"mx7","we":"2026-08-30","units":1},{"c":"Humax Direct (online)","ch":"eCommerce","b":"","product":"mx7","we":"2026-08-30","units":2},{"c":"Argos","ch":"eCommerce","b":"","product":"mx7","we":"2026-09-06","units":1},{"c":"BYD Harmony","ch":"Automotive","b":"Warwick","product":"mx7","we":"2026-09-06","units":2},{"c":"Kelvelec","ch":"Retail","b":"","product":"mx7","we":"2026-09-06","units":1},{"c":"Stearn","ch":"Retail","b":"West Midlands","product":"mx7","we":"2026-09-06","units":7},{"c":"Argos","ch":"eCommerce","b":"","product":"mx7","we":"2026-09-13","units":1},{"c":"BYD Harmony","ch":"Automotive","b":"Bristol North","product":"mx7","we":"2026-09-13","units":1},{"c":"BYD Harmony","ch":"Automotive","b":"Bristol South","product":"mx7","we":"2026-09-13","units":1},{"c":"Humax Direct (online)","ch":"eCommerce","b":"","product":"mx7","we":"2026-09-13","units":1},{"c":"Kelvelec","ch":"Retail","b":"","product":"mx7","we":"2026-09-13","units":1},{"c":"BYD Harmony","ch":"Automotive","b":"Bristol South","product":"mx7","we":"2026-09-20","units":1},{"c":"BYD Harmony","ch":"Automotive","b":"Warwick","product":"mx7","we":"2026-09-20","units":1},{"c":"CEF","ch":"Retail","b":"Caerphilly","product":"mx7","we":"2026-09-20","units":10},{"c":"Kelvelec","ch":"Retail","b":"","product":"mx7","we":"2026-09-20","units":2},{"c":"Argos","ch":"eCommerce","b":"","product":"mx7","we":"2026-09-27","units":2},{"c":"Humax Direct (online)","ch":"eCommerce","b":"","product":"mx7","we":"2026-09-27","units":1},{"c":"Yesss","ch":"Retail","b":"Brighton","product":"mx7","we":"2026-09-27","units":3},{"c":"Yesss","ch":"Retail","b":"Elgin","product":"mx7","we":"2026-09-27","units":3},{"c":"Yesss","ch":"Retail","b":"Brighton","product":"mx7","we":"2026-09-30","units":4},{"c":"Kelvelec","ch":"Retail","b":"","product":"mx7","we":"2026-10-11","units":1},{"c":"BYD Harmony","ch":"Automotive","b":"Bristol North","product":"mx7","we":"2026-10-18","units":2},{"c":"BYD Harmony","ch":"Automotive","b":"Lakeside","product":"mx7","we":"2026-10-18","units":2},{"c":"BYD Harmony","ch":"Automotive","b":"Warwick","product":"mx7","we":"2026-10-18","units":1},{"c":"Humax Direct (online)","ch":"eCommerce","b":"","product":"mx7","we":"2026-10-18","units":1},{"c":"Kelvelec","ch":"Retail","b":"","product":"mx7","we":"2026-10-25","units":4},{"c":"Stearn","ch":"Retail","b":"Leeds","product":"mx7","we":"2026-10-25","units":5},{"c":"BYD Harmony","ch":"Automotive","b":"Warwick","product":"mx7","we":"2026-10-31","units":2},{"c":"Stearn","ch":"Retail","b":"Leeds","product":"mx7","we":"2026-10-31","units":18},{"c":"Yesss","ch":"Retail","b":"Elgin","product":"mx7","we":"2026-10-31","units":2},{"c":"Argos","ch":"eCommerce","b":"","product":"mx7","we":"2026-11-08","units":1},{"c":"BYD Harmony","ch":"Automotive","b":"Lakeside","product":"mx7","we":"2026-11-15","units":1},{"c":"Humax Direct (online)","ch":"eCommerce","b":"","product":"mx7","we":"2026-11-15","units":1},{"c":"Kelvelec","ch":"Retail","b":"","product":"mx7","we":"2026-11-15","units":4},{"c":"Yesss","ch":"Retail","b":"Elgin","product":"mx7","we":"2026-11-15","units":2},{"c":"Argos","ch":"eCommerce","b":"","product":"mx7","we":"2026-11-22","units":2},{"c":"BYD Harmony","ch":"Automotive","b":"Bristol South","product":"mx7","we":"2026-11-22","units":1},{"c":"BYD Harmony","ch":"Automotive","b":"Warwick","product":"mx7","we":"2026-11-22","units":1},{"c":"Humax Direct (online)","ch":"eCommerce","b":"","product":"mx7","we":"2026-11-22","units":1},{"c":"CEF","ch":"Retail","b":"Wimbledon","product":"mx7","we":"2026-11-29","units":1},{"c":"Rightcharge","ch":"Automotive","b":"","product":"mx7","we":"2026-11-29","units":50},{"c":"Argos","ch":"eCommerce","b":"","product":"mx7","we":"2026-12-06","units":1},{"c":"Yesss","ch":"Retail","b":"Elgin","product":"mx7","we":"2026-12-06","units":10}]};
+const SEED_WEEKLY = {}; // data is read from the Sheet
 
 /* ---- Weekly actuals store (Manager enters Actual week by week per customer) ----
    WEEKLY[year] = [{c, ch, product:'mx7'|'mxpro', we:'yyyy-MM-dd'(Sunday), units}] */
@@ -822,7 +801,7 @@ function weekModel(year, role, channel){
     const sun=new Date(mon+"T00:00:00"); sun.setDate(sun.getDate()+6);
     return {rows:Object.values(by).sort((a,b)=>b.u-a.u), label:"WK"+isoWeek(mon)+" · w/e "+pad2(sun.getDate())+" "+MONTHS[sun.getMonth()].slice(0,3), fromEntry:true};
   }
-  return {rows: role==="rep" ? SAMPLE.week.filter(x=>x.ch===channel) : SAMPLE.week, label:"WK48 report (w/e 29 Nov)", fromEntry:false};
+  return {rows: [], label:"no weekly entry yet", fromEntry:false};
 }
 function Dashboard({year,setYear,user}){
   const role=user.role, channel=user.channel;
@@ -1368,7 +1347,7 @@ function SalesTab({user,year}){
 
   return h("div",null,
     // Manager-only: weekly Actual entry (writes to Sheet, rolls up into the summary below)
-    role==="manager" ? h(WeeklyEntry,{user,year}) : null,
+    can("sales") ? h(WeeklyEntry,{user,year}) : null,
     h("div",{className:"toolbar"},
       role!=="rep" ? h("select",{value:chFilter,onChange:e=>setChFilter(e.target.value)},
         h("option",{value:"all"},"All channels"),
@@ -1400,7 +1379,7 @@ function SalesTab({user,year}){
                   h("div",null,h("div",{className:"hk2"},"Customers"),h("div",{className:"hv2 tnum"},nc))))
             : h(React.Fragment,null,
                 h("div",{className:"hbig",style:{color:"var(--muted)",fontSize:22,marginTop:10}},"Awaiting entry"),
-                h("div",{className:"hk2",style:{marginTop:8,textTransform:"none",letterSpacing:0}},"No weekly actuals entered for this week yet"+(role==="manager"?" — use Weekly actuals entry above.":"."))));
+                h("div",{className:"hk2",style:{marginTop:8,textTransform:"none",letterSpacing:0}},"No weekly actuals entered for this week yet"+(can("sales")?" — use Weekly actuals entry above.":"."))));
       })(),
       ...[
         ["MTD · "+MONTHS[m]+" · vs BP",       mtdAc,mtdBp,mtdR.ac,mtdR.bp,"bp"],
@@ -1614,7 +1593,7 @@ function PipelineTab({user,year}){
         h("option",{value:"all"},"All stages"),
         STAGES.map(s=>h("option",{key:s,value:s}, s))),
       h("span",{className:"muted",style:{fontSize:12}}, scoped.length+" deals · "+scopeLabel),
-      VIEW_ONLY? h("span",{className:"badge",style:{marginLeft:"auto"}},"View only") :
+      !can("pipeline")? h("span",{className:"badge",style:{marginLeft:"auto"}},"View only") :
       h("div",{style:{marginLeft:"auto",display:"flex",gap:10,alignItems:"center"}},
         h("button",{className:"go",style:{width:"auto",padding:"9px 16px",fontSize:12.5,background:showAdd?"var(--muted)":"var(--azure)"},
           onClick:()=>setShowAdd(v=>!v)}, showAdd?"✕ Cancel":"+ New customer"),
@@ -1623,7 +1602,7 @@ function PipelineTab({user,year}){
           onClick:uns.pipeline.size?save:undefined}, "Save to Sheet"))
     ),
 
-    showAdd && !VIEW_ONLY? h("div",{className:"card",style:{marginBottom:14,borderColor:"var(--azure)"}},
+    showAdd && can("pipeline")? h("div",{className:"card",style:{marginBottom:14,borderColor:"var(--azure)"}},
       h("h3",{style:{marginBottom:4}},"Add a new customer to the pipeline"),
       h("div",{className:"csub"},"Pick a stage. When it reaches Awarded, Contract or Live it appears in the FCST tab, where quantities are entered."),
       h("div",{style:{display:"flex",flexWrap:"wrap",gap:12,alignItems:"flex-end"}},
@@ -1690,18 +1669,18 @@ function PipelineTab({user,year}){
               return h("tr",{key:d.c+"|"+d.ch},
                 h("td",{style:{whiteSpace:"nowrap"}}, d.c,
                   d.isNew? h("span",{className:"badge",style:{marginLeft:6,background:"var(--azure-soft)",color:"var(--azure)",borderColor:"var(--azure)"}},"NEW"):null),
-                h("td",null, role!=="rep" && !VIEW_ONLY
+                h("td",null, role!=="rep" && can("pipeline")
                   ? h("select",{value:d.ch,onChange:e=>setDealChan(d,e.target.value),style:selStyle,"aria-label":"Segment for "+d.c},
                       CHANNELS.map(c=>h("option",{key:c,value:c}, c)))
                   : d.ch),
                 h("td",{style:{whiteSpace:"nowrap"}},
                   h("span",{style:{display:"inline-block",width:8,height:8,borderRadius:"50%",background:STAGE_COLOR[d.stage]||"#9aa7b8",marginRight:6}}),
-                  VIEW_ONLY? d.stage : h("select",{value:d.stage,onChange:e=>setDealStage(d,e.target.value),style:selStyle,"aria-label":"Stage for "+d.c},
+                  !can("pipeline")? d.stage : h("select",{value:d.stage,onChange:e=>setDealStage(d,e.target.value),style:selStyle,"aria-label":"Stage for "+d.c},
                     STAGES.map(s=>h("option",{key:s,value:s}, s)))),
                 h("td",null, fc? h("span",{className:"badge",style:{background:"var(--good-bg)",color:"var(--good)",borderColor:"var(--good)"}},"In FCST")
                                 : h("span",{className:"muted",style:{fontSize:12}},"—")),
                 h("td",{className:"tnum",style:{textAlign:"right",color:fc?"var(--ink)":"var(--faint)"}}, fc? annual(d).toLocaleString() : "–"),
-                h("td",{style:{textAlign:"center"}}, VIEW_ONLY? null :
+                h("td",{style:{textAlign:"center"}}, !can("pipeline")? null :
                   h("button",{onClick:()=>removeDeal(d),title:"Delete "+d.c,"aria-label":"Delete "+d.c,
                     style:{border:"1px solid var(--line-strong)",background:"var(--surface)",color:"var(--muted)",borderRadius:5,width:22,height:22,lineHeight:"18px",padding:0,cursor:"pointer",fontSize:13}},"×")));
             }) : h("tr",null,h("td",{colSpan:6,style:{padding:"18px",textAlign:"center",color:"var(--muted)"}},"No deals at this stage."))
@@ -1744,7 +1723,7 @@ function FcstTab({user,year}){
     // re-locking fixes the month again: the snapshot becomes what is in the FCST tab now
     if(!v && !FC_FROM_DM(NEXT_M.yr)){ const r2=await takeFcstSnapshot(NEXT_M.yr, NEXT_M.mi, "re-locked"); if(!r2.ok && res.ok) alert(failMsg(r2,"Fixed FCST snapshot · "+nmKey)); }
   };
-  const editable = prod!=="All" && !VIEW_ONLY;
+  const editable = prod!=="All" && can("fcst");
   const inScope=(d)=> FC_STAGES.includes(d.stage) && (role==="rep" ? d.ch===channel : (chFilter==="all"||d.ch===chFilter));
   // rows for a year: that year's Live/Contract/Awarded deals, plus this year's ones not yet in that year's list
   // (e.g. in December, Jan entries for next year). A carried-over row is written into that year's list on first entry.
@@ -1802,7 +1781,7 @@ function FcstTab({user,year}){
             : nmStatus==="fixing" && FIX_PASSED
               ? nmLabel+" has been reopened by the Manager for everyone. It locks again when the Manager presses Re-lock."
               : daysLeft+" day"+(daysLeft===1?"":"s")+" left. Enter "+nmLabel+" for every Live, Contract and Awarded deal before the end of "+dl+". After that only the Manager can change it.")),
-      role==="manager" && FIX_PASSED
+      can("fcst") && role!=="rep" && FIX_PASSED
         ? h("button",{className:"go",style:{width:"auto",padding:"9px 16px",fontSize:12.5},
             onClick:toggleReopen}, unlocked?"Re-lock "+MONTHS[NEXT_M.mi]:"Reopen "+MONTHS[NEXT_M.mi])
         : h("div",{className:"wseg"},
@@ -1821,8 +1800,8 @@ function FcstTab({user,year}){
         h("button",{className:unit==="units"?"on":"",onClick:()=>setUnit("units")},"Units"),
         h("button",{className:unit==="value"?"on":"",onClick:()=>setUnit("value")},"Revenue £")),
       h("span",{className:"muted",style:{fontSize:12}}, rows.length+" Live / Contract / Awarded deals · "+prod),
-      prod==="All" && !VIEW_ONLY? h("span",{className:"badge",style:{background:"var(--warn-bg)",color:"var(--warn)",borderColor:"var(--warn)"}},"View only — pick MX7 or MX Pro to enter quantities"):null,
-      VIEW_ONLY? h("span",{className:"badge",style:{marginLeft:"auto"}},"View only") :
+      prod==="All" && can("fcst")? h("span",{className:"badge",style:{background:"var(--warn-bg)",color:"var(--warn)",borderColor:"var(--warn)"}},"View only — pick MX7 or MX Pro to enter quantities"):null,
+      !can("fcst")? h("span",{className:"badge",style:{marginLeft:"auto"}},"View only") :
       h("div",{style:{marginLeft:"auto",display:"flex",gap:10,alignItems:"center"}},
         nTouched? h("span",{className:"badge",style:{background:"var(--warn-bg)",color:"var(--warn)",borderColor:"var(--warn)"}},"Unsaved changes"):null,
         h("button",{className:"go",style:{width:"auto",padding:"8px 16px",fontSize:12.5,opacity:saving||!nTouched?.6:1},
@@ -1868,7 +1847,7 @@ function FcstTab({user,year}){
         h("h3",null,fyear+" forecast — annual quantity by month"),
         h("div",{className:"csub",style:{margin:0}},
           "Live, Contract and Awarded deals from the Pipeline tab ("+prod+"). "+
-          (VIEW_ONLY? "View-only account — numbers can't be changed here." : editable? "Fixed months are read-only; open months can be changed any time." : "Showing MX7 + MX Pro combined — pick MX7 or MX Pro to edit."))),
+          (!can("fcst")? "View only — numbers can't be changed here." : editable? "Fixed months are read-only; open months can be changed any time." : "Showing MX7 + MX Pro combined — pick MX7 or MX Pro to edit."))),
       h("div",{className:"tbl-wrap"},
         h("table",null,
           h("thead",null,h("tr",null,
@@ -1935,7 +1914,7 @@ function BpTab({user}){
   useEffect(()=>{ const a=activeBp(bpYear); if(a) setSelV(a.v); },[bpYear]);
   const ver = vers.find(x=>x.v===selV)||active||vers[0];
   const prev = vers.filter(x=>x.v<ver.v).sort((a,b)=>b.v-a.v)[0]||null; // version just before this one
-  const editable = role==="manager" && active && ver.v===active.v; // manager edits the active version
+  const editable = can("bp") && active && ver.v===active.v; // edit rights on BP: change the active version
 
   // BP segments ARE the channels (= Sales reps). MX7=Home, MX Pro=Commercial via the product toggle.
   // Each rep sees only their own channel; manager sees all four.
@@ -2040,7 +2019,7 @@ function BpTab({user}){
           "v"+x.v+" · "+x.date+(x.active?" · ACTIVE":"")))),
       ver.active? h("span",{className:"badge",style:{background:"var(--good-bg)",color:"var(--good)",borderColor:"var(--good)"}},"ACTIVE — baseline for the year")
         : h("span",{className:"badge"},"older version"),
-      role==="manager"? h("div",{style:{marginLeft:"auto",display:"flex",gap:10,alignItems:"center"}},
+      can("bp")? h("div",{style:{marginLeft:"auto",display:"flex",gap:10,alignItems:"center"}},
         !ver.active? h("button",{className:"go",style:{width:"auto",padding:"9px 14px",fontSize:12.5},onClick:()=>setActive(ver.v)},"Make this active"):null,
         edits? h("span",{className:"badge",style:{background:"var(--warn-bg)",color:"var(--warn)",borderColor:"var(--warn)"}}, "Unsaved changes"):null,
         edits? h("button",{className:"btn",style:{padding:"8px 12px",fontSize:12.5},onClick:discardEdits},"Discard"):null,
@@ -2106,8 +2085,8 @@ function Welcome({user}){
     h("div",null,
       h("div",{className:"wt"}, greeting()+", "+user.name),
       h("div",{className:"ws"}, isMgr
-        ? (user.role==="viewer" ? "View-only access — all channels across the business. Nothing can be changed from this account."
-           : "You're signed in as "+(user.admin?"Sales Admin (Manager rights)":"Manager")+" — viewing all channels across the business.")
+        ? (user.manager ? "You're signed in as Manager — all channels, every page, and the Access list."
+           : "You're signed in as "+user.name+" — all channels. "+(Object.values(user.perms).some(v=>v==="edit")?"You can enter numbers where the page shows an input.":"View only — nothing can be changed from this account."))
         : ("You're managing the "+user.channel+" channel. Everything below is filtered to your customers."))),
     h("div",{className:"wseg"},
       h("span",{className:"wd",style:{background:isMgr?"var(--indigo)":CH_COLOR[user.channel]}}),
@@ -2456,10 +2435,104 @@ function UploadCard(){
       l.label, l.note? h("span",{className:"muted"}," — "+l.note):null))) : null);
 }
 
+/* ============================== ACCESS (Manager only) ==============================
+   One row per Google e-mail: name, channel limit, active, and per page edit / view / hidden.
+   Saving rewrites the e-mail rows of the Users tab; changes apply the next time that person
+   opens or refreshes the console. The owner's row is fixed (Manager, everything). */
+function AccessTab({user}){
+  useUnsaved();
+  const fresh=()=>ACCESS.list.map(u=>Object.assign({},u,{perms:Object.assign({},u.perms)}));
+  const [rows,setRows]=useState(fresh);
+  const [saving,setSaving]=useState(false);
+  const [msg,setMsg]=useState("");
+  const [filter,setFilter]=useState("");
+  if(!GMODE) return h("div",{className:"card"},h("h3",null,"Access"),
+    h("div",{className:"csub"},"The Access list works with Google sign-in. In PIN mode, people and PINs are in the Users tab of the Sheet."));
+  const dirty=()=>markUnsaved("access","list");
+  const upd=(i,f)=>{ setRows(r=>r.map((x,j)=>j===i?f(Object.assign({},x,{perms:Object.assign({},x.perms)})):x)); dirty(); };
+  const add=()=>{ setRows(r=>r.concat([{email:"",name:"",channel:"",active:true,manager:false,perms:Object.assign({},ACCESS_PRESETS[0][1]),isNew:true}])); dirty(); };
+  const del=(i)=>{ const u=rows[i]; if(u.owner) return;
+    if(u.email && !confirm("Remove "+u.email+" from the Access list?\n\nTo pause someone instead, untick Active.")) return;
+    setRows(r=>r.filter((x,j)=>j!==i)); dirty(); };
+  const preset=(i,k)=>{ const p=ACCESS_PRESETS[k]; if(!p) return;
+    upd(i,x=>{ x.perms={}; PAGES.forEach(([pg])=>x.perms[pg]=p[1][pg]||""); if(!p[2]) x.channel=""; else if(!x.channel) x.channel=CHANNELS[0]; return x; }); };
+  const bad=rows.map(u=>{ const e=String(u.email||"").trim().toLowerCase();
+    if(!e) return "E-mail missing"; if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)) return "Not an e-mail";
+    if(rows.filter(x=>String(x.email||"").trim().toLowerCase()===e).length>1) return "Listed twice";
+    if(!u.manager && !PAGES.some(([p])=>u.perms[p])) return "No page switched on";
+    return ""; });
+  const save=async()=>{
+    if(bad.some(Boolean)){ alert("Fix the rows marked in red first."); return; }
+    setSaving(true); setMsg("");
+    const r=await pushChecked("users",{rows:rows.map(u=>({email:String(u.email).trim().toLowerCase(),name:u.name||"",channel:u.manager?"":(u.channel||""),
+      active:u.active!==false,manager:!!u.manager,perms:u.perms}))});
+    setSaving(false);
+    if(r.ok){ ACCESS.list=r.access||ACCESS.list; ACCESS.loaded=true; setRows(fresh()); clearUnsaved("access");
+      setMsg("Saved — "+(r.saved||rows.length)+" people. Changes apply when each person next opens or refreshes the console."); }
+    else alert("Not saved: "+(r.error||"unknown error"));
+  };
+  const reset=()=>{ if(UNSAVED.access.size && !confirm("Discard your changes to the Access list?")) return; setRows(fresh()); clearUnsaved("access"); setMsg(""); };
+  const lvlSel=(i,u,p)=> u.manager ? h("span",{className:"badge",style:{fontSize:11}},"Edit")
+    : h("select",{value:u.perms[p]||"",disabled:u.owner,"aria-label":PAGES.find(x=>x[0]===p)[1]+" for "+(u.email||"new person"),
+        onChange:e=>{ const v=e.target.value; upd(i,x=>{ x.perms[p]=v; return x; }); },
+        style:{padding:"4px 6px",borderRadius:6,border:"1px solid var(--line)",fontSize:12,
+          background:u.perms[p]==="edit"?"rgba(0,177,161,.14)":u.perms[p]==="view"?"var(--card)":"transparent",
+          color:u.perms[p]?"var(--ink)":"var(--muted)",fontWeight:u.perms[p]==="edit"?700:400}},
+        h("option",{value:""},"—"),h("option",{value:"view"},"View"),h("option",{value:"edit"},"Edit"));
+  const q=filter.trim().toLowerCase();
+  const shown=rows.map((u,i)=>[u,i]).filter(([u])=>!q || (u.email+" "+u.name).toLowerCase().includes(q));
+  const counts={on:rows.filter(u=>u.active!==false).length, off:rows.filter(u=>u.active===false).length};
+  const inp={padding:"6px 8px",borderRadius:6,border:"1px solid var(--line)",background:"var(--card)",color:"var(--ink)",fontSize:12.5,width:"100%"};
+  return h("div",null,
+    h("div",{className:"card",style:{marginBottom:14}},
+      h("div",{style:{display:"flex",gap:12,alignItems:"center",flexWrap:"wrap"}},
+        h("div",{style:{flex:1,minWidth:240}},
+          h("h3",{style:{margin:0}},"People and page rights"),
+          h("div",{className:"csub",style:{margin:"4px 0 0"}},counts.on+" active"+(counts.off?" · "+counts.off+" switched off":"")+
+            " · Edit = can enter and save numbers on that page · View = read only · — = page hidden")),
+        h("input",{placeholder:"Find e-mail or name",value:filter,onChange:e=>setFilter(e.target.value),style:Object.assign({},inp,{width:200})}),
+        h("button",{className:"go",style:{width:"auto",padding:"9px 14px",fontSize:12.5,background:"var(--azure)"},onClick:add},"+ Add person"),
+        UNSAVED.access.size? h("button",{className:"go",style:{width:"auto",padding:"9px 14px",fontSize:12.5,background:"var(--muted)"},onClick:reset},"Discard") : null,
+        h("button",{className:"go",style:{width:"auto",padding:"9px 16px",fontSize:12.5,opacity:saving?.6:1},disabled:saving,onClick:saving?undefined:save},
+          saving?"Saving…":"Save to Sheet")),
+      msg? h("div",{style:{marginTop:10,fontSize:12.5,color:"var(--good)"}},msg):null),
+    h("div",{className:"card",style:{padding:0,overflowX:"auto"}},
+      h("table",{className:"tbl",style:{minWidth:1060}},
+        h("thead",null,h("tr",null,
+          h("th",{style:{textAlign:"left",minWidth:190}},"Google e-mail"),
+          h("th",{style:{textAlign:"left",minWidth:110}},"Name"),
+          h("th",{style:{textAlign:"left"}},"Channels"),
+          ...PAGES.map(([p,n])=>h("th",{key:p,style:{textAlign:"center"}},{bp:"BP",perf:"Perf.",dashboard:"Dash."}[p]||n)),
+          h("th",null,"Quick fill"),
+          h("th",null,"Active"),
+          h("th",null,""))),
+        h("tbody",null, shown.map(([u,i])=>h("tr",{key:i,style:{opacity:u.active===false?.55:1}},
+          h("td",{style:{textAlign:"left"}},
+            u.owner? h("div",null,h("b",null,u.email),h("div",{className:"muted",style:{fontSize:11}},"Owner — always Manager"))
+              : h("input",{value:u.email,placeholder:"name@gmail.com",onChange:e=>{const v=e.target.value; upd(i,x=>{x.email=v;return x;});},
+                  style:Object.assign({},inp,{borderColor:bad[i]?"var(--bad)":"var(--line)"}),"aria-label":"E-mail"}),
+            bad[i] && !u.owner? h("div",{style:{color:"var(--bad)",fontSize:11,marginTop:2}},bad[i]):null),
+          h("td",{style:{textAlign:"left"}}, h("input",{value:u.name||"",placeholder:"Shown in the console",disabled:u.owner,
+            onChange:e=>{const v=e.target.value; upd(i,x=>{x.name=v;return x;});},style:inp,"aria-label":"Name"})),
+          h("td",{style:{textAlign:"left"}}, u.manager? h("span",{className:"muted"},"All")
+            : h("select",{value:u.channel||"",onChange:e=>{const v=e.target.value; upd(i,x=>{x.channel=v;return x;});},style:Object.assign({},inp,{width:130}),"aria-label":"Channels"},
+                h("option",{value:""},"All channels"), CHANNELS.map(c=>h("option",{key:c,value:c},c)))),
+          ...PAGES.map(([p])=>h("td",{key:p,style:{textAlign:"center"}}, lvlSel(i,u,p))),
+          h("td",null, u.owner||u.manager? null : h("select",{value:"",onChange:e=>{ if(e.target.value!=="") preset(i,+e.target.value); },style:Object.assign({},inp,{width:"auto"}),"aria-label":"Quick fill"},
+            h("option",{value:""},"Choose…"), ACCESS_PRESETS.map((p,k)=>h("option",{key:k,value:k},p[0])))),
+          h("td",{style:{textAlign:"center"}}, h("input",{type:"checkbox",checked:u.active!==false,disabled:u.owner,
+            onChange:e=>{const v=e.target.checked; upd(i,x=>{x.active=v;return x;});},"aria-label":"Active"})),
+          h("td",{style:{textAlign:"center"}}, u.owner? null : h("button",{onClick:()=>del(i),title:"Remove",
+            style:{border:"none",background:"none",color:"var(--muted)",cursor:"pointer",fontSize:16}},"×"))))))),
+    h("div",{className:"muted",style:{fontSize:12,marginTop:10,lineHeight:1.6}},
+      "Stock is listed now so rights can be set ahead; the Stock page itself comes next. ",
+      "A person limited to one channel sees and saves only that channel. Every save in the console is recorded in the Change_Log tab with the e-mail of who saved it."));
+}
+
 /* ============================== SETTINGS ============================== */
 function SettingsTab({user}){
   const role=user.role;
-  const ro = role!=="manager"; // only manager edits settings
+  const ro = !user.manager; // only the Manager edits settings
   const [sock,setSock]=useState(PRICE.mx7Variants.socket);
   const [c5,setC5]=useState(PRICE.mx7Variants.cable5m);
   const [c75,setC75]=useState(PRICE.mx7Variants.cable75m);
@@ -2476,7 +2549,7 @@ function SettingsTab({user}){
     style:{width:120,textAlign:"right",padding:"8px 10px",border:"1px solid var(--line-strong)",borderRadius:8,
       background:ro?"var(--surface-2)":"var(--surface)",color:"var(--ink)",font:"inherit",fontWeight:600}});
   return h("div",null,
-    role!=="manager"? h("div",{className:"welcome",style:{marginBottom:16}},
+    !user.manager? h("div",{className:"welcome",style:{marginBottom:16}},
       h("div",{className:"wav"},"⚙"), h("div",null,
         h("div",{className:"wt"},"Settings"),
         h("div",{className:"ws"},"These are set by the Manager. You can view the current values."))):null,
@@ -2510,8 +2583,8 @@ function SettingsTab({user}){
       row("Apps Script Web App", h("span",{className:"badge"},"deploy URL set at go-live"), "Receives console edits and writes rows"),
       row("Refresh", h("span",{className:"muted",style:{fontSize:12}},"on load + manual"), "Published CSV is re-read when the console opens")
     ),
-    role==="manager" && LIVE ? h(UploadCard) : null,
-    role==="manager"? h("div",{style:{display:"flex",gap:10,justifyContent:"flex-end"}},
+    user.manager && LIVE && !GMODE ? h(UploadCard) : null,
+    user.manager? h("div",{style:{display:"flex",gap:10,justifyContent:"flex-end"}},
       h("button",{className:"go",style:{width:"auto",padding:"10px 20px",fontSize:13},
         onClick:()=>{ PRICE.mx7Variants={socket:sock,cable5m:c5,cable75m:c75}; PRICE.mx7=p7;
           PRICE.eq7Variants={cable4m:eq4,cable7m:eq7_}; PRICE.eq7=eqB; PRICE.mxpro=ppro;
@@ -2790,6 +2863,7 @@ const NAV=[
   {grp:"Performance"},
   {id:"perf",ic:"◈",name:"Performance report"},
   {grp:"Settings"},
+  {id:"access",ic:"⚿",name:"Access"},
   {id:"settings",ic:"⚙",name:"Settings"},
 ];
 const TITLES={
@@ -2800,13 +2874,14 @@ const TITLES={
   pipeline:["Pipeline","Stage by deal — Suspect to Live"],
   bp:["Business plan (KPI)","2027 plan by segment — versioned"],
   perf:["Performance report","Per-rep monitoring"],
+  access:["Access","Who can open the console, which pages they see and where they can enter numbers"],
   settings:["Settings","Pricing, assumptions & data"]
 };
 
 function App(){
   const [user,setUserRaw]=useState(()=>{try{const s=sessionStorage.getItem("hx_pc_user");if(!s)return null;
-    const u=normUser(JSON.parse(s)); VIEW_ONLY=u.role==="viewer"; return u;}catch(e){return null}});
-  const setUser=u=>{ VIEW_ONLY=!!(u&&u.role==="viewer"); setUserRaw(u); };
+    const u=normUser(JSON.parse(s)); ME=u; return u;}catch(e){return null}});
+  const setUser=u=>{ ME=u||null; setUserRaw(u); };
   const signOut=()=>{
     if(unsavedList().length && !confirm("Not saved to the Google Sheet yet:\n• "+unsavedList().join("\n• ")+"\n\nSign out anyway?")) return;
     try{ sessionStorage.removeItem("hx_pc_user"); }catch(e){}
@@ -2827,6 +2902,11 @@ function App(){
     h("button",{className:theme==="dark"?"on":"",onClick:()=>setTheme("dark"),title:"Dark"},"🌙"));
   if(!user) return h(Gate,{onEnter:setUser});
   const role=user.role, channel=user.channel;
+  // only the pages this person may see; Settings for everyone, Access for the Manager
+  const visible=id=> id==="settings" ? true : id==="access" ? user.manager : can(id,"view");
+  const nav0=NAV.filter(n=>n.grp||visible(n.id));
+  const nav=nav0.filter((n,i)=>!n.grp || (nav0[i+1] && !nav0[i+1].grp)); // drop groups left empty
+  if(!visible(tab)){ const first=nav.find(n=>!n.grp); if(first && first.id!==tab){ setTimeout(()=>setTab(first.id),0); } }
   const T=TITLES[tab]||["",""];
   const body = tab==="dashboard" ? h(Dashboard,{year,setYear,user})
     : tab==="sales" ? h(SalesTab,{user,year})
@@ -2835,6 +2915,7 @@ function App(){
     : tab==="bp" ? h(BpTab,{user})
     : tab==="perf" ? h(PerfTab,{user,year})
     : tab==="insight" ? h(InsightTab,{user})
+    : tab==="access" && user.manager ? h(AccessTab,{user})
     : h(SettingsTab,{user});
 
   const pick=(id)=>{
@@ -2846,12 +2927,12 @@ function App(){
     h("aside",{className:"sidebar"+(navOpen?" open":"")},
       h("div",{className:"brand"},h("div",{className:"logo"},"H"),
         h("div",null,h("div",{className:"bt"},"Humax B2B Pipeline"),h("div",{className:"bs"},"Console · "+APP_VERSION))),
-      h("nav",null, NAV.map((n,i)=> n.grp
+      h("nav",null, nav.map((n,i)=> n.grp
         ? h("div",{className:"lbl",key:"g"+i},n.grp)
         : h("button",{key:n.id,className:"nav-i"+(tab===n.id?" on":""),onClick:()=>pick(n.id)},
             h("span",{className:"ic"},n.ic), n.name))),
       h("div",{className:"sidefoot"},
-        h("div",{className:"who"}, user.name + (role!=="rep"?" — all channels"+(role==="viewer"?" · view only":""):" — "+channel)),
+        h("div",{className:"who"}, scopeLabel(user)),
         h("div",{style:{marginTop:4}}, h("a",{onClick:signOut},"Sign out")))
     ),
     h("div",{className:"main"},
@@ -2862,11 +2943,11 @@ function App(){
         h("div",null,h("div",{className:"ttl"},T[0]),h("div",{className:"sub"},T[1])),
         h("div",{style:{display:"flex",alignItems:"center",gap:10}},
           ThemeToggle,
-          h("span",{className:"badge"}, role!=="rep"?(user.name+" · all channels"+(role==="viewer"?" · view only":"")):(user.name+" · "+channel)))),
+          h("span",{className:"badge"}, scopeLabel(user)))),
       h("div",{className:"content"},
         h(AuthBanner),
         h(PendingBanner),
-        tab==="dashboard" ? h(Welcome,{user}) : null,
+        tab==="dashboard" && can("dashboard","view") ? h(Welcome,{user}) : null,
         body)
     )
   );
@@ -3002,7 +3083,7 @@ async function afterLoad(){
   if(LOAD_STATE==="live") await loadExtras();
   applyPending();
   syncPipeRemovals();
-  if(!VIEW_ONLY) autoSnapshot();
+  autoSnapshot();
 }
 /* Google mode: called by the sign-in screen with a fresh ID token.
    Returns {user} or {error, denied}. Nothing is read before the Apps Script has accepted the token. */
@@ -3013,12 +3094,13 @@ async function signInWithToken(token){
   if(!data || data.ok===false || !data.me){
     const email=(data&&data.email)||jwtPayload(token).email||"";
     setIdToken("");
-    return { error: data&&data.auth==="denied" ? (email+" is not approved for this console yet. Ask the Manager to add this e-mail to the Users tab.")
+    return { error: data&&data.auth==="denied" ? ((data.error||(email+" is not approved for this console yet"))+". Ask the Manager to check the Access list.")
                   : data&&data.auth ? (data.error||"Sign-in was not accepted")
                   : ("Could not reach the Google Sheet. "+((data&&data.error)||"")), denied: data&&data.auth==="denied" };
   }
   const user=normUser(data.me);
-  VIEW_ONLY = user.role==="viewer";
+  ME=user;
+  if(Array.isArray(data.access)){ ACCESS.list=data.access; ACCESS.loaded=true; }
   LOAD_STATE="live";
   try{ applyData(data); }catch(e){ try{ console.error(e); }catch(x){} }
   await afterLoad();

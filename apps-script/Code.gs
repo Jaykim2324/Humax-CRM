@@ -1,5 +1,12 @@
 /**
- * Code.gs — B2B Pipeline Console · complete Apps Script backend (v6.1 — Google sign-in on)
+ * Code.gs — B2B Pipeline Console · complete Apps Script backend (v6.2 — Google sign-in, page-level access)
+ *
+ * NEW in v6.2
+ *   • Access per person and per page: Users tab columns Dashboard · Insight · Sales · FCST · Pipeline · BP · Stock · Performance
+ *     hold  edit / view / (empty = page hidden). "channel" limits a person to one channel (empty = all channels).
+ *     "active" FALSE blocks a person without deleting the row. role "manager" = everything + the Access page.
+ *     The console's Access page (manager only) edits all of this; the server checks it on every save.
+ *   • Change_Log tab: who saved what, when.
  *
  * NEW in v6.0
  *   • Google sign-in (optional). While GOOGLE_CLIENT_ID below is empty, the console keeps using PINs exactly as before.
@@ -23,6 +30,7 @@
  *   POST {type:"fcstsnap", key:"yyyy-mm", at, why, rows:[{c,ch,mx7,mxpro}]} → replaces that month in FCST_Snapshots
  *   POST {type:"sales",    year, rows:[{c,ch,bp:[12],fc:[12],ac:[12]}]}  → replaces Sales_<year>
  *   POST {type:"sku",      year, rows:[{c,ch,sku,ac:[12]}]}              → replaces SKU_<year>
+ *   POST {type:"users",    rows:[{email,name,channel,active,perms:{page:'edit'|'view'|''}}]} → replaces the e-mail rows of Users (manager only)
  *   With Google sign-in on, every POST also carries  id_token.
  *
  * ── Install (replaces the old Code.gs) ─────────────────────────────────────────
@@ -42,8 +50,10 @@
  *
  * ── Tabs ──────────────────────────────────────────────────────────────────────
  *  Config        key | value                       (mx7_blended, mxpro_price, mx7_socket, …)
- *  Users         pin | role | channel | email | name
- *                role = manager / admin / rep / viewer · channel only for rep · name = label shown in the console (optional)
+ *  Users         email | name | channel | active | role | Dashboard | Insight | Sales | FCST | Pipeline | BP | Stock | Performance | pin
+ *                page columns: edit / view / empty · channel empty = all channels · role "manager" = full access + Access page
+ *                (older rows with role admin / rep / viewer and empty page columns get that role's default pages)
+ *  Change_Log    at | email | type | detail
  *  Pipeline_YYYY Customer | Segment | Stage | New | MX7 Jan…Dec | MX Pro Jan…Dec   (stage "Removed" = deleted deal)
  *  Sales_YYYY    Customer | Segment | BP Jan…Dec | FCST Jan…Dec | Actual Jan…Dec
  *  SKU_YYYY      Customer | Segment | SKU | Actual Jan…Dec
@@ -65,9 +75,18 @@ var OWNER_EMAIL = '5throse2324@gmail.com';
 var TZ = 'Europe/London';
 var WEEKLY_HDR = ['year', 'customer', 'segment', 'product', 'week_ending', 'units', 'saved_at', 'branch'];
 var SNAP_HDR = ['month', 'customer', 'segment', 'mx7', 'mxpro', 'taken_at', 'why'];
-var USERS_HDR = ['pin', 'role', 'channel', 'email', 'name'];
+var PAGES = ['dashboard', 'insight', 'sales', 'fcst', 'pipeline', 'bp', 'stock', 'perf'];
+var PAGE_HDR = { dashboard: 'Dashboard', insight: 'Insight', sales: 'Sales', fcst: 'FCST', pipeline: 'Pipeline', bp: 'BP', stock: 'Stock', perf: 'Performance' };
+var USERS_HDR = ['email', 'name', 'channel', 'active', 'role'].concat(PAGES.map(function (p) { return PAGE_HDR[p]; })).concat(['pin']);
+var CHANNELS = ['Retail', 'Automotive', 'Installer/Reseller', 'eCommerce'];
 var MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-var ROLES = ['manager', 'admin', 'rep', 'viewer'];
+var ROLES = ['manager', 'admin', 'rep', 'viewer', 'user', ''];
+// default pages for older rows that only have a role
+var ROLE_PAGES = {
+  admin:  { dashboard: 'edit', insight: 'edit', sales: 'edit', fcst: 'edit', pipeline: 'edit', bp: 'edit', stock: 'edit', perf: 'edit' },
+  rep:    { dashboard: 'view', insight: 'view', sales: 'view', fcst: 'edit', pipeline: 'edit', bp: 'view', stock: 'view', perf: 'view' },
+  viewer: { dashboard: 'view', insight: 'view', sales: 'view', fcst: 'view', pipeline: 'view', bp: 'view', stock: 'view', perf: 'view' }
+};
 
 /* ============================== entry points ============================== */
 
@@ -76,8 +95,8 @@ function doGet(e) {
     if (googleMode_()) return json_({ ok: false, auth: 'required', error: 'Sign in with Google' });
     if (e && e.parameter && e.parameter.extras) return json_(readExtras_());
     var out = readAll_();
-    out.users = readUsers_().map(function (u) { return { pin: u.pin, role: u.role, channel: u.channel, name: u.name }; })
-      .filter(function (u) { return u.pin; });
+    out.users = readUsers_().filter(function (u) { return u.pin && u.active; })
+      .map(function (u) { return { pin: u.pin, role: u.role, channel: u.channel, name: u.name }; });
     return json_(out);
   } catch (err) {
     return json_({ ok: false, error: String(err) });
@@ -96,7 +115,11 @@ function doPost(e) {
       if (me.error) return json_({ ok: false, auth: me.auth, email: me.email || '', error: me.error, extras: isExtraType_(type) ? true : undefined });
     }
     // reads: no lock needed
-    if (type === 'load') { var all = readAll_(); all.ok = true; all.me = me ? publicMe_(me) : null; return json_(all); }
+    if (type === 'load') {
+      var all = readAll_(); all.ok = true; all.me = me ? publicMe_(me) : null;
+      if (!me || me.manager) all.access = accessList_();
+      return json_(all);
+    }
     if (type === 'extras') return json_(readExtras_());
     var deny = permission_(me, type, body);
     if (deny) return json_({ ok: false, auth: 'forbidden', error: deny, extras: isExtraType_(type) ? true : undefined });
@@ -106,16 +129,20 @@ function doPost(e) {
   var lock = LockService.getScriptLock();
   try {
     lock.waitLock(20000);
+    var res;
     switch (type) {
-      case 'weekly':   return json_(saveWeekly_(body.rows || []));
-      case 'pipeline': return json_(savePipeline_(String(body.year || ''), body.rows || [], me));
-      case 'bp':       return json_(saveBp_(String(body.year || ''), body.versions || []));
-      case 'fcstlock': return json_(saveLock_(String(body.key || ''), !!body.reopened));
-      case 'fcstsnap': return json_(saveSnap_(String(body.key || ''), body.rows || [], body.at, body.why, me));
-      case 'sales':    return json_(saveSales_(String(body.year || ''), body.rows || []));
-      case 'sku':      return json_(saveSku_(String(body.year || ''), body.rows || []));
+      case 'weekly':   res = saveWeekly_(body.rows || []); break;
+      case 'pipeline': res = savePipeline_(String(body.year || ''), body.rows || [], me); break;
+      case 'bp':       res = saveBp_(String(body.year || ''), body.versions || []); break;
+      case 'fcstlock': res = saveLock_(String(body.key || ''), !!body.reopened); break;
+      case 'fcstsnap': res = saveSnap_(String(body.key || ''), body.rows || [], body.at, body.why, me); break;
+      case 'sales':    res = saveSales_(String(body.year || ''), body.rows || []); break;
+      case 'sku':      res = saveSku_(String(body.year || ''), body.rows || []); break;
+      case 'users':    res = saveUsers_(body.rows || []); break;
       default:         return json_({ ok: false, error: 'unknown type: ' + type });
     }
+    if (res && res.ok && !(type === 'fcstsnap' && !res.saved)) logChange_(me, type, body, res);
+    return json_(res);
   } catch (err) {
     return json_({ ok: false, error: String(err) });
   } finally {
@@ -128,18 +155,20 @@ function setup() {
   tab_('Config', ['key', 'value']);
   var users = tab_('Users', USERS_HDR);
   addMissingCols_(users, USERS_HDR);
-  if (users.getLastRow() < 2) {
-    users.getRange(2, 1, 5, 3).setNumberFormat('@').setValues([
-      ['2026', 'manager', ''], ['1111', 'rep', 'Retail'], ['2222', 'rep', 'Automotive'],
-      ['3333', 'rep', 'Installer/Reseller'], ['4444', 'rep', 'eCommerce']]);
+  if (users.getLastRow() < 2 && !googleMode_()) {
+    var h0 = headers_(users);
+    [['2026', 'manager', ''], ['1111', 'rep', 'Retail'], ['2222', 'rep', 'Automotive'], ['3333', 'rep', 'Installer/Reseller'], ['4444', 'rep', 'eCommerce']]
+      .forEach(function (r) { var row = h0.map(function (k) { return k === 'pin' ? r[0] : k === 'role' ? r[1] : k === 'channel' ? r[2] : ''; });
+        users.getRange(users.getLastRow() + 1, 1, 1, row.length).setNumberFormat('@').setValues([row]); });
   }
   // make sure the owner has a row with their e-mail (manager)
   var have = rows_(users).some(function (r) { return String(pick_(r, ['email'])).trim().toLowerCase() === OWNER_EMAIL.toLowerCase(); });
   if (!have && OWNER_EMAIL) {
-    var h = users.getRange(1, 1, 1, users.getLastColumn()).getValues()[0].map(norm_);
-    var row = h.map(function (k) { return k === 'email' ? OWNER_EMAIL : k === 'role' ? 'manager' : k === 'name' ? 'Manager' : ''; });
+    var h = headers_(users);
+    var row = h.map(function (k) { return k === 'email' ? OWNER_EMAIL : k === 'role' ? 'manager' : k === 'name' ? 'Manager' : k === 'active' ? true : ''; });
     users.getRange(users.getLastRow() + 1, 1, 1, row.length).setValues([row]);
   }
+  tab_('Change_Log', ['at', 'email', 'type', 'detail']);
   tab_('Sales_Weekly', WEEKLY_HDR);
   tab_('BP_Versions', ['year', 'version', 'date', 'note', 'active', 'data_json', 'saved_at']);
   tab_('FCST_Locks', ['month', 'status', 'saved_at']);
@@ -154,22 +183,37 @@ function setup() {
 function googleMode_() { return !!String(GOOGLE_CLIENT_ID || '').trim(); }
 function isExtraType_(t) { return t === 'bp' || t === 'fcstlock' || t === 'fcstsnap' || t === 'extras'; }
 
-/** Checks a Google ID token and finds the person in the Users tab. Returns {email, role, channel, name} or {error, auth}. */
+/** Checks a Google ID token and finds the person in the Users tab. Returns {email, manager, channel, name, perms} or {error, auth}. */
 function whoIs_(token) {
   if (!token) return { error: 'Sign in with Google', auth: 'required' };
   var info = tokenInfo_(String(token));
   if (info.error) return info;
-  var email = info.email;
+  var email = info.email, owner = email === String(OWNER_EMAIL || '').toLowerCase();
   var row = null;
   readUsers_().forEach(function (u) { if (!row && u.email && u.email === email) row = u; });
-  if (email === String(OWNER_EMAIL || '').toLowerCase() && (!row || (row.role !== 'manager' && row.role !== 'admin'))) {
-    row = { email: email, role: 'manager', channel: '', name: (row && row.name) || 'Manager' };
-  }
+  if (owner) row = { email: email, role: 'manager', channel: '', name: (row && row.name) || 'Manager', active: true };
   if (!row) return { error: email + ' is not approved for this console yet', auth: 'denied', email: email };
-  if (ROLES.indexOf(row.role) < 0) return { error: email + ' has an unknown role "' + row.role + '" in the Users tab', auth: 'denied', email: email };
-  if (row.role === 'rep' && !row.channel) return { error: email + ' is a rep without a channel in the Users tab', auth: 'denied', email: email };
-  return { email: email, role: row.role, channel: row.role === 'rep' ? row.channel : '', name: row.name || '' };
+  if (!row.active) return { error: email + ' is switched off in the Access list', auth: 'denied', email: email };
+  var u = accessOf_(row);
+  if (!u.manager && !PAGES.some(function (p) { return u.perms[p]; })) return { error: email + ' has no pages switched on yet', auth: 'denied', email: email };
+  if (u.channel && CHANNELS.indexOf(u.channel) < 0) return { error: email + ' has an unknown channel "' + u.channel + '"', auth: 'denied', email: email };
+  return u;
 }
+
+/** One person's access from their Users row. */
+function accessOf_(row) {
+  var role = String(row.role || '').toLowerCase();
+  var manager = role === 'manager';
+  var perms = {};
+  var any = PAGES.some(function (p) { return row.perms && row.perms[p]; });
+  PAGES.forEach(function (p) {
+    perms[p] = manager ? 'edit' : any ? (row.perms[p] || '') : ((ROLE_PAGES[role] || {})[p] || '');
+  });
+  var channel = manager ? '' : String(row.channel || '');
+  if (role === 'rep' && !any && !channel) perms = {}; // old rep row without a channel: nothing
+  return { email: row.email, name: row.name || '', channel: channel, manager: manager, perms: perms, role: manager ? 'manager' : (role === 'admin' || role === 'rep' || role === 'viewer' ? role : '') };
+}
+function can_(me, page, lvl) { return me.manager || me.perms[page] === 'edit' || (lvl === 'view' && me.perms[page] === 'view'); }
 
 /** Google's tokeninfo endpoint verifies the signature and expiry; we check audience, issuer and e-mail. Cached until expiry (max 10 min). */
 function tokenInfo_(token) {
@@ -193,20 +237,36 @@ function tokenInfo_(token) {
 }
 
 function publicMe_(me) {
-  var label = me.name || (me.role === 'rep' ? me.channel + ' rep' : me.role === 'admin' ? 'Sales Admin' : me.role === 'viewer' ? 'Viewer' : 'Manager');
-  return { email: me.email, role: me.role, channel: me.channel || null, name: label };
+  var label = me.name || (me.manager ? 'Manager' : me.channel ? me.channel + ' rep' : 'User');
+  // role is only for older console pages (v6.0/v6.1) that read it
+  var role = me.manager ? 'manager' : me.channel ? 'rep' : (PAGES.some(function (p) { return me.perms[p] === 'edit'; }) ? 'admin' : 'viewer');
+  return { email: me.email, name: label, channel: me.channel || null, manager: me.manager, perms: me.perms, role: role };
 }
 
 /** null = allowed; otherwise the reason. PIN mode (me === null) keeps the old behaviour: everything allowed. */
 function permission_(me, type, body) {
-  if (!me) return null;
-  var full = me.role === 'manager' || me.role === 'admin';
-  if (full) return null;
-  if (me.role === 'viewer') return 'View-only account — nothing can be saved';
-  // rep
-  if (type === 'pipeline') return null;                       // savePipeline_ keeps other channels' rows untouched
-  if (type === 'fcstsnap') return null;                       // saveSnap_ only lets a rep create a missing snapshot
-  return 'Only the Manager or Sales admin can save this';
+  if (!me || me.manager) return null;
+  var need = { weekly: ['sales'], pipeline: ['pipeline', 'fcst'], fcstlock: ['fcst'], bp: ['bp'] }[type];
+  if (type === 'fcstsnap') return null;                                   // saveSnap_ decides: create a missing snapshot, or replace with FCST edit rights
+  if (type === 'sales' || type === 'sku' || type === 'users') return 'Only the Manager can do this';
+  if (!need) return 'Not allowed';
+  if (!need.some(function (p) { return can_(me, p, 'edit'); })) return 'You can view ' + PAGE_HDR[need[0]] + ' but not change it — ask the Manager for edit access';
+  if (type === 'fcstlock' && me.channel) return 'Only someone with all channels can reopen a fixed month';
+  return null;
+}
+
+/** Change_Log: one line per successful save. */
+function logChange_(me, type, body, res) {
+  try {
+    var sh = tab_('Change_Log', ['at', 'email', 'type', 'detail']);
+    var d = [];
+    if (body.year) d.push(body.year);
+    if (body.key) d.push(body.key);
+    if (body.rows) d.push(body.rows.length + ' rows');
+    if (type === 'fcstlock') d.push(body.reopened ? 'reopened' : 'locked');
+    if (res && res.keptOtherChannels) d.push('other channels kept: ' + res.keptOtherChannels);
+    sh.appendRow([new Date(), me ? me.email : 'PIN user', type, d.join(' · ')]);
+  } catch (x) {}
 }
 
 /* ============================== helpers ============================== */
@@ -280,10 +340,30 @@ function readConfig_() {
 }
 function readUsers_() {
   return rows_(ss_().getSheetByName('Users')).map(function (r) {
+    var perms = {};
+    PAGES.forEach(function (p) {
+      var v = String(pick_(r, [PAGE_HDR[p]])).trim().toLowerCase();
+      perms[p] = v === 'edit' || v === 'e' ? 'edit' : v === 'view' || v === 'v' ? 'view' : '';
+    });
+    var act = pick_(r, ['active']);
     return { pin: String(pick_(r, ['pin'])).trim(), role: String(pick_(r, ['role'])).trim().toLowerCase(),
       channel: String(pick_(r, ['channel', 'segment'])).trim(), email: String(pick_(r, ['email', 'google', 'gmail'])).trim().toLowerCase(),
-      name: String(pick_(r, ['name', 'label'])).trim() };
-  }).filter(function (u) { return u.role && (u.pin || u.email); });
+      name: String(pick_(r, ['name', 'label'])).trim(), active: act === '' ? true : bool_(act), perms: perms };
+  }).filter(function (u) { return u.pin || u.email; });
+}
+function headers_(sh) { return sh.getRange(1, 1, 1, Math.max(sh.getLastColumn(), 1)).getValues()[0].map(norm_); }
+/** The Access list as the console's Access page shows it (manager only). */
+function accessList_() {
+  var list = readUsers_().filter(function (u) { return u.email; }).map(function (u) {
+    var a = accessOf_(u);
+    return { email: u.email, name: u.name, channel: a.channel, active: u.active, manager: a.manager, perms: a.perms,
+      owner: u.email === String(OWNER_EMAIL || '').toLowerCase() };
+  });
+  if (OWNER_EMAIL && !list.some(function (u) { return u.owner; })) {
+    var all = {}; PAGES.forEach(function (p) { all[p] = 'edit'; });
+    list.unshift({ email: OWNER_EMAIL.toLowerCase(), name: 'Manager', channel: '', active: true, manager: true, perms: all, owner: true });
+  }
+  return list;
 }
 function pipeHeader_() {
   return ['Customer', 'Segment', 'Stage', 'New']
@@ -382,8 +462,8 @@ function savePipeline_(yr, rows, me) {
   if (!/^\d{4}$/.test(yr)) return { ok: false, error: 'bad year' };
   var list = rows.filter(function (d) { return d && d.c && d.ch; });
   var kept = 0;
-  if (me && me.role === 'rep') {
-    // a rep only changes deals of their own channel: every other row stays exactly as it is in the Sheet
+  if (me && me.channel) {
+    // someone limited to one channel only changes deals of that channel: every other row stays exactly as it is in the Sheet
     var others = readPipeline_(tab_('Pipeline_' + yr, pipeHeader_())).filter(function (d) { return d.ch !== me.channel; });
     kept = others.length;
     list = others.concat(list.filter(function (d) { return d.ch === me.channel; }));
@@ -429,8 +509,8 @@ function saveSnap_(key, rows, at, why, me) {
   var last = sh.getLastRow();
   var ks = last > 1 ? sh.getRange(2, 1, last - 1, 1).getDisplayValues() : [];
   var exists = ks.some(function (r) { return String(r[0]).slice(0, 7) === key; });
-  // a rep's console may only take the first (automatic) snapshot of a month, never replace one
-  if (me && me.role === 'rep' && exists) return { ok: true, extras: true, saved: 0, note: 'snapshot already taken' };
+  // only the Manager or someone with FCST edit on all channels may replace a snapshot; anyone signed in may take the first (automatic) one
+  if (me && exists && !(me.manager || (can_(me, 'fcst', 'edit') && !me.channel))) return { ok: true, extras: true, saved: 0, note: 'snapshot already taken' };
   for (var i = ks.length - 1; i >= 0; i--) if (String(ks[i][0]).slice(0, 7) === key) sh.deleteRow(i + 2);
   var when = at ? new Date(at) : new Date();
   var data = rows.filter(function (r) { return r && r.c; }).map(function (r) {
@@ -467,4 +547,42 @@ function authorize() {
   UrlFetchApp.fetch('https://www.google.com');
   SpreadsheetApp.getActiveSpreadsheet().getName();
   Logger.log('External request OK');
+}
+
+/** Access page save (manager only): replaces every e-mail row of Users; PIN rows stay as they are. */
+function saveUsers_(list) {
+  var sh = tab_('Users', USERS_HDR);
+  addMissingCols_(sh, USERS_HDR);
+  var hdr = headers_(sh), ownerE = String(OWNER_EMAIL || '').toLowerCase();
+  var seen = {}, out = [], bad = [];
+  list.forEach(function (u) {
+    var email = String(u && u.email || '').trim().toLowerCase();
+    if (!email) return;
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { bad.push(email); return; }
+    if (seen[email]) return; seen[email] = 1;
+    var owner = email === ownerE, manager = owner || !!u.manager;
+    var ch = manager ? '' : String(u.channel || '').trim();
+    if (ch && CHANNELS.indexOf(ch) < 0) { bad.push(email + ' (channel ' + ch + ')'); return; }
+    var perms = {};
+    PAGES.forEach(function (p) { var v = String((u.perms || {})[p] || '').toLowerCase(); perms[p] = manager ? 'edit' : (v === 'edit' || v === 'view' ? v : ''); });
+    out.push({ email: email, name: String(u.name || '').trim(), channel: ch, active: owner ? true : u.active !== false, role: manager ? 'manager' : 'user', perms: perms });
+  });
+  if (bad.length) return { ok: false, error: 'Check these e-mails: ' + bad.join(', ') };
+  if (ownerE && !seen[ownerE]) { var all = {}; PAGES.forEach(function (p) { all[p] = 'edit'; }); out.unshift({ email: ownerE, name: 'Manager', channel: '', active: true, role: 'manager', perms: all }); }
+  // keep PIN-only rows (no e-mail) exactly as they are
+  var keep = sh.getLastRow() > 1 ? sh.getRange(2, 1, sh.getLastRow() - 1, hdr.length).getValues().filter(function (r) {
+    var ei = hdr.indexOf('email'); return r.join('') !== '' && !(ei >= 0 && String(r[ei]).trim());
+  }) : [];
+  var rows = out.map(function (u) {
+    return hdr.map(function (k) {
+      if (k === 'email') return u.email; if (k === 'name') return u.name; if (k === 'channel') return u.channel;
+      if (k === 'active') return u.active; if (k === 'role') return u.role; if (k === 'pin') return '';
+      for (var i = 0; i < PAGES.length; i++) if (k === norm_(PAGE_HDR[PAGES[i]])) return u.perms[PAGES[i]];
+      return '';
+    });
+  });
+  var all2 = rows.concat(keep);
+  if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, sh.getLastColumn()).clearContent();
+  if (all2.length) sh.getRange(2, 1, all2.length, hdr.length).setValues(all2);
+  return { ok: true, saved: out.length, access: accessList_() };
 }

@@ -181,7 +181,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v6.1 · 2026-12-07"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.2 · 2026-12-07"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -244,7 +244,23 @@ const CUR_YEAR=_NOW.getFullYear(), CUR_MONTH=_NOW.getMonth(); // real "today" (0
 const GOOGLE_CLIENT_ID = "509402171684-riem7d9lsjm9vm29gsr8rmce37r1rb80.apps.googleusercontent.com"; // …apps.googleusercontent.com — must match GOOGLE_CLIENT_ID in Code.gs
 const GMODE = !!GOOGLE_CLIENT_ID;
 let ID_TOKEN = "";        // Google ID token (kept for this browser tab only)
-let VIEW_ONLY = false;    // viewer role: nothing can be changed or saved
+/* ---- Access per page ----
+   Each person has, per page, "edit" / "view" / "" (page hidden), plus an optional channel limit.
+   The Manager has everything and the Access page. The Apps Script checks the same rights on every save. */
+const PAGES=[["dashboard","Dashboard"],["insight","Insight"],["sales","Sales"],["fcst","FCST"],["pipeline","Pipeline"],["bp","Business plan"],["stock","Stock"],["perf","Performance"]];
+const ROLE_PAGES={
+  admin: {dashboard:"edit",insight:"edit",sales:"edit",fcst:"edit",pipeline:"edit",bp:"edit",stock:"edit",perf:"edit"},
+  rep:   {dashboard:"view",insight:"view",sales:"view",fcst:"edit",pipeline:"edit",bp:"view",stock:"view",perf:"view"},
+  viewer:{dashboard:"view",insight:"view",sales:"view",fcst:"view",pipeline:"view",bp:"view",stock:"view",perf:"view"}};
+// quick-fill buttons on the Access page
+const ACCESS_PRESETS=[
+  ["Sales admin",{dashboard:"view",insight:"view",sales:"edit",fcst:"view",pipeline:"view",bp:"view",stock:"view",perf:"view"},false],
+  ["Sales rep",ROLE_PAGES.rep,true],
+  ["HQ production",{dashboard:"view",stock:"edit"},false],
+  ["HQ view only",ROLE_PAGES.viewer,false]];
+let ME=null; // the signed-in person: {manager, perms, channel}
+function can(page,lvl){ if(!ME) return false; if(ME.manager) return true; const v=(ME.perms||{})[page]||""; return lvl==="view" ? !!v : v==="edit"; }
+const ACCESS={ list:[], loaded:false }; // Access page data (Manager only)
 const AUTH = { expired:false, ver:0, subs:new Set() }; // "sign in again" banner
 function authBump(){ AUTH.ver++; AUTH.subs.forEach(f=>f(AUTH.ver)); }
 function useAuth(){ const [,set]=useState(AUTH.ver); useEffect(()=>{ AUTH.subs.add(set); return ()=>AUTH.subs.delete(set); },[]); return AUTH; }
@@ -252,11 +268,21 @@ function jwtPayload(t){ try{ const b=t.split(".")[1].replace(/-/g,"+").replace(/
 function setIdToken(t){ ID_TOKEN=t||""; try{ if(t) sessionStorage.setItem("hx_idt",t); else sessionStorage.removeItem("hx_idt"); }catch(e){} }
 function storedIdToken(){ try{ const t=sessionStorage.getItem("hx_idt")||""; const p=jwtPayload(t); return (p.exp && p.exp*1000>Date.now()+60000) ? t : ""; }catch(e){ return ""; } }
 // one shape for every signed-in person (from the PIN list or from the Apps Script "me")
+// role here only means scope: "rep" = one channel, "manager" = all channels. Rights come from perms.
 function normUser(u){
   const r=String(u.role||"").toLowerCase();
-  const role = (r==="admin"||r==="manager") ? "manager" : (r==="viewer" ? "viewer" : "rep");
-  const name = u.name || (r==="admin" ? "Sales Admin" : r==="manager" ? "Manager" : r==="viewer" ? "Viewer" : ((u.channel||"Sales")+" rep"));
-  return { name, role, channel: role==="rep" ? (u.channel||null) : null, email: u.email||"", admin: r==="admin" };
+  const manager = u.manager===true || r==="manager";
+  let perms;
+  if(manager){ perms={}; PAGES.forEach(([p])=>perms[p]="edit"); }
+  else if(u.perms && Object.values(u.perms).some(Boolean)) perms=Object.assign({},u.perms);
+  else perms=Object.assign({}, ROLE_PAGES[r] || ROLE_PAGES[u.channel?"rep":"viewer"]);
+  const channel = manager ? null : (u.channel||null);
+  const name = u.name || (manager ? "Manager" : r==="admin" ? "Sales Admin" : channel ? channel+" rep" : "User");
+  return { name, role: channel ? "rep" : "manager", channel, email:u.email||"", manager, perms };
+}
+function scopeLabel(u){
+  const ro = !u.manager && !Object.values(u.perms||{}).some(v=>v==="edit");
+  return u.name + (u.channel ? " · "+u.channel : " · all channels") + (ro?" · view only":"");
 }
 // load the Google sign-in library once
 let _gisP=null;
@@ -275,7 +301,6 @@ const LIVE = true; // reads from / writes to the Google Sheet
 // POST a batch of changes to the Sheet (no-op in demo mode)
 async function pushToSheet(type, payload){
   if(!LIVE || !API_URL || API_URL.indexOf("PASTE_")===0) return {ok:false, demo:true};
-  if(VIEW_ONLY && type!=="load" && type!=="extras") return {ok:false, error:"View-only account — nothing is saved"};
   try{
     // text/plain keeps this a "simple" request → no CORS preflight (Apps Script JSON.parses the body)
     const body=Object.assign({type}, payload); if(GMODE) body.id_token=ID_TOKEN;
@@ -378,7 +403,7 @@ function PendingBanner(){
    What each screen has changed but not yet sent. Kept outside the screens, so switching menus keeps
    the edits and the reminder; drives the "leave without saving?" warnings.
    weekly: "year|monthIdx|mx7|mxpro" · pipeline: year (Pipeline and FCST both write Pipeline_<year>) · bp: year */
-const UNSAVED = { weekly:new Set(), pipeline:new Set(), bp:new Set() };
+const UNSAVED = { weekly:new Set(), pipeline:new Set(), bp:new Set(), access:new Set() };
 let UNS_VER=0; const unsSubs=new Set();
 function _unsBump(){ UNS_VER++; unsSubs.forEach(f=>f(UNS_VER)); }
 function markUnsaved(kind,key){ UNSAVED[kind].add(String(key)); _unsBump(); }
@@ -391,6 +416,7 @@ function unsavedList(){
   UNSAVED.weekly.forEach(k=>{ const [y,mi,pk]=k.split("|"); out.push("Weekly actuals · "+MONTHS[+mi]+" "+y+" · "+(pk==="mxpro"?"MX Pro":"MX7")); });
   UNSAVED.pipeline.forEach(y=>out.push("Pipeline / FCST · "+y));
   UNSAVED.bp.forEach(y=>out.push("Business Plan · "+y+" (not saved as a new version)"));
+  if(UNSAVED.access.size) out.push("Access list");
   return out; }
 try{ window.addEventListener("beforeunload", e=>{ if(unsavedList().length){ e.preventDefault(); e.returnValue=""; return ""; } }); }catch(e){}
 
@@ -1321,7 +1347,7 @@ function SalesTab({user,year}){
 
   return h("div",null,
     // Manager-only: weekly Actual entry (writes to Sheet, rolls up into the summary below)
-    role==="manager" ? h(WeeklyEntry,{user,year}) : null,
+    can("sales") ? h(WeeklyEntry,{user,year}) : null,
     h("div",{className:"toolbar"},
       role!=="rep" ? h("select",{value:chFilter,onChange:e=>setChFilter(e.target.value)},
         h("option",{value:"all"},"All channels"),
@@ -1353,7 +1379,7 @@ function SalesTab({user,year}){
                   h("div",null,h("div",{className:"hk2"},"Customers"),h("div",{className:"hv2 tnum"},nc))))
             : h(React.Fragment,null,
                 h("div",{className:"hbig",style:{color:"var(--muted)",fontSize:22,marginTop:10}},"Awaiting entry"),
-                h("div",{className:"hk2",style:{marginTop:8,textTransform:"none",letterSpacing:0}},"No weekly actuals entered for this week yet"+(role==="manager"?" — use Weekly actuals entry above.":"."))));
+                h("div",{className:"hk2",style:{marginTop:8,textTransform:"none",letterSpacing:0}},"No weekly actuals entered for this week yet"+(can("sales")?" — use Weekly actuals entry above.":"."))));
       })(),
       ...[
         ["MTD · "+MONTHS[m]+" · vs BP",       mtdAc,mtdBp,mtdR.ac,mtdR.bp,"bp"],
@@ -1567,7 +1593,7 @@ function PipelineTab({user,year}){
         h("option",{value:"all"},"All stages"),
         STAGES.map(s=>h("option",{key:s,value:s}, s))),
       h("span",{className:"muted",style:{fontSize:12}}, scoped.length+" deals · "+scopeLabel),
-      VIEW_ONLY? h("span",{className:"badge",style:{marginLeft:"auto"}},"View only") :
+      !can("pipeline")? h("span",{className:"badge",style:{marginLeft:"auto"}},"View only") :
       h("div",{style:{marginLeft:"auto",display:"flex",gap:10,alignItems:"center"}},
         h("button",{className:"go",style:{width:"auto",padding:"9px 16px",fontSize:12.5,background:showAdd?"var(--muted)":"var(--azure)"},
           onClick:()=>setShowAdd(v=>!v)}, showAdd?"✕ Cancel":"+ New customer"),
@@ -1576,7 +1602,7 @@ function PipelineTab({user,year}){
           onClick:uns.pipeline.size?save:undefined}, "Save to Sheet"))
     ),
 
-    showAdd && !VIEW_ONLY? h("div",{className:"card",style:{marginBottom:14,borderColor:"var(--azure)"}},
+    showAdd && can("pipeline")? h("div",{className:"card",style:{marginBottom:14,borderColor:"var(--azure)"}},
       h("h3",{style:{marginBottom:4}},"Add a new customer to the pipeline"),
       h("div",{className:"csub"},"Pick a stage. When it reaches Awarded, Contract or Live it appears in the FCST tab, where quantities are entered."),
       h("div",{style:{display:"flex",flexWrap:"wrap",gap:12,alignItems:"flex-end"}},
@@ -1643,18 +1669,18 @@ function PipelineTab({user,year}){
               return h("tr",{key:d.c+"|"+d.ch},
                 h("td",{style:{whiteSpace:"nowrap"}}, d.c,
                   d.isNew? h("span",{className:"badge",style:{marginLeft:6,background:"var(--azure-soft)",color:"var(--azure)",borderColor:"var(--azure)"}},"NEW"):null),
-                h("td",null, role!=="rep" && !VIEW_ONLY
+                h("td",null, role!=="rep" && can("pipeline")
                   ? h("select",{value:d.ch,onChange:e=>setDealChan(d,e.target.value),style:selStyle,"aria-label":"Segment for "+d.c},
                       CHANNELS.map(c=>h("option",{key:c,value:c}, c)))
                   : d.ch),
                 h("td",{style:{whiteSpace:"nowrap"}},
                   h("span",{style:{display:"inline-block",width:8,height:8,borderRadius:"50%",background:STAGE_COLOR[d.stage]||"#9aa7b8",marginRight:6}}),
-                  VIEW_ONLY? d.stage : h("select",{value:d.stage,onChange:e=>setDealStage(d,e.target.value),style:selStyle,"aria-label":"Stage for "+d.c},
+                  !can("pipeline")? d.stage : h("select",{value:d.stage,onChange:e=>setDealStage(d,e.target.value),style:selStyle,"aria-label":"Stage for "+d.c},
                     STAGES.map(s=>h("option",{key:s,value:s}, s)))),
                 h("td",null, fc? h("span",{className:"badge",style:{background:"var(--good-bg)",color:"var(--good)",borderColor:"var(--good)"}},"In FCST")
                                 : h("span",{className:"muted",style:{fontSize:12}},"—")),
                 h("td",{className:"tnum",style:{textAlign:"right",color:fc?"var(--ink)":"var(--faint)"}}, fc? annual(d).toLocaleString() : "–"),
-                h("td",{style:{textAlign:"center"}}, VIEW_ONLY? null :
+                h("td",{style:{textAlign:"center"}}, !can("pipeline")? null :
                   h("button",{onClick:()=>removeDeal(d),title:"Delete "+d.c,"aria-label":"Delete "+d.c,
                     style:{border:"1px solid var(--line-strong)",background:"var(--surface)",color:"var(--muted)",borderRadius:5,width:22,height:22,lineHeight:"18px",padding:0,cursor:"pointer",fontSize:13}},"×")));
             }) : h("tr",null,h("td",{colSpan:6,style:{padding:"18px",textAlign:"center",color:"var(--muted)"}},"No deals at this stage."))
@@ -1697,7 +1723,7 @@ function FcstTab({user,year}){
     // re-locking fixes the month again: the snapshot becomes what is in the FCST tab now
     if(!v && !FC_FROM_DM(NEXT_M.yr)){ const r2=await takeFcstSnapshot(NEXT_M.yr, NEXT_M.mi, "re-locked"); if(!r2.ok && res.ok) alert(failMsg(r2,"Fixed FCST snapshot · "+nmKey)); }
   };
-  const editable = prod!=="All" && !VIEW_ONLY;
+  const editable = prod!=="All" && can("fcst");
   const inScope=(d)=> FC_STAGES.includes(d.stage) && (role==="rep" ? d.ch===channel : (chFilter==="all"||d.ch===chFilter));
   // rows for a year: that year's Live/Contract/Awarded deals, plus this year's ones not yet in that year's list
   // (e.g. in December, Jan entries for next year). A carried-over row is written into that year's list on first entry.
@@ -1755,7 +1781,7 @@ function FcstTab({user,year}){
             : nmStatus==="fixing" && FIX_PASSED
               ? nmLabel+" has been reopened by the Manager for everyone. It locks again when the Manager presses Re-lock."
               : daysLeft+" day"+(daysLeft===1?"":"s")+" left. Enter "+nmLabel+" for every Live, Contract and Awarded deal before the end of "+dl+". After that only the Manager can change it.")),
-      role==="manager" && FIX_PASSED
+      can("fcst") && role!=="rep" && FIX_PASSED
         ? h("button",{className:"go",style:{width:"auto",padding:"9px 16px",fontSize:12.5},
             onClick:toggleReopen}, unlocked?"Re-lock "+MONTHS[NEXT_M.mi]:"Reopen "+MONTHS[NEXT_M.mi])
         : h("div",{className:"wseg"},
@@ -1774,8 +1800,8 @@ function FcstTab({user,year}){
         h("button",{className:unit==="units"?"on":"",onClick:()=>setUnit("units")},"Units"),
         h("button",{className:unit==="value"?"on":"",onClick:()=>setUnit("value")},"Revenue £")),
       h("span",{className:"muted",style:{fontSize:12}}, rows.length+" Live / Contract / Awarded deals · "+prod),
-      prod==="All" && !VIEW_ONLY? h("span",{className:"badge",style:{background:"var(--warn-bg)",color:"var(--warn)",borderColor:"var(--warn)"}},"View only — pick MX7 or MX Pro to enter quantities"):null,
-      VIEW_ONLY? h("span",{className:"badge",style:{marginLeft:"auto"}},"View only") :
+      prod==="All" && can("fcst")? h("span",{className:"badge",style:{background:"var(--warn-bg)",color:"var(--warn)",borderColor:"var(--warn)"}},"View only — pick MX7 or MX Pro to enter quantities"):null,
+      !can("fcst")? h("span",{className:"badge",style:{marginLeft:"auto"}},"View only") :
       h("div",{style:{marginLeft:"auto",display:"flex",gap:10,alignItems:"center"}},
         nTouched? h("span",{className:"badge",style:{background:"var(--warn-bg)",color:"var(--warn)",borderColor:"var(--warn)"}},"Unsaved changes"):null,
         h("button",{className:"go",style:{width:"auto",padding:"8px 16px",fontSize:12.5,opacity:saving||!nTouched?.6:1},
@@ -1821,7 +1847,7 @@ function FcstTab({user,year}){
         h("h3",null,fyear+" forecast — annual quantity by month"),
         h("div",{className:"csub",style:{margin:0}},
           "Live, Contract and Awarded deals from the Pipeline tab ("+prod+"). "+
-          (VIEW_ONLY? "View-only account — numbers can't be changed here." : editable? "Fixed months are read-only; open months can be changed any time." : "Showing MX7 + MX Pro combined — pick MX7 or MX Pro to edit."))),
+          (!can("fcst")? "View only — numbers can't be changed here." : editable? "Fixed months are read-only; open months can be changed any time." : "Showing MX7 + MX Pro combined — pick MX7 or MX Pro to edit."))),
       h("div",{className:"tbl-wrap"},
         h("table",null,
           h("thead",null,h("tr",null,
@@ -1888,7 +1914,7 @@ function BpTab({user}){
   useEffect(()=>{ const a=activeBp(bpYear); if(a) setSelV(a.v); },[bpYear]);
   const ver = vers.find(x=>x.v===selV)||active||vers[0];
   const prev = vers.filter(x=>x.v<ver.v).sort((a,b)=>b.v-a.v)[0]||null; // version just before this one
-  const editable = role==="manager" && active && ver.v===active.v; // manager edits the active version
+  const editable = can("bp") && active && ver.v===active.v; // edit rights on BP: change the active version
 
   // BP segments ARE the channels (= Sales reps). MX7=Home, MX Pro=Commercial via the product toggle.
   // Each rep sees only their own channel; manager sees all four.
@@ -1993,7 +2019,7 @@ function BpTab({user}){
           "v"+x.v+" · "+x.date+(x.active?" · ACTIVE":"")))),
       ver.active? h("span",{className:"badge",style:{background:"var(--good-bg)",color:"var(--good)",borderColor:"var(--good)"}},"ACTIVE — baseline for the year")
         : h("span",{className:"badge"},"older version"),
-      role==="manager"? h("div",{style:{marginLeft:"auto",display:"flex",gap:10,alignItems:"center"}},
+      can("bp")? h("div",{style:{marginLeft:"auto",display:"flex",gap:10,alignItems:"center"}},
         !ver.active? h("button",{className:"go",style:{width:"auto",padding:"9px 14px",fontSize:12.5},onClick:()=>setActive(ver.v)},"Make this active"):null,
         edits? h("span",{className:"badge",style:{background:"var(--warn-bg)",color:"var(--warn)",borderColor:"var(--warn)"}}, "Unsaved changes"):null,
         edits? h("button",{className:"btn",style:{padding:"8px 12px",fontSize:12.5},onClick:discardEdits},"Discard"):null,
@@ -2059,8 +2085,8 @@ function Welcome({user}){
     h("div",null,
       h("div",{className:"wt"}, greeting()+", "+user.name),
       h("div",{className:"ws"}, isMgr
-        ? (user.role==="viewer" ? "View-only access — all channels across the business. Nothing can be changed from this account."
-           : "You're signed in as "+(user.admin?"Sales Admin (Manager rights)":"Manager")+" — viewing all channels across the business.")
+        ? (user.manager ? "You're signed in as Manager — all channels, every page, and the Access list."
+           : "You're signed in as "+user.name+" — all channels. "+(Object.values(user.perms).some(v=>v==="edit")?"You can enter numbers where the page shows an input.":"View only — nothing can be changed from this account."))
         : ("You're managing the "+user.channel+" channel. Everything below is filtered to your customers."))),
     h("div",{className:"wseg"},
       h("span",{className:"wd",style:{background:isMgr?"var(--indigo)":CH_COLOR[user.channel]}}),
@@ -2409,10 +2435,104 @@ function UploadCard(){
       l.label, l.note? h("span",{className:"muted"}," — "+l.note):null))) : null);
 }
 
+/* ============================== ACCESS (Manager only) ==============================
+   One row per Google e-mail: name, channel limit, active, and per page edit / view / hidden.
+   Saving rewrites the e-mail rows of the Users tab; changes apply the next time that person
+   opens or refreshes the console. The owner's row is fixed (Manager, everything). */
+function AccessTab({user}){
+  useUnsaved();
+  const fresh=()=>ACCESS.list.map(u=>Object.assign({},u,{perms:Object.assign({},u.perms)}));
+  const [rows,setRows]=useState(fresh);
+  const [saving,setSaving]=useState(false);
+  const [msg,setMsg]=useState("");
+  const [filter,setFilter]=useState("");
+  if(!GMODE) return h("div",{className:"card"},h("h3",null,"Access"),
+    h("div",{className:"csub"},"The Access list works with Google sign-in. In PIN mode, people and PINs are in the Users tab of the Sheet."));
+  const dirty=()=>markUnsaved("access","list");
+  const upd=(i,f)=>{ setRows(r=>r.map((x,j)=>j===i?f(Object.assign({},x,{perms:Object.assign({},x.perms)})):x)); dirty(); };
+  const add=()=>{ setRows(r=>r.concat([{email:"",name:"",channel:"",active:true,manager:false,perms:Object.assign({},ACCESS_PRESETS[0][1]),isNew:true}])); dirty(); };
+  const del=(i)=>{ const u=rows[i]; if(u.owner) return;
+    if(u.email && !confirm("Remove "+u.email+" from the Access list?\n\nTo pause someone instead, untick Active.")) return;
+    setRows(r=>r.filter((x,j)=>j!==i)); dirty(); };
+  const preset=(i,k)=>{ const p=ACCESS_PRESETS[k]; if(!p) return;
+    upd(i,x=>{ x.perms={}; PAGES.forEach(([pg])=>x.perms[pg]=p[1][pg]||""); if(!p[2]) x.channel=""; else if(!x.channel) x.channel=CHANNELS[0]; return x; }); };
+  const bad=rows.map(u=>{ const e=String(u.email||"").trim().toLowerCase();
+    if(!e) return "E-mail missing"; if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)) return "Not an e-mail";
+    if(rows.filter(x=>String(x.email||"").trim().toLowerCase()===e).length>1) return "Listed twice";
+    if(!u.manager && !PAGES.some(([p])=>u.perms[p])) return "No page switched on";
+    return ""; });
+  const save=async()=>{
+    if(bad.some(Boolean)){ alert("Fix the rows marked in red first."); return; }
+    setSaving(true); setMsg("");
+    const r=await pushChecked("users",{rows:rows.map(u=>({email:String(u.email).trim().toLowerCase(),name:u.name||"",channel:u.manager?"":(u.channel||""),
+      active:u.active!==false,manager:!!u.manager,perms:u.perms}))});
+    setSaving(false);
+    if(r.ok){ ACCESS.list=r.access||ACCESS.list; ACCESS.loaded=true; setRows(fresh()); clearUnsaved("access");
+      setMsg("Saved — "+(r.saved||rows.length)+" people. Changes apply when each person next opens or refreshes the console."); }
+    else alert("Not saved: "+(r.error||"unknown error"));
+  };
+  const reset=()=>{ if(UNSAVED.access.size && !confirm("Discard your changes to the Access list?")) return; setRows(fresh()); clearUnsaved("access"); setMsg(""); };
+  const lvlSel=(i,u,p)=> u.manager ? h("span",{className:"badge",style:{fontSize:11}},"Edit")
+    : h("select",{value:u.perms[p]||"",disabled:u.owner,"aria-label":PAGES.find(x=>x[0]===p)[1]+" for "+(u.email||"new person"),
+        onChange:e=>{ const v=e.target.value; upd(i,x=>{ x.perms[p]=v; return x; }); },
+        style:{padding:"4px 6px",borderRadius:6,border:"1px solid var(--line)",fontSize:12,
+          background:u.perms[p]==="edit"?"rgba(0,177,161,.14)":u.perms[p]==="view"?"var(--card)":"transparent",
+          color:u.perms[p]?"var(--ink)":"var(--muted)",fontWeight:u.perms[p]==="edit"?700:400}},
+        h("option",{value:""},"—"),h("option",{value:"view"},"View"),h("option",{value:"edit"},"Edit"));
+  const q=filter.trim().toLowerCase();
+  const shown=rows.map((u,i)=>[u,i]).filter(([u])=>!q || (u.email+" "+u.name).toLowerCase().includes(q));
+  const counts={on:rows.filter(u=>u.active!==false).length, off:rows.filter(u=>u.active===false).length};
+  const inp={padding:"6px 8px",borderRadius:6,border:"1px solid var(--line)",background:"var(--card)",color:"var(--ink)",fontSize:12.5,width:"100%"};
+  return h("div",null,
+    h("div",{className:"card",style:{marginBottom:14}},
+      h("div",{style:{display:"flex",gap:12,alignItems:"center",flexWrap:"wrap"}},
+        h("div",{style:{flex:1,minWidth:240}},
+          h("h3",{style:{margin:0}},"People and page rights"),
+          h("div",{className:"csub",style:{margin:"4px 0 0"}},counts.on+" active"+(counts.off?" · "+counts.off+" switched off":"")+
+            " · Edit = can enter and save numbers on that page · View = read only · — = page hidden")),
+        h("input",{placeholder:"Find e-mail or name",value:filter,onChange:e=>setFilter(e.target.value),style:Object.assign({},inp,{width:200})}),
+        h("button",{className:"go",style:{width:"auto",padding:"9px 14px",fontSize:12.5,background:"var(--azure)"},onClick:add},"+ Add person"),
+        UNSAVED.access.size? h("button",{className:"go",style:{width:"auto",padding:"9px 14px",fontSize:12.5,background:"var(--muted)"},onClick:reset},"Discard") : null,
+        h("button",{className:"go",style:{width:"auto",padding:"9px 16px",fontSize:12.5,opacity:saving?.6:1},disabled:saving,onClick:saving?undefined:save},
+          saving?"Saving…":"Save to Sheet")),
+      msg? h("div",{style:{marginTop:10,fontSize:12.5,color:"var(--good)"}},msg):null),
+    h("div",{className:"card",style:{padding:0,overflowX:"auto"}},
+      h("table",{className:"tbl",style:{minWidth:1060}},
+        h("thead",null,h("tr",null,
+          h("th",{style:{textAlign:"left",minWidth:190}},"Google e-mail"),
+          h("th",{style:{textAlign:"left",minWidth:110}},"Name"),
+          h("th",{style:{textAlign:"left"}},"Channels"),
+          ...PAGES.map(([p,n])=>h("th",{key:p,style:{textAlign:"center"}},{bp:"BP",perf:"Perf.",dashboard:"Dash."}[p]||n)),
+          h("th",null,"Quick fill"),
+          h("th",null,"Active"),
+          h("th",null,""))),
+        h("tbody",null, shown.map(([u,i])=>h("tr",{key:i,style:{opacity:u.active===false?.55:1}},
+          h("td",{style:{textAlign:"left"}},
+            u.owner? h("div",null,h("b",null,u.email),h("div",{className:"muted",style:{fontSize:11}},"Owner — always Manager"))
+              : h("input",{value:u.email,placeholder:"name@gmail.com",onChange:e=>{const v=e.target.value; upd(i,x=>{x.email=v;return x;});},
+                  style:Object.assign({},inp,{borderColor:bad[i]?"var(--bad)":"var(--line)"}),"aria-label":"E-mail"}),
+            bad[i] && !u.owner? h("div",{style:{color:"var(--bad)",fontSize:11,marginTop:2}},bad[i]):null),
+          h("td",{style:{textAlign:"left"}}, h("input",{value:u.name||"",placeholder:"Shown in the console",disabled:u.owner,
+            onChange:e=>{const v=e.target.value; upd(i,x=>{x.name=v;return x;});},style:inp,"aria-label":"Name"})),
+          h("td",{style:{textAlign:"left"}}, u.manager? h("span",{className:"muted"},"All")
+            : h("select",{value:u.channel||"",onChange:e=>{const v=e.target.value; upd(i,x=>{x.channel=v;return x;});},style:Object.assign({},inp,{width:130}),"aria-label":"Channels"},
+                h("option",{value:""},"All channels"), CHANNELS.map(c=>h("option",{key:c,value:c},c)))),
+          ...PAGES.map(([p])=>h("td",{key:p,style:{textAlign:"center"}}, lvlSel(i,u,p))),
+          h("td",null, u.owner||u.manager? null : h("select",{value:"",onChange:e=>{ if(e.target.value!=="") preset(i,+e.target.value); },style:Object.assign({},inp,{width:"auto"}),"aria-label":"Quick fill"},
+            h("option",{value:""},"Choose…"), ACCESS_PRESETS.map((p,k)=>h("option",{key:k,value:k},p[0])))),
+          h("td",{style:{textAlign:"center"}}, h("input",{type:"checkbox",checked:u.active!==false,disabled:u.owner,
+            onChange:e=>{const v=e.target.checked; upd(i,x=>{x.active=v;return x;});},"aria-label":"Active"})),
+          h("td",{style:{textAlign:"center"}}, u.owner? null : h("button",{onClick:()=>del(i),title:"Remove",
+            style:{border:"none",background:"none",color:"var(--muted)",cursor:"pointer",fontSize:16}},"×"))))))),
+    h("div",{className:"muted",style:{fontSize:12,marginTop:10,lineHeight:1.6}},
+      "Stock is listed now so rights can be set ahead; the Stock page itself comes next. ",
+      "A person limited to one channel sees and saves only that channel. Every save in the console is recorded in the Change_Log tab with the e-mail of who saved it."));
+}
+
 /* ============================== SETTINGS ============================== */
 function SettingsTab({user}){
   const role=user.role;
-  const ro = role!=="manager"; // only manager edits settings
+  const ro = !user.manager; // only the Manager edits settings
   const [sock,setSock]=useState(PRICE.mx7Variants.socket);
   const [c5,setC5]=useState(PRICE.mx7Variants.cable5m);
   const [c75,setC75]=useState(PRICE.mx7Variants.cable75m);
@@ -2429,7 +2549,7 @@ function SettingsTab({user}){
     style:{width:120,textAlign:"right",padding:"8px 10px",border:"1px solid var(--line-strong)",borderRadius:8,
       background:ro?"var(--surface-2)":"var(--surface)",color:"var(--ink)",font:"inherit",fontWeight:600}});
   return h("div",null,
-    role!=="manager"? h("div",{className:"welcome",style:{marginBottom:16}},
+    !user.manager? h("div",{className:"welcome",style:{marginBottom:16}},
       h("div",{className:"wav"},"⚙"), h("div",null,
         h("div",{className:"wt"},"Settings"),
         h("div",{className:"ws"},"These are set by the Manager. You can view the current values."))):null,
@@ -2463,8 +2583,8 @@ function SettingsTab({user}){
       row("Apps Script Web App", h("span",{className:"badge"},"deploy URL set at go-live"), "Receives console edits and writes rows"),
       row("Refresh", h("span",{className:"muted",style:{fontSize:12}},"on load + manual"), "Published CSV is re-read when the console opens")
     ),
-    role==="manager" && LIVE && !GMODE ? h(UploadCard) : null,
-    role==="manager"? h("div",{style:{display:"flex",gap:10,justifyContent:"flex-end"}},
+    user.manager && LIVE && !GMODE ? h(UploadCard) : null,
+    user.manager? h("div",{style:{display:"flex",gap:10,justifyContent:"flex-end"}},
       h("button",{className:"go",style:{width:"auto",padding:"10px 20px",fontSize:13},
         onClick:()=>{ PRICE.mx7Variants={socket:sock,cable5m:c5,cable75m:c75}; PRICE.mx7=p7;
           PRICE.eq7Variants={cable4m:eq4,cable7m:eq7_}; PRICE.eq7=eqB; PRICE.mxpro=ppro;
@@ -2743,6 +2863,7 @@ const NAV=[
   {grp:"Performance"},
   {id:"perf",ic:"◈",name:"Performance report"},
   {grp:"Settings"},
+  {id:"access",ic:"⚿",name:"Access"},
   {id:"settings",ic:"⚙",name:"Settings"},
 ];
 const TITLES={
@@ -2753,13 +2874,14 @@ const TITLES={
   pipeline:["Pipeline","Stage by deal — Suspect to Live"],
   bp:["Business plan (KPI)","2027 plan by segment — versioned"],
   perf:["Performance report","Per-rep monitoring"],
+  access:["Access","Who can open the console, which pages they see and where they can enter numbers"],
   settings:["Settings","Pricing, assumptions & data"]
 };
 
 function App(){
   const [user,setUserRaw]=useState(()=>{try{const s=sessionStorage.getItem("hx_pc_user");if(!s)return null;
-    const u=normUser(JSON.parse(s)); VIEW_ONLY=u.role==="viewer"; return u;}catch(e){return null}});
-  const setUser=u=>{ VIEW_ONLY=!!(u&&u.role==="viewer"); setUserRaw(u); };
+    const u=normUser(JSON.parse(s)); ME=u; return u;}catch(e){return null}});
+  const setUser=u=>{ ME=u||null; setUserRaw(u); };
   const signOut=()=>{
     if(unsavedList().length && !confirm("Not saved to the Google Sheet yet:\n• "+unsavedList().join("\n• ")+"\n\nSign out anyway?")) return;
     try{ sessionStorage.removeItem("hx_pc_user"); }catch(e){}
@@ -2780,6 +2902,11 @@ function App(){
     h("button",{className:theme==="dark"?"on":"",onClick:()=>setTheme("dark"),title:"Dark"},"🌙"));
   if(!user) return h(Gate,{onEnter:setUser});
   const role=user.role, channel=user.channel;
+  // only the pages this person may see; Settings for everyone, Access for the Manager
+  const visible=id=> id==="settings" ? true : id==="access" ? user.manager : can(id,"view");
+  const nav0=NAV.filter(n=>n.grp||visible(n.id));
+  const nav=nav0.filter((n,i)=>!n.grp || (nav0[i+1] && !nav0[i+1].grp)); // drop groups left empty
+  if(!visible(tab)){ const first=nav.find(n=>!n.grp); if(first && first.id!==tab){ setTimeout(()=>setTab(first.id),0); } }
   const T=TITLES[tab]||["",""];
   const body = tab==="dashboard" ? h(Dashboard,{year,setYear,user})
     : tab==="sales" ? h(SalesTab,{user,year})
@@ -2788,6 +2915,7 @@ function App(){
     : tab==="bp" ? h(BpTab,{user})
     : tab==="perf" ? h(PerfTab,{user,year})
     : tab==="insight" ? h(InsightTab,{user})
+    : tab==="access" && user.manager ? h(AccessTab,{user})
     : h(SettingsTab,{user});
 
   const pick=(id)=>{
@@ -2799,12 +2927,12 @@ function App(){
     h("aside",{className:"sidebar"+(navOpen?" open":"")},
       h("div",{className:"brand"},h("div",{className:"logo"},"H"),
         h("div",null,h("div",{className:"bt"},"Humax B2B Pipeline"),h("div",{className:"bs"},"Console · "+APP_VERSION))),
-      h("nav",null, NAV.map((n,i)=> n.grp
+      h("nav",null, nav.map((n,i)=> n.grp
         ? h("div",{className:"lbl",key:"g"+i},n.grp)
         : h("button",{key:n.id,className:"nav-i"+(tab===n.id?" on":""),onClick:()=>pick(n.id)},
             h("span",{className:"ic"},n.ic), n.name))),
       h("div",{className:"sidefoot"},
-        h("div",{className:"who"}, user.name + (role!=="rep"?" — all channels"+(role==="viewer"?" · view only":""):" — "+channel)),
+        h("div",{className:"who"}, scopeLabel(user)),
         h("div",{style:{marginTop:4}}, h("a",{onClick:signOut},"Sign out")))
     ),
     h("div",{className:"main"},
@@ -2815,11 +2943,11 @@ function App(){
         h("div",null,h("div",{className:"ttl"},T[0]),h("div",{className:"sub"},T[1])),
         h("div",{style:{display:"flex",alignItems:"center",gap:10}},
           ThemeToggle,
-          h("span",{className:"badge"}, role!=="rep"?(user.name+" · all channels"+(role==="viewer"?" · view only":"")):(user.name+" · "+channel)))),
+          h("span",{className:"badge"}, scopeLabel(user)))),
       h("div",{className:"content"},
         h(AuthBanner),
         h(PendingBanner),
-        tab==="dashboard" ? h(Welcome,{user}) : null,
+        tab==="dashboard" && can("dashboard","view") ? h(Welcome,{user}) : null,
         body)
     )
   );
@@ -2955,7 +3083,7 @@ async function afterLoad(){
   if(LOAD_STATE==="live") await loadExtras();
   applyPending();
   syncPipeRemovals();
-  if(!VIEW_ONLY) autoSnapshot();
+  autoSnapshot();
 }
 /* Google mode: called by the sign-in screen with a fresh ID token.
    Returns {user} or {error, denied}. Nothing is read before the Apps Script has accepted the token. */
@@ -2966,12 +3094,13 @@ async function signInWithToken(token){
   if(!data || data.ok===false || !data.me){
     const email=(data&&data.email)||jwtPayload(token).email||"";
     setIdToken("");
-    return { error: data&&data.auth==="denied" ? (email+" is not approved for this console yet. Ask the Manager to add this e-mail to the Users tab.")
+    return { error: data&&data.auth==="denied" ? ((data.error||(email+" is not approved for this console yet"))+". Ask the Manager to check the Access list.")
                   : data&&data.auth ? (data.error||"Sign-in was not accepted")
                   : ("Could not reach the Google Sheet. "+((data&&data.error)||"")), denied: data&&data.auth==="denied" };
   }
   const user=normUser(data.me);
-  VIEW_ONLY = user.role==="viewer";
+  ME=user;
+  if(Array.isArray(data.access)){ ACCESS.list=data.access; ACCESS.loaded=true; }
   LOAD_STATE="live";
   try{ applyData(data); }catch(e){ try{ console.error(e); }catch(x){} }
   await afterLoad();

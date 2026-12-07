@@ -460,3 +460,11 @@ function saveSku_(yr, rows) {
   if (!data.length) return { ok: false, error: 'no rows for SKU_' + yr };
   return { ok: true, saved: replaceTab_('SKU_' + yr, skuHeader_(), data) };
 }
+
+/** Run once from the editor (select "authorize" → Run) to grant "Connect to an external service".
+ *  The Google sign-in check needs it. Log shows "External request OK" when it works. */
+function authorize() {
+  UrlFetchApp.fetch('https://www.google.com');
+  SpreadsheetApp.getActiveSpreadsheet().getName();
+  Logger.log('External request OK');
+}

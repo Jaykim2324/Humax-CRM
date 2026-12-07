@@ -1,3 +1,4 @@
+<meta charset="utf-8">
 <meta name="claude:viewport-fit-sides" content="cover">
 <title>B2B Pipeline Console</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
@@ -175,12 +176,12 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.3.1/umd/react.production.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.3.1/umd/react-dom.production.min.js"></script>
 <script>
-const {useState,useMemo,useEffect} = React;
+const {useState,useMemo,useEffect,useRef} = React;
 const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v5.7 · 2026-12-07"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.0 · 2026-12-07"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -235,16 +236,54 @@ const CUR_YEAR=_NOW.getFullYear(), CUR_MONTH=_NOW.getMonth(); // real "today" (0
      1. Deploy the Apps Script Web App (see Code.gs → setup guide).
      2. Paste the /exec URL below and set LIVE = true.
    When LIVE, the console GETs all data on load and POSTs edits back. */
+/* ---- Sign-in ----
+   GOOGLE_CLIENT_ID empty  → PIN sign-in (PINs come from the Users tab).
+   GOOGLE_CLIENT_ID filled → "Sign in with Google"; the Apps Script checks the token and the Users tab
+   (email | role | channel) on every request, so only approved people get any data.
+   Roles: manager · admin (Sales admin = manager rights) · rep (own channel) · viewer (read-only, all channels). */
+const GOOGLE_CLIENT_ID = ""; // …apps.googleusercontent.com — must match GOOGLE_CLIENT_ID in Code.gs
+const GMODE = !!GOOGLE_CLIENT_ID;
+let ID_TOKEN = "";        // Google ID token (kept for this browser tab only)
+let VIEW_ONLY = false;    // viewer role: nothing can be changed or saved
+const AUTH = { expired:false, ver:0, subs:new Set() }; // "sign in again" banner
+function authBump(){ AUTH.ver++; AUTH.subs.forEach(f=>f(AUTH.ver)); }
+function useAuth(){ const [,set]=useState(AUTH.ver); useEffect(()=>{ AUTH.subs.add(set); return ()=>AUTH.subs.delete(set); },[]); return AUTH; }
+function jwtPayload(t){ try{ const b=t.split(".")[1].replace(/-/g,"+").replace(/_/g,"/"); return JSON.parse(decodeURIComponent(escape(atob(b+"===".slice((b.length+3)%4))))); }catch(e){ return {}; } }
+function setIdToken(t){ ID_TOKEN=t||""; try{ if(t) sessionStorage.setItem("hx_idt",t); else sessionStorage.removeItem("hx_idt"); }catch(e){} }
+function storedIdToken(){ try{ const t=sessionStorage.getItem("hx_idt")||""; const p=jwtPayload(t); return (p.exp && p.exp*1000>Date.now()+60000) ? t : ""; }catch(e){ return ""; } }
+// one shape for every signed-in person (from the PIN list or from the Apps Script "me")
+function normUser(u){
+  const r=String(u.role||"").toLowerCase();
+  const role = (r==="admin"||r==="manager") ? "manager" : (r==="viewer" ? "viewer" : "rep");
+  const name = u.name || (r==="admin" ? "Sales Admin" : r==="manager" ? "Manager" : r==="viewer" ? "Viewer" : ((u.channel||"Sales")+" rep"));
+  return { name, role, channel: role==="rep" ? (u.channel||null) : null, email: u.email||"", admin: r==="admin" };
+}
+// load the Google sign-in library once
+let _gisP=null;
+function loadGis(){ if(_gisP) return _gisP;
+  _gisP=new Promise((res,rej)=>{ if(window.google&&google.accounts&&google.accounts.id) return res();
+    const s=document.createElement("script"); s.src="https://accounts.google.com/gsi/client"; s.async=true; s.defer=true;
+    s.onload=()=>res(); s.onerror=()=>{ _gisP=null; rej(new Error("Google sign-in could not load")); }; document.head.appendChild(s); });
+  return _gisP; }
+let _gisCb=null;
+function gisInit(cb){ _gisCb=cb;
+  if(!window.__gisInit){ window.__gisInit=true;
+    google.accounts.id.initialize({ client_id:GOOGLE_CLIENT_ID, auto_select:true, cancel_on_tap_outside:false,
+      callback:r=>{ if(_gisCb) _gisCb(r.credential); } }); } }
 const API_URL = "https://script.google.com/macros/s/AKfycbzvup6whqJ_H7UpW2RYMKcK0QA4SJzVrZ07I8PHln0PE5BPeH8lGqQUOqUlAgOFoISVIw/exec"; // …/exec
 const LIVE = true; // reads from / writes to the Google Sheet
 // POST a batch of changes to the Sheet (no-op in demo mode)
 async function pushToSheet(type, payload){
   if(!LIVE || !API_URL || API_URL.indexOf("PASTE_")===0) return {ok:false, demo:true};
+  if(VIEW_ONLY && type!=="load" && type!=="extras") return {ok:false, error:"View-only account — nothing is saved"};
   try{
     // text/plain keeps this a "simple" request → no CORS preflight (Apps Script JSON.parses the body)
+    const body=Object.assign({type}, payload); if(GMODE) body.id_token=ID_TOKEN;
     const res = await fetch(API_URL, { method:"POST", headers:{"Content-Type":"text/plain;charset=utf-8"},
-      body: JSON.stringify(Object.assign({type}, payload)) });
-    return await res.json();
+      body: JSON.stringify(body) });
+    const out = await res.json();
+    if(out && out.auth==="expired" && GMODE){ AUTH.expired=true; authBump(); out.error="Google sign-in expired — sign in again (banner at the top), then Retry"; }
+    return out;
   }catch(e){ return {ok:false, error:String(e)}; }
 }
 
@@ -389,8 +428,9 @@ function applyBpYear(yr,list){
   return true; }
 async function loadExtras(){
   try{
-    const sep=API_URL.indexOf("?")>=0?"&":"?";
-    const res=await fetch(API_URL+sep+"extras=1",{method:"GET"}); const x=await res.json();
+    let x;
+    if(GMODE) x=await pushToSheet("extras",{});
+    else { const sep=API_URL.indexOf("?")>=0?"&":"?"; const res=await fetch(API_URL+sep+"extras=1",{method:"GET"}); x=await res.json(); }
     if(!x || x.extras!==true) return false;
     let b=false; Object.entries(x.bp||{}).forEach(([yr,list])=>{ if(applyBpYear(yr,list)) b=true; });
     FCST_REOPEN.clear(); Object.entries(x.locks||{}).forEach(([k,v])=>{ if(v==="reopened"||v===true) FCST_REOPEN.add(k); });
@@ -667,25 +707,71 @@ function usePipe(year){ const [,set]=useState(PIPE_VER);
 
 /* ============================== GATE ============================== */
 function Gate({onEnter}){
-  const [pin,setPin]=useState(""); const [err,setErr]=useState("");
-  const go=()=>{
-    const u=USERS.find(x=>x.pin===pin);
-    if(u){ try{sessionStorage.setItem("hx_pc_user",JSON.stringify({name:u.name,role:u.role,channel:u.channel}))}catch(e){}
-      onEnter({name:u.name,role:u.role,channel:u.channel}); }
-    else setErr("Incorrect PIN");
-  };
+  return GMODE ? h(GoogleGate,{onEnter}) : h(PinGate,{onEnter});
+}
+function GateBox(...kids){
   return h("div",{id:"gate"}, h("div",{className:"box"},
     h("div",{className:"lg"},"H"),
-    h("h2",null,"Humax B2B Pipeline"),
+    h("h2",null,"Humax B2B Pipeline"), ...kids,
+    h("div",{style:{marginTop:10,fontSize:10.5,color:"var(--muted)",textAlign:"center",opacity:.7}}, APP_VERSION)));
+}
+function PinGate({onEnter}){
+  const [pin,setPin]=useState(""); const [err,setErr]=useState("");
+  const go=()=>{
+    const p=USERS.find(x=>x.pin===pin);
+    if(p){ const u=normUser(p); try{sessionStorage.setItem("hx_pc_user",JSON.stringify(u))}catch(e){} onEnter(u); }
+    else setErr("Incorrect PIN");
+  };
+  return GateBox(
     h("div",{className:"s"},"Enter your personal PIN"),
     h("input",{type:"password",value:pin,autoFocus:true,placeholder:"PIN",
       onChange:e=>{setPin(e.target.value);setErr("")},onKeyDown:e=>{if(e.key==="Enter")go()}}),
     h("div",{className:"err"},err),
     h("button",{className:"go",onClick:go},"Enter"),
     h("div",{style:{marginTop:14,fontSize:11,color:"var(--muted)",textAlign:"center",lineHeight:1.6}},
-      "Each person has their own PIN — reps see only their channel."),
-    h("div",{style:{marginTop:10,fontSize:10.5,color:"var(--muted)",textAlign:"center",opacity:.7}}, APP_VERSION)
-  ));
+      "Each person has their own PIN — reps see only their channel."));
+}
+// Google button; used by the sign-in screen and by the "sign in again" banner
+function GoogleButton({onToken,width}){
+  const ref=useRef(null); const [err,setErr]=useState("");
+  useEffect(()=>{ let gone=false;
+    loadGis().then(()=>{ if(gone||!ref.current) return; gisInit(onToken);
+      google.accounts.id.renderButton(ref.current,{theme:"outline",size:"large",text:"signin_with",shape:"pill",width:width||260}); })
+      .catch(e=>setErr(String(e.message||e)));
+    return ()=>{ gone=true; }; },[]);
+  return h("div",null, h("div",{ref,style:{display:"flex",justifyContent:"center",minHeight:44}}),
+    err? h("div",{className:"err"},err):null);
+}
+function GoogleGate({onEnter}){
+  const [msg,setMsg]=useState(""); const [busy,setBusy]=useState(false);
+  const onToken=async(t)=>{ setBusy(true); setMsg("");
+    const r=await signInWithToken(t); setBusy(false);
+    if(r.user) onEnter(r.user); else setMsg(r.error); };
+  useEffect(()=>{ loadGis().then(()=>{ gisInit(onToken); try{ google.accounts.id.prompt(); }catch(e){} }).catch(()=>{}); },[]);
+  return GateBox(
+    h("div",{className:"s"},"Sign in with your Google account"),
+    busy? h("div",{className:"s",style:{margin:"14px 0"}},"Checking your access…") : h(GoogleButton,{onToken}),
+    h("div",{className:"err",style:{minHeight:16,lineHeight:1.5}},msg),
+    h("div",{style:{marginTop:14,fontSize:11,color:"var(--muted)",textAlign:"center",lineHeight:1.6}},
+      "Only e-mails approved by the Manager can open the console. Reps see only their channel."));
+}
+// shown when a save was refused because the Google sign-in ran out (tokens last about an hour)
+function AuthBanner(){
+  const a=useAuth(); const [busy,setBusy]=useState(false);
+  if(!GMODE || !a.expired) return null;
+  const onToken=async(t)=>{ setBusy(true);
+    const p=jwtPayload(t);
+    let me=null; try{ me=JSON.parse(sessionStorage.getItem("hx_pc_user")||"null"); }catch(e){}
+    if(me && me.email && p.email && String(p.email).toLowerCase()!==String(me.email).toLowerCase()){
+      setBusy(false); alert("Please sign in again as "+me.email+" (you picked "+p.email+")."); return; }
+    setIdToken(t); AUTH.expired=false; authBump(); setBusy(false);
+    if(Object.keys(readPending()).length){ const r=await retryPending();
+      alert(r.fail ? ("Signed in again. Sent "+r.ok+", still not saved "+r.fail+".\nReason: "+r.last) : ("Signed in again — all "+r.ok+" kept save(s) are now in the Google Sheet.")); } };
+  return h("div",{className:"card",role:"alert",style:{marginBottom:14,borderColor:"var(--warn)",background:"var(--warn-bg,#fff7e0)",padding:"10px 14px",display:"flex",gap:12,alignItems:"center",flexWrap:"wrap"}},
+    h("div",{style:{flex:1,minWidth:220}},
+      h("b",null,"Your Google sign-in has expired"),
+      h("div",{className:"muted",style:{fontSize:12,marginTop:2}},"Your numbers are kept in this browser. Sign in again and they are sent to the Sheet.")),
+    busy? h("span",{className:"muted"},"Sending…") : h(GoogleButton,{onToken,width:220}));
 }
 
 /* ============================== DASHBOARD ============================== */
@@ -863,7 +949,7 @@ function Dashboard({year,setYear,user}){
     showWeek? h("div",{className:"card",style:{marginTop:14,borderColor:"var(--azure)"}},
       h("div",{style:{display:"flex",justifyContent:"space-between",flexWrap:"wrap",gap:8,marginBottom:10,alignItems:"center"}},
         h("div",null,h("h3",null,"This week ("+WM.label+") — by customer segment"),
-          h("div",{className:"csub",style:{margin:0}},(WM.fromEntry?"From weekly actuals entry":"From the last Weekly Sales Report — no weekly entry after it yet")+", grouped by segment ("+(role==="manager"?"all channels":channel)+")")),
+          h("div",{className:"csub",style:{margin:0}},(WM.fromEntry?"From weekly actuals entry":"From the last Weekly Sales Report — no weekly entry after it yet")+", grouped by segment ("+(role!=="rep"?"all channels":channel)+")")),
         h("a",{onClick:()=>setShowWeek(false),style:{fontSize:12}},"Hide")),
       weekBySeg.length? h("div",{style:{display:"flex",flexDirection:"column",gap:10}},
         weekBySeg.map(s=>h("div",{key:s.ch,style:{border:"1px solid var(--line)",borderRadius:10,overflow:"hidden"}},
@@ -1528,6 +1614,7 @@ function PipelineTab({user,year}){
         h("option",{value:"all"},"All stages"),
         STAGES.map(s=>h("option",{key:s,value:s}, s))),
       h("span",{className:"muted",style:{fontSize:12}}, scoped.length+" deals · "+scopeLabel),
+      VIEW_ONLY? h("span",{className:"badge",style:{marginLeft:"auto"}},"View only") :
       h("div",{style:{marginLeft:"auto",display:"flex",gap:10,alignItems:"center"}},
         h("button",{className:"go",style:{width:"auto",padding:"9px 16px",fontSize:12.5,background:showAdd?"var(--muted)":"var(--azure)"},
           onClick:()=>setShowAdd(v=>!v)}, showAdd?"✕ Cancel":"+ New customer"),
@@ -1536,7 +1623,7 @@ function PipelineTab({user,year}){
           onClick:uns.pipeline.size?save:undefined}, "Save to Sheet"))
     ),
 
-    showAdd? h("div",{className:"card",style:{marginBottom:14,borderColor:"var(--azure)"}},
+    showAdd && !VIEW_ONLY? h("div",{className:"card",style:{marginBottom:14,borderColor:"var(--azure)"}},
       h("h3",{style:{marginBottom:4}},"Add a new customer to the pipeline"),
       h("div",{className:"csub"},"Pick a stage. When it reaches Awarded, Contract or Live it appears in the FCST tab, where quantities are entered."),
       h("div",{style:{display:"flex",flexWrap:"wrap",gap:12,alignItems:"flex-end"}},
@@ -1603,18 +1690,18 @@ function PipelineTab({user,year}){
               return h("tr",{key:d.c+"|"+d.ch},
                 h("td",{style:{whiteSpace:"nowrap"}}, d.c,
                   d.isNew? h("span",{className:"badge",style:{marginLeft:6,background:"var(--azure-soft)",color:"var(--azure)",borderColor:"var(--azure)"}},"NEW"):null),
-                h("td",null, role!=="rep"
+                h("td",null, role!=="rep" && !VIEW_ONLY
                   ? h("select",{value:d.ch,onChange:e=>setDealChan(d,e.target.value),style:selStyle,"aria-label":"Segment for "+d.c},
                       CHANNELS.map(c=>h("option",{key:c,value:c}, c)))
                   : d.ch),
                 h("td",{style:{whiteSpace:"nowrap"}},
                   h("span",{style:{display:"inline-block",width:8,height:8,borderRadius:"50%",background:STAGE_COLOR[d.stage]||"#9aa7b8",marginRight:6}}),
-                  h("select",{value:d.stage,onChange:e=>setDealStage(d,e.target.value),style:selStyle,"aria-label":"Stage for "+d.c},
+                  VIEW_ONLY? d.stage : h("select",{value:d.stage,onChange:e=>setDealStage(d,e.target.value),style:selStyle,"aria-label":"Stage for "+d.c},
                     STAGES.map(s=>h("option",{key:s,value:s}, s)))),
                 h("td",null, fc? h("span",{className:"badge",style:{background:"var(--good-bg)",color:"var(--good)",borderColor:"var(--good)"}},"In FCST")
                                 : h("span",{className:"muted",style:{fontSize:12}},"—")),
                 h("td",{className:"tnum",style:{textAlign:"right",color:fc?"var(--ink)":"var(--faint)"}}, fc? annual(d).toLocaleString() : "–"),
-                h("td",{style:{textAlign:"center"}},
+                h("td",{style:{textAlign:"center"}}, VIEW_ONLY? null :
                   h("button",{onClick:()=>removeDeal(d),title:"Delete "+d.c,"aria-label":"Delete "+d.c,
                     style:{border:"1px solid var(--line-strong)",background:"var(--surface)",color:"var(--muted)",borderRadius:5,width:22,height:22,lineHeight:"18px",padding:0,cursor:"pointer",fontSize:13}},"×")));
             }) : h("tr",null,h("td",{colSpan:6,style:{padding:"18px",textAlign:"center",color:"var(--muted)"}},"No deals at this stage."))
@@ -1657,7 +1744,7 @@ function FcstTab({user,year}){
     // re-locking fixes the month again: the snapshot becomes what is in the FCST tab now
     if(!v && !FC_FROM_DM(NEXT_M.yr)){ const r2=await takeFcstSnapshot(NEXT_M.yr, NEXT_M.mi, "re-locked"); if(!r2.ok && res.ok) alert(failMsg(r2,"Fixed FCST snapshot · "+nmKey)); }
   };
-  const editable = prod!=="All";
+  const editable = prod!=="All" && !VIEW_ONLY;
   const inScope=(d)=> FC_STAGES.includes(d.stage) && (role==="rep" ? d.ch===channel : (chFilter==="all"||d.ch===chFilter));
   // rows for a year: that year's Live/Contract/Awarded deals, plus this year's ones not yet in that year's list
   // (e.g. in December, Jan entries for next year). A carried-over row is written into that year's list on first entry.
@@ -1720,7 +1807,7 @@ function FcstTab({user,year}){
             onClick:toggleReopen}, unlocked?"Re-lock "+MONTHS[NEXT_M.mi]:"Reopen "+MONTHS[NEXT_M.mi])
         : h("div",{className:"wseg"},
             h("span",{className:"wd",style:{background:CH_COLOR[channel]||"var(--indigo)"}}),
-            role==="manager"?"All channels":channel)
+            role!=="rep"?"All channels":channel)
     ),
 
     h("div",{className:"toolbar"},
@@ -1734,7 +1821,8 @@ function FcstTab({user,year}){
         h("button",{className:unit==="units"?"on":"",onClick:()=>setUnit("units")},"Units"),
         h("button",{className:unit==="value"?"on":"",onClick:()=>setUnit("value")},"Revenue £")),
       h("span",{className:"muted",style:{fontSize:12}}, rows.length+" Live / Contract / Awarded deals · "+prod),
-      prod==="All"? h("span",{className:"badge",style:{background:"var(--warn-bg)",color:"var(--warn)",borderColor:"var(--warn)"}},"View only — pick MX7 or MX Pro to enter quantities"):null,
+      prod==="All" && !VIEW_ONLY? h("span",{className:"badge",style:{background:"var(--warn-bg)",color:"var(--warn)",borderColor:"var(--warn)"}},"View only — pick MX7 or MX Pro to enter quantities"):null,
+      VIEW_ONLY? h("span",{className:"badge",style:{marginLeft:"auto"}},"View only") :
       h("div",{style:{marginLeft:"auto",display:"flex",gap:10,alignItems:"center"}},
         nTouched? h("span",{className:"badge",style:{background:"var(--warn-bg)",color:"var(--warn)",borderColor:"var(--warn)"}},"Unsaved changes"):null,
         h("button",{className:"go",style:{width:"auto",padding:"8px 16px",fontSize:12.5,opacity:saving||!nTouched?.6:1},
@@ -1780,7 +1868,7 @@ function FcstTab({user,year}){
         h("h3",null,fyear+" forecast — annual quantity by month"),
         h("div",{className:"csub",style:{margin:0}},
           "Live, Contract and Awarded deals from the Pipeline tab ("+prod+"). "+
-          (editable? "Fixed months are read-only; open months can be changed any time." : "Showing MX7 + MX Pro combined — pick MX7 or MX Pro to edit."))),
+          (VIEW_ONLY? "View-only account — numbers can't be changed here." : editable? "Fixed months are read-only; open months can be changed any time." : "Showing MX7 + MX Pro combined — pick MX7 or MX Pro to edit."))),
       h("div",{className:"tbl-wrap"},
         h("table",null,
           h("thead",null,h("tr",null,
@@ -2012,13 +2100,14 @@ function BpTab({user}){
 const CH_COLOR={Retail:"var(--azure)",Automotive:"var(--blue)","Installer/Reseller":"var(--sun)",eCommerce:"var(--forest)"};
 function greeting(){ const hr=new Date().getHours(); return hr<12?"Good morning":hr<18?"Good afternoon":"Good evening"; }
 function Welcome({user}){
-  const isMgr=user.role==="manager";
+  const isMgr=user.role!=="rep"; // manager, Sales admin and viewer all see every channel
   return h("div",{className:"welcome"},
     h("div",{className:"wav"}, isMgr?"👋":"👋"),
     h("div",null,
       h("div",{className:"wt"}, greeting()+", "+user.name),
       h("div",{className:"ws"}, isMgr
-        ? "You're signed in as Manager — viewing all channels across the business."
+        ? (user.role==="viewer" ? "View-only access — all channels across the business. Nothing can be changed from this account."
+           : "You're signed in as "+(user.admin?"Sales Admin (Manager rights)":"Manager")+" — viewing all channels across the business.")
         : ("You're managing the "+user.channel+" channel. Everything below is filtered to your customers."))),
     h("div",{className:"wseg"},
       h("span",{className:"wd",style:{background:isMgr?"var(--indigo)":CH_COLOR[user.channel]}}),
@@ -2320,6 +2409,53 @@ function PerfTab({user,year:yearProp}){
   );
 }
 
+/* ---- Copy the built-in data into the Sheet ----
+   Everything the console shows that still comes from data written into this page (2026 customer
+   actuals, SKU table, 2026 weekly report, workbook pipeline, plan versions) is written to the Sheet,
+   exactly as it is on screen now. After that the page no longer needs to carry the data itself. */
+function builtInUploads(){
+  const steps=[], sales=new Set(["2026",...Object.keys(SALES_BY_YEAR)]);
+  [...sales].sort().forEach(y=>{ const rows=custBase(y)||[];
+    if(rows.length) steps.push({label:"Sales_"+y+" ("+rows.length+" customers)", type:"sales",
+      payload:{year:y, rows:rows.map(r=>({c:r.c,ch:r.ch,bp:r.bp||[],fc:r.fc||[],ac:r.ac||[]}))}}); });
+  Object.keys(SKU_BY_YEAR).sort().forEach(y=>{ const rows=SKU_BY_YEAR[y]||[];
+    if(rows.length) steps.push({label:"SKU_"+y+" ("+rows.length+" rows)", type:"sku", payload:{year:y, rows:rows.map(r=>({c:r.c,ch:r.ch,sku:r.sku,ac:r.ac}))}}); });
+  Object.keys(WEEKLY).sort().forEach(y=>{ const rows=(WEEKLY[y]||[]).filter(w=>w.units>0);
+    if(rows.length) steps.push({label:"Sales_Weekly "+y+" ("+rows.length+" rows)", type:"weekly",
+      payload:{rows:rows.map(w=>({year:y,c:w.c,ch:w.ch,b:w.b||"",product:w.product||"mx7",we:w.we,units:w.units}))}}); });
+  PIPE_YEARS.forEach(y=>{ const rows=pipeRows(y);
+    if(rows.length) steps.push({label:"Pipeline_"+y+" ("+rows.length+" rows)", type:"pipeline", payload:{year:String(y), rows}}); });
+  Object.keys(BPV).sort().forEach(y=>{ if((BPV[y]||[]).length) steps.push({label:"Business Plan "+y+" ("+BPV[y].length+" versions)", type:"bp", payload:bpPayload(y)}); });
+  return steps;
+}
+function UploadCard(){
+  const [log,setLog]=useState([]); const [busy,setBusy]=useState(false);
+  const steps=builtInUploads();
+  const run=async()=>{
+    if(unsavedList().length){ alert("Save or discard these first:\n• "+unsavedList().join("\n• ")); return; }
+    if(!confirm("Write the data shown in the console to the Google Sheet?\n\n• "+steps.map(s=>s.label).join("\n• ")+
+      "\n\nSales_ and SKU_ tabs and the Pipeline_ tabs are replaced with exactly what the console shows now; weekly rows are added or updated (none deleted); Business Plan versions are rewritten as shown.")) return;
+    setBusy(true); const out=[];
+    for(const st of steps){ setLog(out.concat([{label:st.label,state:"sending"}]));
+      const r=await pushChecked(st.type, st.payload);
+      out.push({label:st.label, state:r.ok?"ok":"fail", note:r.ok?"":String(r.error||(r.demo?"demo mode":"unknown"))}); setLog(out.slice()); }
+    setBusy(false);
+    const bad=out.filter(x=>x.state==="fail");
+    alert(bad.length? ("Not saved: "+bad.map(b=>b.label+" — "+b.note).join("\n")) : "All built-in data is now in the Google Sheet.");
+  };
+  return h("div",{className:"card",style:{marginBottom:16}},
+    h("h3",null,"Move built-in data into the Sheet"),
+    h("div",{className:"csub"},"Some figures (2026 customer actuals, SKU table, the 2026 weekly report, workbook pipeline, plan versions) are still carried inside the web page. "+
+      "This writes them to the Sheet as they are on screen now, so the page can be published without them. Safe to run again."),
+    h("div",{style:{display:"flex",gap:12,alignItems:"center",flexWrap:"wrap"}},
+      h("button",{className:"go",style:{width:"auto",padding:"9px 16px",fontSize:12.5,opacity:busy?.6:1},disabled:busy,onClick:busy?undefined:run},
+        busy?"Writing…":"Write "+steps.length+" tables to the Sheet"),
+      h("span",{className:"muted",style:{fontSize:12}}, steps.map(s=>s.label.split(" (")[0]).join(" · "))),
+    log.length? h("div",{style:{marginTop:10,fontSize:12.5,lineHeight:1.7}}, log.map((l,i)=>h("div",{key:i},
+      h("span",{style:{color:l.state==="ok"?"var(--good)":l.state==="fail"?"var(--bad)":"var(--muted)",fontWeight:700,marginRight:6}}, l.state==="ok"?"✓":l.state==="fail"?"✕":"…"),
+      l.label, l.note? h("span",{className:"muted"}," — "+l.note):null))) : null);
+}
+
 /* ============================== SETTINGS ============================== */
 function SettingsTab({user}){
   const role=user.role;
@@ -2374,6 +2510,7 @@ function SettingsTab({user}){
       row("Apps Script Web App", h("span",{className:"badge"},"deploy URL set at go-live"), "Receives console edits and writes rows"),
       row("Refresh", h("span",{className:"muted",style:{fontSize:12}},"on load + manual"), "Published CSV is re-read when the console opens")
     ),
+    role==="manager" && LIVE ? h(UploadCard) : null,
     role==="manager"? h("div",{style:{display:"flex",gap:10,justifyContent:"flex-end"}},
       h("button",{className:"go",style:{width:"auto",padding:"10px 20px",fontSize:13},
         onClick:()=>{ PRICE.mx7Variants={socket:sock,cable5m:c5,cable75m:c75}; PRICE.mx7=p7;
@@ -2667,9 +2804,14 @@ const TITLES={
 };
 
 function App(){
-  const [user,setUser]=useState(()=>{try{const s=sessionStorage.getItem("hx_pc_user");if(!s)return null;const u=JSON.parse(s);
-    // an older session may hold a personal name: show the role label instead
-    u.name = u.role==="rep" ? ((u.channel||"Sales")+" rep") : (u.role==="manager"?"Manager":u.name); return u;}catch(e){return null}});
+  const [user,setUserRaw]=useState(()=>{try{const s=sessionStorage.getItem("hx_pc_user");if(!s)return null;
+    const u=normUser(JSON.parse(s)); VIEW_ONLY=u.role==="viewer"; return u;}catch(e){return null}});
+  const setUser=u=>{ VIEW_ONLY=!!(u&&u.role==="viewer"); setUserRaw(u); };
+  const signOut=()=>{
+    if(unsavedList().length && !confirm("Not saved to the Google Sheet yet:\n• "+unsavedList().join("\n• ")+"\n\nSign out anyway?")) return;
+    try{ sessionStorage.removeItem("hx_pc_user"); }catch(e){}
+    if(GMODE){ setIdToken(""); try{ google.accounts.id.disableAutoSelect(); }catch(e){} location.reload(); return; }
+    setUser(null); };
   const [tab,setTab]=useState("dashboard");
   const [year,setYear]=useState(CUR_YEAR);
   const [navOpen,setNavOpen]=useState(false);
@@ -2709,8 +2851,8 @@ function App(){
         : h("button",{key:n.id,className:"nav-i"+(tab===n.id?" on":""),onClick:()=>pick(n.id)},
             h("span",{className:"ic"},n.ic), n.name))),
       h("div",{className:"sidefoot"},
-        h("div",{className:"who"}, user.name + (role==="manager"?" — all channels":" — "+channel)),
-        h("div",{style:{marginTop:4}}, h("a",{onClick:()=>{try{sessionStorage.removeItem("hx_pc_user")}catch(e){}setUser(null)}},"Sign out")))
+        h("div",{className:"who"}, user.name + (role!=="rep"?" — all channels"+(role==="viewer"?" · view only":""):" — "+channel)),
+        h("div",{style:{marginTop:4}}, h("a",{onClick:signOut},"Sign out")))
     ),
     h("div",{className:"main"},
       h("div",{className:"mobtop"},
@@ -2720,8 +2862,9 @@ function App(){
         h("div",null,h("div",{className:"ttl"},T[0]),h("div",{className:"sub"},T[1])),
         h("div",{style:{display:"flex",alignItems:"center",gap:10}},
           ThemeToggle,
-          h("span",{className:"badge"}, role==="manager"?"Manager · all channels":(user.name+" · "+channel)))),
+          h("span",{className:"badge"}, role!=="rep"?(user.name+" · all channels"+(role==="viewer"?" · view only":"")):(user.name+" · "+channel)))),
       h("div",{className:"content"},
+        h(AuthBanner),
         h(PendingBanner),
         tab==="dashboard" ? h(Welcome,{user}) : null,
         body)
@@ -2751,113 +2894,159 @@ function App(){
 const _root = ReactDOM.createRoot(document.getElementById("root"));
 function _render(){ var o=document.getElementById("_loading"); if(o) o.remove(); _root.render(h(App)); }
 
-async function boot(){
-  if(!LIVE || !API_URL || API_URL.indexOf("PASTE_")===0){ applyPending(); syncPipeRemovals(); _render(); return; }
-  // show a tiny loading overlay (outside #root so React fully owns #root on render)
-  try{ var ov=document.createElement("div"); ov.id="_loading";
-    ov.style.cssText="position:fixed;inset:0;display:flex;align-items:center;justify-content:center;color:var(--muted);font:14px system-ui;background:var(--bg);z-index:50";
-    ov.textContent="Loading from Google Sheet…"; document.body.appendChild(ov); }catch(e){}
-  try{
-    const res = await fetch(API_URL, { method:"GET" });
-    const data = await res.json();
-    LOAD_STATE = "live";
-
+/* Put one Sheet read into the in-memory stores (shared by PIN boot and Google sign-in). */
+function applyData(data){
     // --- Config → prices / dates ---
-    const cfg = data.config||{};
-    if(cfg.mx7_socket!=null)  PRICE.mx7Variants.socket  = +cfg.mx7_socket;
-    if(cfg.mx7_cable5m!=null) PRICE.mx7Variants.cable5m = +cfg.mx7_cable5m;
-    if(cfg.mx7_cable75m!=null)PRICE.mx7Variants.cable75m= +cfg.mx7_cable75m;
-    if(cfg.eq7_4m!=null)      PRICE.eq7Variants.cable4m = +cfg.eq7_4m;
-    if(cfg.eq7_7m!=null)      PRICE.eq7Variants.cable7m = +cfg.eq7_7m;
-    if(cfg.eq7_blended!=null) PRICE.eq7 = +cfg.eq7_blended;
-    if(cfg.mx7_blended!=null) PRICE.mx7 = +cfg.mx7_blended;
-    if(cfg.mxpro_price!=null) PRICE.mxpro = +cfg.mxpro_price;
+  const cfg = data.config||{};
+  if(cfg.mx7_socket!=null)  PRICE.mx7Variants.socket  = +cfg.mx7_socket;
+  if(cfg.mx7_cable5m!=null) PRICE.mx7Variants.cable5m = +cfg.mx7_cable5m;
+  if(cfg.mx7_cable75m!=null)PRICE.mx7Variants.cable75m= +cfg.mx7_cable75m;
+  if(cfg.eq7_4m!=null)      PRICE.eq7Variants.cable4m = +cfg.eq7_4m;
+  if(cfg.eq7_7m!=null)      PRICE.eq7Variants.cable7m = +cfg.eq7_7m;
+  if(cfg.eq7_blended!=null) PRICE.eq7 = +cfg.eq7_blended;
+  if(cfg.mx7_blended!=null) PRICE.mx7 = +cfg.mx7_blended;
+  if(cfg.mxpro_price!=null) PRICE.mxpro = +cfg.mxpro_price;
 
-    // --- Users ---
-    if(Array.isArray(data.users) && data.users.length){
-      USERS.length=0; data.users.forEach(u=>USERS.push({pin:String(u.pin),
-        // reps are shown by channel, never by personal name
-        name: u.role==="rep" ? ((u.channel||"Sales")+" rep") : (u.role==="manager" ? "Manager" : (u.role==="admin" ? "Sales Admin" : "User")),
-        role:u.role,channel:u.channel||null}));
-    }
+  // --- Users ---
+  if(Array.isArray(data.users) && data.users.length){
+    // reps are shown by channel, never by personal name
+    USERS.length=0; data.users.forEach(u=>{ if(u.pin) USERS.push(Object.assign({pin:String(u.pin)}, normUser({role:u.role,channel:u.channel}))); });
+  }
 
-    // --- Pipeline, per year (each deal has m:{mx7:[12],mxpro:[12]}) ---
-    const toDeal=d=>({c:d.c,ch:d.ch,stage:normStage(d.stage),isNew:!!d.isNew,
-      m:{mx7:(d.m&&d.m.mx7)||Array(12).fill(0), mxpro:(d.m&&d.m.mxpro)||Array(12).fill(0)}});
-    if(data.pipeline && !Array.isArray(data.pipeline) && typeof data.pipeline==="object"){
-      // new shape: { "2026":[rows], "2027":[rows] }
-      // the Sheet wins for a year once it holds real rows; empty or old-demo years keep the built-in seed
-      Object.entries(data.pipeline).forEach(([yr,rows])=>{
-        if(!Array.isArray(rows) || !rows.length) return;
-        if(rows.every(r=>DEMO_PIPE_NAMES.has(r.c)) && SEED_PIPE[yr]) return;
-        const list=takePipeRows(yr, rows, toDeal);
-        // deals from the workbook seed that the Sheet does not have yet are added (Sheet values win for the rest);
-        // deals removed in the console stay removed
-        const have=new Set(list.map(d=>d.c+"||"+d.ch)); removedFor(yr).forEach(k=>have.add(k));
-        (SEED_PIPE[yr]||[]).forEach(d=>{ if(!have.has(d.c+"||"+d.ch)) list.push(toDeal(d)); });
-        PIPE_BY_YEAR[yr]=list;
-      });
-      bumpPipe();
-    } else if(Array.isArray(data.pipeline) && data.pipeline.length && !data.pipeline.every(r=>DEMO_PIPE_NAMES.has(r.c))){
-      // back-compat: a flat array is the current year
-      PIPE_BY_YEAR[String(CUR_YEAR)] = data.pipeline.map(toDeal);
-      bumpPipe();
-    }
+  // --- Pipeline, per year (each deal has m:{mx7:[12],mxpro:[12]}) ---
+  const toDeal=d=>({c:d.c,ch:d.ch,stage:normStage(d.stage),isNew:!!d.isNew,
+    m:{mx7:(d.m&&d.m.mx7)||Array(12).fill(0), mxpro:(d.m&&d.m.mxpro)||Array(12).fill(0)}});
+  if(data.pipeline && !Array.isArray(data.pipeline) && typeof data.pipeline==="object"){
+    // new shape: { "2026":[rows], "2027":[rows] }
+    // the Sheet wins for a year once it holds real rows; empty or old-demo years keep the built-in seed
+    Object.entries(data.pipeline).forEach(([yr,rows])=>{
+      if(!Array.isArray(rows) || !rows.length) return;
+      if(rows.every(r=>DEMO_PIPE_NAMES.has(r.c)) && SEED_PIPE[yr]) return;
+      const list=takePipeRows(yr, rows, toDeal);
+      // deals from the workbook seed that the Sheet does not have yet are added (Sheet values win for the rest);
+      // deals removed in the console stay removed
+      const have=new Set(list.map(d=>d.c+"||"+d.ch)); removedFor(yr).forEach(k=>have.add(k));
+      (SEED_PIPE[yr]||[]).forEach(d=>{ if(!have.has(d.c+"||"+d.ch)) list.push(toDeal(d)); });
+      PIPE_BY_YEAR[yr]=list;
+    });
+    bumpPipe();
+  } else if(Array.isArray(data.pipeline) && data.pipeline.length && !data.pipeline.every(r=>DEMO_PIPE_NAMES.has(r.c))){
+    // back-compat: a flat array is the current year
+    PIPE_BY_YEAR[String(CUR_YEAR)] = data.pipeline.map(toDeal);
+    bumpPipe();
+  }
 
-    // --- BP (by year → versions) ---
-    if(data.bp && Object.keys(data.bp).length){
-      // a year that only holds the old demo plan keeps the built-in plan (2026 = Sales Dashboard KPI / DM)
-      const DEMO_BP_NOTES=new Set(["2026 plan — locked at year start","Initial 2027 plan — bottom-up from channel owners","Revised after Q3 review — Automotive up (BYD CG ramp), Retail Commercial trimmed"]);
-      Object.entries(data.bp).forEach(([yr,list])=>{
-        if(!Array.isArray(list)||!list.length) return;
-        if((yr==="2026"||yr==="2027") && list.every(v=>DEMO_BP_NOTES.has(v.note))) return;
-        BPV[yr]=list.map(v=>({v:+v.v,date:v.date,note:v.note,active:!!v.active,
-          data:Object.fromEntries(Object.entries(v.data||{}).map(([seg,o])=>[seg,
-            {mx7:(o.mx7||Array(12).fill(0)).slice(),mxpro:(o.mxpro||Array(12).fill(0)).slice()}]))}));
-      });
-      BP_YEARS.length=0; Object.keys(BPV).map(Number).sort().forEach(y=>BP_YEARS.push(y));
-      bumpBpv();
-    }
+  // --- BP (by year → versions) ---
+  if(data.bp && Object.keys(data.bp).length){
+    // a year that only holds the old demo plan keeps the built-in plan (2026 = Sales Dashboard KPI / DM)
+    const DEMO_BP_NOTES=new Set(["2026 plan — locked at year start","Initial 2027 plan — bottom-up from channel owners","Revised after Q3 review — Automotive up (BYD CG ramp), Retail Commercial trimmed"]);
+    Object.entries(data.bp).forEach(([yr,list])=>{
+      if(!Array.isArray(list)||!list.length) return;
+      if((yr==="2026"||yr==="2027") && list.every(v=>DEMO_BP_NOTES.has(v.note))) return;
+      BPV[yr]=list.map(v=>({v:+v.v,date:v.date,note:v.note,active:!!v.active,
+        data:Object.fromEntries(Object.entries(v.data||{}).map(([seg,o])=>[seg,
+          {mx7:(o.mx7||Array(12).fill(0)).slice(),mxpro:(o.mxpro||Array(12).fill(0)).slice()}]))}));
+    });
+    BP_YEARS.length=0; Object.keys(BPV).map(Number).sort().forEach(y=>BP_YEARS.push(y));
+    bumpBpv();
+  }
 
-    // --- Sales by year (Sales_<year> tabs → {year:[customers]}) ---
-    if(data.sales && typeof data.sales==="object" && !Array.isArray(data.sales)){
-      Object.entries(data.sales).forEach(([yr,rows])=>{
-        // skip a year that only holds the old demo customers (keeps the built-in 2026 actuals)
-        const demo = Array.isArray(rows) && rows.length && rows.every(r=>DEMO_SALES.has(r.c+"|"+JSON.stringify(r.ac||[])));
-        if(Array.isArray(rows) && rows.length && !demo){
-          SALES_BY_YEAR[yr] = rows.map(r=>segFix({c:r.c,ch:r.ch,
-            bp:r.bp||Array(12).fill(0), fc:r.fc||Array(12).fill(0), ac:r.ac||Array(12).fill(0)}));
-        }
-      });
-    } else if(Array.isArray(data.sales) && data.sales.length){
-      // backward-compat: a flat array is treated as the current year
-      SALES_BY_YEAR[String(CUR_YEAR)] = data.sales.map(r=>({c:r.c,ch:r.ch,
-        bp:r.bp||Array(12).fill(0), fc:r.fc||Array(12).fill(0), ac:r.ac||Array(12).fill(0)}));
-    }
+  // --- Sales by year (Sales_<year> tabs → {year:[customers]}) ---
+  if(data.sales && typeof data.sales==="object" && !Array.isArray(data.sales)){
+    Object.entries(data.sales).forEach(([yr,rows])=>{
+      // skip a year that only holds the old demo customers (keeps the built-in 2026 actuals)
+      const demo = Array.isArray(rows) && rows.length && rows.every(r=>DEMO_SALES.has(r.c+"|"+JSON.stringify(r.ac||[])));
+      if(Array.isArray(rows) && rows.length && !demo){
+        SALES_BY_YEAR[yr] = rows.map(r=>segFix({c:r.c,ch:r.ch,
+          bp:r.bp||Array(12).fill(0), fc:r.fc||Array(12).fill(0), ac:r.ac||Array(12).fill(0)}));
+      }
+    });
+  } else if(Array.isArray(data.sales) && data.sales.length){
+    // backward-compat: a flat array is treated as the current year
+    SALES_BY_YEAR[String(CUR_YEAR)] = data.sales.map(r=>({c:r.c,ch:r.ch,
+      bp:r.bp||Array(12).fill(0), fc:r.fc||Array(12).fill(0), ac:r.ac||Array(12).fill(0)}));
+  }
 
-    // --- Weekly actuals (Sales_Weekly tab → WEEKLY[year] rows) ---
-    if(data.weekly && typeof data.weekly==="object"){
-      Object.entries(data.weekly).forEach(([yr,rows])=>{
-        if(!Array.isArray(rows)) return;
-        let list=rows.map(w=>segFix({c:w.c,ch:w.ch,b:String(w.b||w.branch||"").trim(),product:w.product||"mx7",we:String(w.we).slice(0,10),units:+w.units||0}));
-        // one row per customer · segment · branch · product · week (an old-segment row and its re-saved copy → keep the later)
-        const byKey=new Map(); list.forEach(w=>byKey.set([w.c,w.ch,w.b,w.product,w.we].join("|"),w)); list=[...byKey.values()];
-        // the Sheet wins for any month it holds rows for; other months keep the built-in weekly report
-        const sheetMonths=new Set(list.map(w=>w.we.slice(0,7)));
-        (SEED_WEEKLY[yr]||[]).forEach(w=>{ if(!sheetMonths.has(w.we.slice(0,7))) list.push(Object.assign({},w)); });
-        WEEKLY[yr]=list;
-      });
-      bumpWeekly();
-    }
+  // --- SKU table (SKU_<year> tabs) ---
+  if(data.sku && typeof data.sku==="object"){
+    Object.entries(data.sku).forEach(([yr,rows])=>{
+      if(Array.isArray(rows) && rows.length) SKU_BY_YEAR[yr]=rows.map(r=>segFix({c:r.c,ch:r.ch,sku:r.sku,ac:(r.ac||Array(12).fill(0)).slice()}));
+    });
+  }
+
+  // --- Weekly actuals (Sales_Weekly tab → WEEKLY[year] rows) ---
+  if(data.weekly && typeof data.weekly==="object"){
+    Object.entries(data.weekly).forEach(([yr,rows])=>{
+      if(!Array.isArray(rows)) return;
+      let list=rows.map(w=>segFix({c:w.c,ch:w.ch,b:String(w.b||w.branch||"").trim(),product:w.product||"mx7",we:String(w.we).slice(0,10),units:+w.units||0}));
+      // one row per customer · segment · branch · product · week (an old-segment row and its re-saved copy → keep the later)
+      const byKey=new Map(); list.forEach(w=>byKey.set([w.c,w.ch,w.b,w.product,w.we].join("|"),w)); list=[...byKey.values()];
+      // the Sheet wins for any month it holds rows for; other months keep the built-in weekly report
+      const sheetMonths=new Set(list.map(w=>w.we.slice(0,7)));
+      (SEED_WEEKLY[yr]||[]).forEach(w=>{ if(!sheetMonths.has(w.we.slice(0,7))) list.push(Object.assign({},w)); });
+      WEEKLY[yr]=list;
+    });
+    bumpWeekly();
+  }
+}
+// read everything from the Sheet: PIN mode = GET (as before), Google mode = POST with the ID token
+async function fetchAll(){
+  if(GMODE) return await pushToSheet("load",{});
+  const res = await fetch(API_URL, { method:"GET" }); return await res.json();
+}
+function showLoading(msg){ try{ var ov=document.getElementById("_loading")||document.createElement("div"); ov.id="_loading";
+    ov.style.cssText="position:fixed;inset:0;display:flex;align-items:center;justify-content:center;color:var(--muted);font:14px system-ui;background:var(--bg);z-index:50";
+    ov.textContent=msg||"Loading from Google Sheet…"; if(!ov.parentNode) document.body.appendChild(ov); }catch(e){} }
+// after a successful read: extras, kept saves, removals, the automatic FCST snapshot
+async function afterLoad(){
+  if(LOAD_STATE==="live") await loadExtras();
+  applyPending();
+  syncPipeRemovals();
+  if(!VIEW_ONLY) autoSnapshot();
+}
+/* Google mode: called by the sign-in screen with a fresh ID token.
+   Returns {user} or {error, denied}. Nothing is read before the Apps Script has accepted the token. */
+async function signInWithToken(token){
+  setIdToken(token);
+  let data;
+  try{ data=await fetchAll(); }catch(e){ data={ok:false,error:String(e)}; }
+  if(!data || data.ok===false || !data.me){
+    const email=(data&&data.email)||jwtPayload(token).email||"";
+    setIdToken("");
+    return { error: data&&data.auth==="denied" ? (email+" is not approved for this console yet. Ask the Manager to add this e-mail to the Users tab.")
+                  : data&&data.auth ? (data.error||"Sign-in was not accepted")
+                  : ("Could not reach the Google Sheet. "+((data&&data.error)||"")), denied: data&&data.auth==="denied" };
+  }
+  const user=normUser(data.me);
+  VIEW_ONLY = user.role==="viewer";
+  LOAD_STATE="live";
+  try{ applyData(data); }catch(e){ try{ console.error(e); }catch(x){} }
+  await afterLoad();
+  AUTH.expired=false; authBump();
+  try{ sessionStorage.setItem("hx_pc_user",JSON.stringify(user)); }catch(e){}
+  return { user };
+}
+
+async function boot(){
+  if(GMODE){
+    // no data before sign-in; a tab that still holds a valid token signs straight back in
+    const t=storedIdToken();
+    if(t){ showLoading("Signing in…"); const r=await signInWithToken(t); if(!r.user){ try{ sessionStorage.removeItem("hx_pc_user"); }catch(e){} } }
+    else { try{ sessionStorage.removeItem("hx_pc_user"); }catch(e){} }
+    _render(); return;
+  }
+  if(!LIVE || !API_URL || API_URL.indexOf("PASTE_")===0){ applyPending(); syncPipeRemovals(); _render(); return; }
+  showLoading();
+  try{
+    const data = await fetchAll();
+    LOAD_STATE = "live";
+    applyData(data);
   }catch(err){
     // network/JSON failure → keep sample data, let the user know once
     LOAD_STATE = "failed";
     try{ console.error("Live load failed, using sample:", err); }catch(e){}
   }
-  if(LOAD_STATE==="live") await loadExtras();
-  applyPending();
-  syncPipeRemovals();
-  autoSnapshot();
+  await afterLoad();
   _render();
 }
 boot();

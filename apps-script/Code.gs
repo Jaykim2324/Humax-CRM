@@ -1,5 +1,5 @@
 /**
- * Code.gs — B2B Pipeline Console · complete Apps Script backend (v6.0)
+ * Code.gs — B2B Pipeline Console · complete Apps Script backend (v6.1 — Google sign-in on)
  *
  * NEW in v6.0
  *   • Google sign-in (optional). While GOOGLE_CLIENT_ID below is empty, the console keeps using PINs exactly as before.
@@ -58,7 +58,7 @@
 // Leave empty when this script is bound to the Sheet (opened via Extensions → Apps Script).
 var SHEET_ID = '';
 // Empty = PIN mode (as before). Paste the OAuth Client ID here to require Google sign-in.
-var GOOGLE_CLIENT_ID = '';
+var GOOGLE_CLIENT_ID = '509402171684-riem7d9lsjm9vm29gsr8rmce37r1rb80.apps.googleusercontent.com';
 // Always allowed in as manager, even if the Users tab is wrong — so the owner can never be locked out.
 var OWNER_EMAIL = '5throse2324@gmail.com';
 

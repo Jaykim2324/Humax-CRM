@@ -1,5 +1,8 @@
 /**
- * Code.gs — B2B Pipeline Console · complete Apps Script backend (v6.3 — Google sign-in, page-level access, Stock)
+ * Code.gs — B2B Pipeline Console · complete Apps Script backend (v6.3.1 — Google sign-in, page-level access, Stock)
+ *
+ * NEW in v6.3.1 — run  importStockWk49  once: adds the EQ7 / EQ Pro SKUs and enters the "Total Stock" row of the
+ *   WK49 2026 Weekly Sales Report (Stock Summary) as the GB stock count of Sun 6 Dec 2026. Running it again changes nothing.
  *
  * NEW in v6.3 — Stock
  *   • Stock_SKU (sku | product | hq_name | active) · Stock_Plan (sku | kind | week | qty …) — kind = prod / air / sea, week = 2026-W50
@@ -181,8 +184,7 @@ function setup() {
   }
   tab_('Change_Log', ['at', 'email', 'type', 'detail']);
   var sk = tab_('Stock_SKU', STOCK_SKU_HDR);
-  if (sk.getLastRow() < 2) sk.getRange(2, 1, 4, 4).setValues([['MX7 Socket', 'mx7', 'Socket', true], ['MX7 5m', 'mx7', 'Cable 5m', true],
-    ['MX7 7.5m', 'mx7', 'Cable 7.5m', true], ['MX Pro 22kW', 'mxpro', 'MX Pro', true]]);
+  if (sk.getLastRow() < 2) sk.getRange(2, 1, STOCK_DEFAULT_SKU.length, 4).setValues(STOCK_DEFAULT_SKU.map(function (x) { return [x.sku, x.product, x.hq, true]; }));
   tab_('Stock_Plan', STOCK_PLAN_HDR); tab_('Stock_Shipments', STOCK_SHIP_HDR); tab_('Stock_Counts', STOCK_COUNT_HDR);
   tab_('Sales_Weekly', WEEKLY_HDR);
   tab_('BP_Versions', ['year', 'version', 'date', 'note', 'active', 'data_json', 'saved_at']);
@@ -608,8 +610,10 @@ var STOCK_SKU_HDR = ['sku', 'product', 'hq_name', 'active'];
 var STOCK_PLAN_HDR = ['sku', 'kind', 'week', 'qty', 'saved_at', 'by'];
 var STOCK_SHIP_HDR = ['key', 'ref', 'eta', 'status', 'saved_at', 'by'];
 var STOCK_COUNT_HDR = ['date', 'location', 'sku', 'counted', 'calculated', 'by', 'saved_at'];
-var STOCK_DEFAULT_SKU = [{ sku: 'MX7 Socket', product: 'mx7', hq: 'Socket', active: true }, { sku: 'MX7 5m', product: 'mx7', hq: 'Cable 5m', active: true },
-  { sku: 'MX7 7.5m', product: 'mx7', hq: 'Cable 7.5m', active: true }, { sku: 'MX Pro 22kW', product: 'mxpro', hq: 'MX Pro', active: true }];
+var STOCK_DEFAULT_SKU = [{ sku: 'EQ7 4m', product: 'mx7', hq: 'EQ7 4M', active: true }, { sku: 'EQ7 7m', product: 'mx7', hq: 'EQ7 7M', active: true },
+  { sku: 'MX7 Socket', product: 'mx7', hq: 'Socket', active: true }, { sku: 'MX7 5m', product: 'mx7', hq: 'Cable 5m', active: true },
+  { sku: 'MX7 7.5m', product: 'mx7', hq: 'Cable 7.5m', active: true }, { sku: 'EQ Pro 7kW', product: 'mxpro', hq: 'EQ Pro 7kW', active: true },
+  { sku: 'EQ Pro 22kW', product: 'mxpro', hq: 'EQ Pro 22kW', active: true }, { sku: 'MX Pro 22kW', product: 'mxpro', hq: 'MX Pro', active: true }];
 function wkKey_(v) { var s = String(v || '').trim().toUpperCase().replace(/\s/g, ''); var m = s.match(/^(\d{4})-?W(\d{1,2})$/); return m ? m[1] + '-W' + ('0' + Number(m[2])).slice(-2) : ''; }
 
 function readStock_() {
@@ -697,4 +701,27 @@ function saveStockCfg_(b, me) {
     replaceTab_('Stock_SKU', STOCK_SKU_HDR, list);
   }
   return { ok: true, stock: readStock_() };
+}
+
+/** Run once from the editor (select "importStockWk49" → Run).
+ *  Weekly Sales Report WK49 2026 · Stock Summary · "Total Stock" row (FP + HD + Amazon) → GB stock count on 2026-12-06. */
+function importStockWk49() {
+  var DATE = '2026-12-06';
+  var TOTAL = { 'EQ7 4m': 34, 'EQ7 7m': 53, 'MX7 Socket': 217, 'MX7 5m': 334, 'MX7 7.5m': 317, 'EQ Pro 7kW': 14, 'EQ Pro 22kW': 25 };
+  // 1. SKU list: add any missing SKU (existing rows are kept as they are)
+  var sk = tab_('Stock_SKU', STOCK_SKU_HDR);
+  var have = rows_(sk).map(function (r) { return String(pick_(r, ['sku'])).trim().toLowerCase(); });
+  var addSku = STOCK_DEFAULT_SKU.filter(function (x) { return have.indexOf(x.sku.toLowerCase()) < 0; })
+    .map(function (x) { return [x.sku, x.product, x.hq, true]; });
+  if (addSku.length) sk.getRange(sk.getLastRow() + 1, 1, addSku.length, 4).setValues(addSku);
+  // 2. counts: the report replaces any GB count of these SKUs on that date (so running it twice changes nothing)
+  var sc = tab_('Stock_Counts', STOCK_COUNT_HDR), n = sc.getLastRow(), removed = 0;
+  if (n > 1) {
+    var v = sc.getRange(2, 1, n - 1, 3).getDisplayValues();
+    for (var i = v.length - 1; i >= 0; i--) if (String(v[i][0]).slice(0, 10) === DATE && String(v[i][1]).toUpperCase() === 'GB' && TOTAL[String(v[i][2]).trim()] !== undefined) { sc.deleteRow(i + 2); removed++; }
+  }
+  var rows = Object.keys(TOTAL).map(function (k) { return { sku: k, count: TOTAL[k], calc: 0 }; });
+  var res = saveStockCount_({ date: DATE, loc: 'GB', rows: rows }, { email: 'WK49 report import' });
+  Logger.log('SKUs added: ' + addSku.length + ' · GB counts written: ' + (res.saved || 0) + (removed ? ' (replaced ' + removed + ')' : '') + ' (total ' +
+    Object.keys(TOTAL).reduce(function (a, k) { return a + TOTAL[k]; }, 0) + ' units)');
 }

@@ -216,7 +216,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v6.3.1 · 2026-12-07"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.3.2 · 2026-12-08"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -2534,8 +2534,9 @@ function UploadCard(){
    A booking (vessel / flight + actual ETA) replaces the lead-time estimate for that shipment.
    Sales: past weeks = Weekly actuals (per product) split by SKU mix; this week on = FCST (per product) split into days.
    Opening stock = the latest stock count before the first week shown; a count inside the window resets that week. */
-const STOCK={ sku:[{sku:"MX7 Socket",product:"mx7",hq:"Socket",active:true},{sku:"MX7 5m",product:"mx7",hq:"Cable 5m",active:true},
-  {sku:"MX7 7.5m",product:"mx7",hq:"Cable 7.5m",active:true},{sku:"MX Pro 22kW",product:"mxpro",hq:"MX Pro",active:true}],
+const STOCK={ sku:[{sku:"EQ7 4m",product:"mx7",hq:"EQ7 4M",active:true},{sku:"EQ7 7m",product:"mx7",hq:"EQ7 7M",active:true},
+  {sku:"MX7 Socket",product:"mx7",hq:"Socket",active:true},{sku:"MX7 5m",product:"mx7",hq:"Cable 5m",active:true},{sku:"MX7 7.5m",product:"mx7",hq:"Cable 7.5m",active:true},
+  {sku:"EQ Pro 7kW",product:"mxpro",hq:"EQ Pro 7kW",active:true},{sku:"EQ Pro 22kW",product:"mxpro",hq:"EQ Pro 22kW",active:true},{sku:"MX Pro 22kW",product:"mxpro",hq:"MX Pro",active:true}],
   plan:{}, ship:{}, counts:[], cfg:{sea:9,air:1,port:1,safety:10}, loaded:false };
 let STOCK_VER=0; const stockSubs=new Set();
 function bumpStock(){ STOCK_VER++; stockSubs.forEach(f=>f(STOCK_VER)); }
@@ -2615,8 +2616,9 @@ function stockModel(W){
       const up=(a,i)=>{ if(!a[i]||rank[st]>rank[a[i]]) a[i]=st; };
       if(x.eta>=0&&x.eta<STK_NW){ r.eta[x.eta]+=q; up(r.etaSt,x.eta); } if(x.del>=0&&x.del<STK_NW){ r.del[x.del]+=q; up(r.delSt,x.del); } });
     // opening: latest count before the window
-    const before=(loc)=>{ const c=STOCK.counts.filter(c=>c.sku===s.sku&&c.loc===loc&&new Date(c.date+"T00:00:00")<W.start).sort((a,b)=>b.date.localeCompare(a.date))[0]; return c?c.count:0; };
-    let gb=before("GB"), kr=before("KR");
+    const before=(loc)=>{ const c=STOCK.counts.filter(c=>c.sku===s.sku&&c.loc===loc&&new Date(c.date+"T00:00:00")<W.start).sort((a,b)=>b.date.localeCompare(a.date))[0]; return c?c.count:null; };
+    // stock is only known from the first count on; before that the weeks show "—"
+    let gb=before("GB"), kr=before("KR"), gbK=gb!=null, krK=kr!=null; gb=gb||0; kr=kr||0;
     let tr=S.filter(x=>x.etd<0&&x.del>=0).reduce((a,x)=>a+(x.lines[s.sku]||0),0);
     const sh=share[s.sku]||0;
     for(let i=0;i<STK_NW;i++){
@@ -2624,11 +2626,11 @@ function stockModel(W){
       const p=STOCK.plan[s.sku+"|prod|"+key]||0, a=STOCK.plan[s.sku+"|air|"+key]||0, v=STOCK.plan[s.sku+"|sea|"+key]||0;
       const sl = i<W.NOW ? Math.round(((wkSales[s.product]||[])[i]||0)*sh) : Math.round(fcWeek(s.product,W.weeks[i])*sh);
       kr+=p-a-v; tr+=a+v-r.del[i]; gb+=r.del[i]-sl;
-      STOCK.counts.forEach(c=>{ if(c.sku!==s.sku) return; const ci=W.idx(new Date(c.date+"T00:00:00")); if(ci===i){ if(c.loc==="GB") gb=c.count; else kr=c.count; } });
-      r.prod.push(p); r.air.push(a); r.sea.push(v); r.sales.push(sl); r.gb.push(gb); r.kr.push(kr); r.tr.push(tr);
+      STOCK.counts.forEach(c=>{ if(c.sku!==s.sku) return; const ci=W.idx(new Date(c.date+"T00:00:00")); if(ci===i){ if(c.loc==="GB"){ gb=c.count; gbK=true; } else { kr=c.count; krK=true; } } });
+      r.prod.push(p); r.air.push(a); r.sea.push(v); r.sales.push(sl); r.gb.push(gbK?gb:null); r.kr.push(krK?kr:null); r.tr.push(tr);
     }
-    for(let i=0;i<STK_NW;i++){ const nx=r.sales.slice(i+1,i+9); const src=nx.length?nx:r.sales.slice(-1); const av=src.reduce((x,y)=>x+y,0)/Math.max(1,src.length); r.cov.push(av?r.gb[i]/av:99); }
-    r.out=r.gb.findIndex((v,i)=>i>=W.NOW&&v<0); r.low=r.cov.findIndex((v,i)=>i>=W.NOW&&v<cfg.safety); r.krNeg=r.kr.findIndex((v,i)=>i>=W.NOW&&v<0);
+    for(let i=0;i<STK_NW;i++){ const nx=r.sales.slice(i+1,i+9); const src=nx.length?nx:r.sales.slice(-1); const av=src.reduce((x,y)=>x+y,0)/Math.max(1,src.length); r.cov.push(r.gb[i]==null?99:av?r.gb[i]/av:99); }
+    r.out=r.gb.findIndex((v,i)=>i>=W.NOW&&v!=null&&v<0); r.low=r.cov.findIndex((v,i)=>i>=W.NOW&&v<cfg.safety); r.krNeg=r.kr.findIndex((v,i)=>i>=W.NOW&&v!=null&&v<0);
     M[s.sku]=r; });
   return {S,M,act,share};
 }
@@ -2652,7 +2654,7 @@ function StockTab({user}){
   const saved=STOCK.plan; STOCK.plan=Object.assign({},saved); Object.entries(draft).forEach(([k,v])=>{ if(v) STOCK.plan[k]=v; else delete STOCK.plan[k]; });
   const {S,M,act}=stockModel(W); STOCK.plan=saved;
   const SKUS=act, sel=skuSel&&M[skuSel]?skuSel:(SKUS[0]&&SKUS[0].sku);
-  const cfg=STOCK.cfg, LT=cfg, fmt=n=>Math.round(n).toLocaleString("en-GB");
+  const cfg=STOCK.cfg, LT=cfg, fmt=n=>n==null?"—":Math.round(n).toLocaleString("en-GB");
   const cls=i=>i===NOW?"stk-now":i<NOW?"stk-past":"";
   const last=NOW-1, dirty=Object.keys(draft).length;
   const tabs=[["ov","Overview"],["wk","Weekly plan"],["sh","Shipments"],["pl","Production plan"]].concat(edit?[["ct","Stock count"],["set","Settings"]]:[]);
@@ -2693,7 +2695,10 @@ function StockTab({user}){
   const wkAt=i=> i>=0&&i<STK_NW ? W.weeks[i] : (()=>{ const d=new Date(W.start); d.setDate(d.getDate()+7*i); return d; })();
   const warn=[];
   SKUS.forEach(s=>{ const m=M[s.sku];
-    if(m.out>=0) warn.push(s.sku+": GB stock runs out in "+wkLblY(W.weeks[m.out])+" (short "+fmt(-m.gb[m.out])+"). A vessel leaving now reaches our warehouse in "+wkLblY(wkAt(NOW+LT.sea+LT.port))+" — only air ("+(LT.air+LT.port)+" wks) can fill the gap.");
+    if(m.out>=0){ const seaBy=NOW+LT.sea+LT.port, lastSeaEtd=m.out-LT.sea-LT.port;
+      warn.push(s.sku+": GB stock runs out in "+wkLblY(W.weeks[m.out])+" (short "+fmt(-m.gb[m.out])+"). "+(m.out<seaBy
+        ? "A vessel leaving now reaches our warehouse only in "+wkLblY(wkAt(seaBy))+" — only air ("+(LT.air+LT.port)+" wks) can fill the gap."
+        : "A vessel must leave Korea by "+wkLblY(wkAt(lastSeaEtd))+" to arrive in time (air: by "+wkLblY(wkAt(m.out-LT.air-LT.port))+").")); }
     if(!limited && m.krNeg>=0) warn.push(s.sku+": KR factory stock goes below zero in "+wkLblY(W.weeks[m.krNeg])+" ("+fmt(m.kr[m.krNeg])+") — more is planned to ship than produced by then."); });
   const lows=SKUS.filter(s=>M[s.sku].out<0&&M[s.sku].low>=0).map(s=>s.sku+" from "+wkLblY(W.weeks[M[s.sku].low]));
   if(lows.length) warn.push("Below "+cfg.safety+" weeks of GB cover: "+lows.join(" · ")+".");
@@ -2701,11 +2706,11 @@ function StockTab({user}){
 
   /* ---- overview ---- */
   const Overview=()=>{
-    const sum=k=>SKUS.reduce((a,s)=>a+M[s.sku][k][last],0), gb=sum("gb"), kr=sum("kr"), tr=sum("tr");
+    const sum=k=>SKUS.some(s=>M[s.sku][k][last]!=null)?SKUS.reduce((a,s)=>a+(M[s.sku][k][last]||0),0):null, gb=sum("gb"), kr=sum("kr"), tr=sum("tr")||0;
     const av=SKUS.reduce((a,s)=>a+M[s.sku].sales.slice(NOW,NOW+8).reduce((x,y)=>x+y,0),0)/8;
     const up=S.filter(x=>x.del>=NOW).sort((a,b)=>a.del-b.del), nx=up[0];
     const outs=SKUS.filter(s=>M[s.sku].out>=0), risk=SKUS.filter(s=>M[s.sku].out>=0||M[s.sku].low>=0);
-    const tiles=[["GB warehouse",fmt(gb),(av?(gb/av).toFixed(1):"—")+" weeks of cover"],["KR factory",fmt(kr),"produced, not yet shipped"],["In transit",fmt(tr),"ETD done, not yet in our warehouse"],
+    const tiles=[["GB warehouse",fmt(gb),gb==null?"no stock count yet":(av?(gb/av).toFixed(1):"—")+" weeks of cover"],["KR factory",fmt(kr),kr==null?"no KR count yet":"produced, not yet shipped"],["In transit",fmt(tr),"ETD done, not yet in our warehouse"],
       ["Next delivery",nx?wkLblY(wkAt(nx.del)):"—",nx?(nx.mode==="Sea"?"Vessel ":"Air ")+(nx.ref||"(not booked)")+" · "+fmt(Object.values(nx.lines).reduce((a,b)=>a+b,0))+" units":"nothing planned"],
       ["SKUs at risk",String(risk.length),outs.length?outs.length+" run out: "+outs.map(s=>s.sku).join(", "):"below "+cfg.safety+"-week safety stock"]];
     const show=limited?[0,3,4]:[0,1,2,3,4];
@@ -2728,7 +2733,7 @@ function StockTab({user}){
           h("tbody",null, SKUS.map(s=>{ const m=M[s.sku], nd=S.filter(x=>x.lines[s.sku]&&x.del>=NOW).sort((a,b)=>a.del-b.del)[0];
             const cov=m.cov[last]>=99?"—":m.cov[last].toFixed(1);
             return limited ? h("tr",{key:s.sku},h("td",null,s.sku),h("td",null,fmt(m.gb[last])),h("td",null,cov),h("td",null,nd?wkLblY(wkAt(nd.del))+" · "+fmt(nd.lines[s.sku]):"—"),h("td",null,status(m)))
-              : h("tr",{key:s.sku},h("td",null,s.sku),h("td",null,fmt(m.kr[last])),h("td",null,fmt(m.tr[last])),h("td",null,h("b",null,fmt(m.gb[last]))),h("td",null,fmt(m.kr[last]+m.tr[last]+m.gb[last])),h("td",null,cov),h("td",null,status(m))); }))))),
+              : h("tr",{key:s.sku},h("td",null,s.sku),h("td",null,fmt(m.kr[last])),h("td",null,fmt(m.tr[last])),h("td",null,h("b",null,fmt(m.gb[last]))),h("td",null,fmt((m.kr[last]||0)+(m.tr[last]||0)+(m.gb[last]||0))),h("td",null,cov),h("td",null,status(m))); }))))),
       h("div",{className:"stk-g2"},
         h("div",{className:"card"}, h("h3",null,"UK stock — next 14 weeks"), h("div",{className:"csub"},"Projected end-of-week UK stock (all SKUs) against the safety-stock line. Hover a bar for the number."),
           h("svg",{viewBox:"0 0 "+Wd+" "+Hd,width:"100%",role:"img","aria-label":"Projected GB stock by week"},
@@ -2897,6 +2902,8 @@ function StockTab({user}){
         if(sub==="pl"&&k!=="pl"&&dirty&&!confirm(dirty+" plan cells are not saved yet. Leave this view anyway? (They stay until you leave Stock.)")) return; setSub(k); }},n))),
       h("span",{className:"muted",style:{fontSize:12}}, (edit?"Stock: edit":"Stock: view only")+" · "+SKUS.length+" SKUs · "+wkLblY(W.weeks[0])+" – "+wkLblY(W.weeks[STK_NW-1]))),
     !STOCK.loaded && LOAD_STATE==="live" ? h("div",{className:"stk-warn",style:{marginBottom:12}},"The Apps Script has no Stock data yet — install Code.gs v6.3 to save the plan.") : null,
+    STOCK.loaded && !STOCK.counts.some(c=>c.loc==="KR") && STOCK.counts.length ? h("div",{className:"stk-warn",style:{marginBottom:12,background:"var(--warn-bg)",color:"var(--warn)"}},
+      "GB stock is counted; KR factory stock has no count yet, so KR shows — . "+(edit?"Enter it in Stock count (KR factory) to see KR stock and the 'not enough in Korea' check.":"")) : null,
     STOCK.loaded && !STOCK.counts.length ? h("div",{className:"stk-warn",style:{marginBottom:12,background:"var(--warn-bg)",color:"var(--warn)"}},
       "No stock count yet, so every stock starts from 0. "+(edit?"Enter the current GB warehouse and KR factory stock in Stock count — they become the opening stock.":"Ask the person with Stock edit rights to enter the first stock count.")) : null,
     sub==="ov"?Overview():sub==="wk"?Weekly():sub==="sh"?Ships():sub==="pl"?Grid():sub==="ct"?Count():Settings());

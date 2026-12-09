@@ -217,7 +217,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v6.3.9 · 2026-12-09"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.3.10 · 2026-12-09"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -1455,11 +1455,17 @@ function SalesTab({user,year}){
   const ytdAc=ytd(tot.ac), ytdBp=ytd(tot.bp), ytdFc=ytd(tot.fc);
   const cMax=Math.max(1,...MONTHS.map((_,i)=>Math.max(tot.bp[i],tot.fc[i],tot.ac[i])));
 
+  // Actual + FCST: past months = Actual, this month on = FCST (or Actual if already higher), per customer then summed
+  const fcFrom = +year<CUR_YEAR ? 12 : +year>CUR_YEAR ? 0 : CUR_MONTH;
+  const comb = r => { const a=pv(r,"ac"), f=pv(r,"fc"); return MONTHS.map((_,i)=> i<fcFrom ? (a[i]||0) : Math.max(a[i]||0, f[i]||0)); };
+  const fy = arr => arr.reduce((x,y)=>x+(y||0),0);
   const line=(label,arr,cls)=>h("tr",{className:cls||""},
-    h("td",{style:{paddingLeft:"22px",color:cls==="ac"?"var(--warn)":cls==="fc"?"var(--blue)":"var(--muted)"}},label),
-    MONTHS.map((_,i)=>h("td",{key:i,className:"tnum",style:i===m?{background:"var(--azure-soft)",fontWeight:600}:null},
+    h("td",{style:{paddingLeft:"22px",color:cls==="ac"?"var(--warn)":cls==="fc"?"var(--blue)":cls==="af"?"var(--azure)":"var(--muted)",fontWeight:cls==="af"?700:400}},label),
+    MONTHS.map((_,i)=>h("td",{key:i,className:"tnum",style:Object.assign({},i===m?{background:"var(--azure-soft)",fontWeight:600}:{},
+        cls==="af"?{fontWeight:700,color:i>=fcFrom?"var(--azure)":"var(--ink)"}:{})},
       arr[i]?fmt(arr[i]):"–")),
-    h("td",{className:"tnum",style:{fontWeight:600}}, fmt(ytd(arr)))
+    h("td",{className:"tnum",style:{fontWeight:600}}, fmt(ytd(arr))),
+    h("td",{className:"tnum",style:{fontWeight:600}}, fmt(fy(arr)))
   );
 
   return h("div",null,
@@ -1534,36 +1540,43 @@ function SalesTab({user,year}){
     h("div",{className:"card",style:{padding:0,overflow:"hidden"}},
       h("div",{style:{padding:"13px 16px"}},
         h("h3",null,"Monthly BP / FCST / Actual by segment"),
-        h("div",{className:"csub",style:{margin:0}},"Each segment shows three lines — Business Plan (active version), "+(fromDm?"Forecast":"Forecast from the FCST tab (Live / Contract / Awarded; next month fixed after the first weekend)")+", Actual. "+MONTHS[m]+" highlighted.")),
+        h("div",{className:"csub",style:{margin:0}},"Each segment shows three lines — Business Plan (active version), "+(fromDm?"Forecast":"Forecast from the FCST tab (Live / Contract / Awarded; next month fixed after the first weekend)")+", Actual, and Actual + FCST (past months Actual, "+(fcFrom<12?MONTHS[Math.min(fcFrom,11)].slice(0,3)+" on FCST":"all Actual")+"). Units / Revenue £ switch at the top. "+MONTHS[m]+" highlighted.")),
       h("div",{className:"tbl-wrap"},
         h("table",null,
           h("thead",null,h("tr",null,
             h("th",null,"Segment / line"),
             MONTHS.map((mm,i)=>h("th",{key:i}, mm)),
-            h("th",null,"YTD"))),
+            h("th",null,"YTD"),
+            h("th",{"data-tip":"Full year (Jan–Dec). For Actual + FCST this is the expected year-end landing."},"FY"))),
           h("tbody",null,
             // which segments to show: a rep sees only their own; a manager sees all in scope
             (role==="rep" ? [channel] : (chFilter==="all"?CHANNELS:[chFilter]))
               .map(seg=>{
                 const segRows = rows.filter(r=>r.ch===seg);
-                const sbp=segBp(seg,segRows), sfc=Array(12).fill(0), sac=Array(12).fill(0);
+                const sbp=segBp(seg,segRows), sfc=Array(12).fill(0), sac=Array(12).fill(0), saf=Array(12).fill(0);
                 if(!segRows.length && !sbp.some(v=>v)) return null;
-                segRows.forEach(r=>MONTHS.forEach((_,i)=>{sfc[i]+=pv(r,"fc")[i];sac[i]+=pv(r,"ac")[i];}));
+                segRows.forEach(r=>{ const c=comb(r); MONTHS.forEach((_,i)=>{sfc[i]+=pv(r,"fc")[i];sac[i]+=pv(r,"ac")[i];saf[i]+=c[i];}); });
                 return [
                   h("tr",{className:"grp",key:"g"+seg},
                     h("td",null, h("span",{style:{display:"inline-block",width:8,height:8,borderRadius:"50%",background:CH_COLOR[seg]||"var(--indigo)",marginRight:7}}),
                       seg, h("span",{style:{marginLeft:8,fontSize:10,color:"var(--muted)",fontWeight:400}}, segRows.length+" customer"+(segRows.length!==1?"s":""))),
-                    MONTHS.map((_,i)=>h("td",{key:i})), h("td",null)),
+                    MONTHS.map((_,i)=>h("td",{key:i})), h("td",null), h("td",null)),
                   line("BP",sbp,"bp"),
                   line(fcLabel,sfc,"fc"),
                   line("Actual",sac,"ac"),
+                  line("Actual + FCST",saf,"af"),
                 ];
               }).filter(Boolean),
             // overall total across all shown segments (Actual)
             h("tr",{className:"tot",key:"tot"},
               h("td",null,"Total Actual"),
               MONTHS.map((_,i)=>h("td",{key:i,className:"tnum"}, tot.ac[i]?fmt(tot.ac[i]):"–")),
-              h("td",{className:"tnum"}, fmt(ytd(tot.ac))))
+              h("td",{className:"tnum"}, fmt(ytd(tot.ac))), h("td",{className:"tnum"}, fmt(fy(tot.ac)))),
+            (()=>{ const taf=Array(12).fill(0); rows.filter(r=>role==="rep"||chFilter==="all"||r.ch===chFilter).forEach(r=>comb(r).forEach((v,i)=>taf[i]+=v));
+              return h("tr",{className:"tot",key:"totaf"},
+                h("td",null,"Total Actual + FCST"),
+                MONTHS.map((_,i)=>h("td",{key:i,className:"tnum"}, taf[i]?fmt(taf[i]):"–")),
+                h("td",{className:"tnum"}, fmt(ytd(taf))), h("td",{className:"tnum"}, fmt(fy(taf)))); })()
           ))),
     ),
     h(BranchTable,{user,year})

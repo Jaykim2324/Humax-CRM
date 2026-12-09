@@ -181,6 +181,7 @@
   .stk-btn.sec{background:var(--surface-2);color:var(--ink);border:1px solid var(--line-strong)}
   .stk-paste{width:100%;min-height:80px;border:1px solid var(--line-strong);border-radius:8px;padding:8px;background:var(--surface);color:var(--ink);font:12px ui-monospace,Menlo,monospace}
   .stk-scroll{overflow-x:auto}
+  .bt-fc{color:var(--muted);font-weight:400;font-size:.88em}
   .stk-legend{display:flex;gap:16px;flex-wrap:wrap;align-items:center;font-size:12.5px;color:var(--muted);margin-top:6px}
   .stk-legend i{display:inline-block;width:14px;height:14px;border-radius:50%;margin-right:6px;vertical-align:-2px}
   table.stk-grid{font-size:12px} table.stk-grid th,table.stk-grid td{padding:5px 7px}
@@ -216,7 +217,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v6.3.5 · 2026-12-09"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.3.6 · 2026-12-09"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -1568,6 +1569,16 @@ function BranchTable({user,year}){
   const [seg,setSeg]=useState(role==="rep"?channel:"all");
   const [prod,setProd]=useState("All");
   const [closed,setClosed]=useState({});
+  const [view,setView]=useState("ac"); // ac = Actual · acfc = Actual + FCST side by side
+  usePipe();
+  const withFc=view==="acfc";
+  // FCST by customer — same source as the segment table above: 2026 = monthly forecast by customer, 2027+ = FCST tab deals
+  const fcMap={};
+  if(withFc){ const z=()=>Array(12).fill(0), add=(c,ch,arr)=>{ const k=c+"||"+ch; const a=fcMap[k]=fcMap[k]||{c,ch,m:z()}; arr.forEach((v,i)=>a.m[i]+=v||0); };
+    if(FC_FROM_DM(year)){ if(prod!=="MX Pro") custFor(year).forEach(r=>{ if((role!=="rep"||r.ch===channel)&&(seg==="all"||r.ch===seg)) add(r.c,r.ch,r.fc||z()); }); }
+    else pipeFor(year).filter(d=>FC_STAGES.indexOf(normStage(d.stage))>=0 && (role!=="rep"||d.ch===channel) && (seg==="all"||d.ch===seg)).forEach(d=>{
+      const a=(d.m&&d.m.mx7)||z(), b=(d.m&&d.m.mxpro)||z();
+      add(d.c,d.ch, MONTHS.map((_,i)=> prod==="MX7"?a[i]||0 : prod==="MX Pro"?b[i]||0 : (a[i]||0)+(b[i]||0))); }); }
   const L=(WEEKLY[String(year)]||[]).filter(w=>w.units>0 && w.we.slice(0,4)===String(year)
     && (role!=="rep"||w.ch===channel) && (seg==="all"||w.ch===seg)
     && (prod==="All"||w.product===(prod==="MX Pro"?"mxpro":"mx7")));
@@ -1577,30 +1588,39 @@ function BranchTable({user,year}){
     g.m[mi]+=w.units;
     if(isBranchCust(w.c,w.ch)){ const bn=w.b||"(branch not set)"; (g.br[bn]=g.br[bn]||Array(12).fill(0))[mi]+=w.units; } });
   const tot=a=>a.reduce((x,y)=>x+y,0);
-  const list=Object.values(groups).sort((a,b)=>tot(b.m)-tot(a.m));
-  const grand=Array(12).fill(0); list.forEach(g=>g.m.forEach((v,i)=>grand[i]+=v));
+  if(withFc) Object.values(fcMap).forEach(f=>{ const k=f.c+"||"+f.ch; if(!groups[k] && tot(f.m)) groups[k]={c:f.c,ch:f.ch,m:Array(12).fill(0),br:{}}; });
+  Object.entries(groups).forEach(([k,g])=>{ g.f=withFc&&fcMap[k]?fcMap[k].m:Array(12).fill(0); });
+  const list=Object.values(groups).sort((a,b)=>(tot(b.m)+tot(b.f))-(tot(a.m)+tot(a.f)));
+  const grand=Array(12).fill(0), grandF=Array(12).fill(0); list.forEach(g=>{ g.m.forEach((v,i)=>grand[i]+=v); g.f.forEach((v,i)=>grandF[i]+=v); });
   const nBr=list.reduce((a,g)=>a+Object.keys(g.br).length,0);
-  const cells=(arr,bold)=>MONTHS.map((_,i)=>h("td",{key:i,className:"tnum",style:{textAlign:"right",fontWeight:bold?700:400,color:arr[i]?"var(--ink)":"var(--faint)"}}, arr[i]||"–"))
-    .concat([h("td",{key:"t",className:"tnum",style:{textAlign:"right",fontWeight:700}}, tot(arr)||"–")]);
+  const cells=(arr,bold,fc)=>MONTHS.map((_,i)=>h("td",{key:i,className:"tnum",style:{textAlign:"right",fontWeight:bold?700:400,color:arr[i]||(fc&&fc[i])?"var(--ink)":"var(--faint)",whiteSpace:"nowrap"}},
+        fc ? h(React.Fragment,null, arr[i]||"–", h("span",{className:"bt-fc"}," / "+(fc[i]||"–"))) : (arr[i]||"–")))
+    .concat([h("td",{key:"t",className:"tnum",style:{textAlign:"right",fontWeight:700,whiteSpace:"nowrap"}},
+        fc ? h(React.Fragment,null, tot(arr)||"–", h("span",{className:"bt-fc"}," / "+(tot(fc)||"–"))) : (tot(arr)||"–"))]);
   const download=()=>{
     const q=v=>'"'+String(v).replace(/"/g,'""')+'"';
-    const out=[["Customer","Branch","Segment"].concat(MONTHS.map(m=>m.slice(0,3))).concat(["Total"])];
-    list.forEach(g=>{ out.push([g.c,"",g.ch].concat(g.m).concat([tot(g.m)]));
-      Object.entries(g.br).sort((a,b)=>tot(b[1])-tot(a[1])).forEach(([bn,a])=>out.push([g.c,bn,g.ch].concat(a).concat([tot(a)]))); });
-    out.push(["Grand Total","",""].concat(grand).concat([tot(grand)]));
+    const mix=(a,f)=> withFc ? a.flatMap((v,i)=>[v,f[i]]).concat([tot(a),tot(f)]) : a.concat([tot(a)]);
+    const hdr= withFc ? MONTHS.flatMap(m=>[m.slice(0,3)+" Actual",m.slice(0,3)+" FCST"]).concat(["Total Actual","Total FCST"]) : MONTHS.map(m=>m.slice(0,3)).concat(["Total"]);
+    const out=[["Customer","Branch","Segment"].concat(hdr)];
+    list.forEach(g=>{ out.push([g.c,"",g.ch].concat(mix(g.m,g.f)));
+      Object.entries(g.br).sort((a,b)=>tot(b[1])-tot(a[1])).forEach(([bn,a])=>out.push([g.c,bn,g.ch].concat(mix(a,Array(12).fill(""))))); });
+    out.push(["Grand Total","",""].concat(mix(grand,grandF)));
     const blob=new Blob(["\ufeff"+out.map(r=>r.map(q).join(",")).join("\r\n")],{type:"text/csv;charset=utf-8"});
     const a=document.createElement("a"); a.href=URL.createObjectURL(blob);
-    a.download="Actual_by_branch_"+year+(seg==="all"?"":"_"+seg.replace(/\W+/g,""))+(prod==="All"?"":"_"+prod.replace(/\s/g,""))+".csv";
+    a.download=(withFc?"Actual_FCST_by_branch_":"Actual_by_branch_")+year+(seg==="all"?"":"_"+seg.replace(/\W+/g,""))+(prod==="All"?"":"_"+prod.replace(/\s/g,""))+".csv";
     document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),1000);
   };
   return h("div",{className:"card",style:{marginTop:16}},
     h("div",{style:{padding:"13px 16px",display:"flex",flexWrap:"wrap",gap:10,alignItems:"center"}},
       h("div",null,
-        h("h3",{style:{margin:0}},"Actual by customer / branch (units) — "+year),
-        h("div",{className:"csub",style:{margin:0}}, list.length+" customers · "+nBr+" branches with sales · from weekly actuals · click a customer to fold its branches")),
+        h("h3",{style:{margin:0}},(withFc?"Actual / FCST":"Actual")+" by customer / branch (units) — "+year),
+        h("div",{className:"csub",style:{margin:0}}, withFc
+          ? "Each month shows Actual / FCST · FCST by customer (same as the table above) · branches show Actual only · click a customer to fold its branches"
+          : list.length+" customers · "+nBr+" branches with sales · from weekly actuals · click a customer to fold its branches")),
       h("div",{style:{marginLeft:"auto",display:"flex",gap:10,alignItems:"center",flexWrap:"wrap"}},
         role!=="rep"? h("select",{value:seg,onChange:e=>setSeg(e.target.value),"aria-label":"Segment"},
           h("option",{value:"all"},"All segments"), CHANNELS.map(c=>h("option",{key:c,value:c},c))):null,
+        h("div",{className:"seg"}, [["ac","Actual"],["acfc","Actual + FCST"]].map(([k,n])=>h("button",{key:k,className:view===k?"on":"",onClick:()=>setView(k)},n))),
         h("div",{className:"seg"}, ["All","MX7","MX Pro"].map(x=>h("button",{key:x,className:prod===x?"on":"",onClick:()=>setProd(x)},x))),
         h("button",{className:"btn",onClick:download},"Download (Excel CSV)"))),
     h("div",{className:"tbl-wrap"},
@@ -1616,10 +1636,10 @@ function BranchTable({user,year}){
               h("tr",{className:"grp",style:{cursor:brs.length?"pointer":"default"},onClick:()=>brs.length&&setClosed(x=>({...x,[k]:open}))},
                 h("td",{style:{fontWeight:700}}, brs.length?(open?"▾ ":"▸ "):"", g.c, h("span",{style:{fontWeight:400,fontSize:11,color:"var(--muted)",marginLeft:6}},g.ch)),
                 h("td",{style:{fontSize:11,color:"var(--muted)",textAlign:"left"}}, brs.length? brs.length+" branch"+(brs.length>1?"es":"") : ""),
-                cells(g.m,true)),
+                cells(g.m,true,withFc?g.f:null)),
               open? brs.map(([bn,a])=>h("tr",{key:bn}, h("td",null,""), h("td",{style:{textAlign:"left"}},bn), cells(a,false))) : null);
           }) : h("tr",null,h("td",{colSpan:15,style:{padding:18,textAlign:"center",color:"var(--muted)"}},"No weekly actuals for "+year+" in this view.")),
-          h("tr",{className:"tot"}, h("td",null,"Grand Total"), h("td",null,""), cells(grand,true))))));
+          h("tr",{className:"tot"}, h("td",null,"Grand Total"), h("td",null,""), cells(grand,true,withFc?grandF:null))))));
 }
 
 /* ============================== PIPELINE (stage only) ============================== */

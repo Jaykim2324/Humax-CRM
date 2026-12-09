@@ -216,7 +216,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v6.3.3 · 2026-12-09"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.3.4 · 2026-12-09"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -649,6 +649,16 @@ const SALES_BY_YEAR = {};
 // Units by customer × model SKU (Weekly Sales Report WK48, Jan–Nov 2026). Months not in here show as "SKU not recorded".
 const SKU_BY_YEAR = {"2026":[{"c":"CEF","ch":"Retail","sku":"MX7 7.5m","ac":[0,0,0,0,0,8,0,0,4,0,0,0]},{"c":"CEF","ch":"Retail","sku":"MX7 5m","ac":[1,0,0,1,1,4,0,1,3,0,1,0]},{"c":"CEF","ch":"Retail","sku":"MX7 Socket","ac":[0,0,1,0,3,14,0,0,3,0,0,0]},{"c":"Yesss","ch":"Retail","sku":"MX7 7.5m","ac":[2,1,5,1,6,1,5,0,2,2,2,0]},{"c":"Yesss","ch":"Retail","sku":"MX7 5m","ac":[4,1,9,4,3,6,3,0,5,0,0,0]},{"c":"Yesss","ch":"Retail","sku":"MX7 Socket","ac":[6,7,20,3,9,0,4,0,3,0,0,0]},{"c":"Kelvelec","ch":"Retail","sku":"EQ7 4m","ac":[0,0,0,0,0,1,0,0,1,0,0,0]},{"c":"Kelvelec","ch":"Retail","sku":"EQ7 7m","ac":[2,2,0,4,2,1,0,0,3,1,0,0]},{"c":"Kelvelec","ch":"Retail","sku":"MX7 7.5m","ac":[0,0,0,0,0,0,0,0,0,4,4,0]},{"c":"Kelvelec","ch":"Retail","sku":"MX7 Socket","ac":[0,0,0,0,0,0,10,0,0,0,0,0]},{"c":"Stearn","ch":"Retail","sku":"MX7 7.5m","ac":[0,0,0,16,6,0,2,0,0,6,0,0]},{"c":"Stearn","ch":"Retail","sku":"MX7 5m","ac":[0,0,0,16,6,0,4,0,0,5,0,0]},{"c":"Stearn","ch":"Retail","sku":"MX7 Socket","ac":[0,0,0,16,6,0,0,0,7,12,0,0]},{"c":"Argos","ch":"eCommerce","sku":"EQ7 4m","ac":[0,0,0,0,1,1,2,1,0,0,0,0]},{"c":"Argos","ch":"eCommerce","sku":"EQ7 7m","ac":[0,0,0,0,0,0,0,0,0,0,1,0]},{"c":"Argos","ch":"eCommerce","sku":"MX7 7.5m","ac":[0,0,0,0,0,1,1,1,3,0,1,0]},{"c":"Argos","ch":"eCommerce","sku":"MX7 5m","ac":[0,0,0,0,0,0,0,1,0,0,0,0]},{"c":"Argos","ch":"eCommerce","sku":"MX7 Socket","ac":[0,0,0,0,0,0,2,0,1,0,1,0]},{"c":"Humax Direct (online)","ch":"eCommerce","sku":"EQ7 4m","ac":[0,1,0,0,0,0,0,0,0,0,0,0]},{"c":"Humax Direct (online)","ch":"eCommerce","sku":"MX7 7.5m","ac":[1,2,0,2,0,0,2,1,1,1,2,0]},{"c":"Humax Direct (online)","ch":"eCommerce","sku":"MX7 5m","ac":[2,0,1,0,1,0,0,1,1,0,0,0]},{"c":"Humax Direct (online)","ch":"eCommerce","sku":"MX7 Socket","ac":[2,0,1,1,4,0,0,1,0,0,0,0]},{"c":"BYD Harmony","ch":"Automotive","sku":"MX7 7.5m","ac":[0,0,0,2,9,5,9,2,3,3,2,0]},{"c":"BYD Harmony","ch":"Automotive","sku":"MX7 5m","ac":[0,0,0,4,3,5,3,5,1,1,0,0]},{"c":"BYD Harmony","ch":"Automotive","sku":"MX7 Socket","ac":[0,0,0,8,5,13,5,4,2,3,1,0]},{"c":"ChargedEV","ch":"Automotive","sku":"MX7 7.5m","ac":[5,3,0,0,0,7,0,0,0,0,0,0]},{"c":"TGB-OCS (Toyota)","ch":"Automotive","sku":"MX7 7.5m","ac":[0,0,0,0,0,0,0,0,0,0,8,0]},{"c":"ChargedEV","ch":"Automotive","sku":"MX7 5m","ac":[18,0,0,0,0,0,0,0,0,0,0,0]},{"c":"TGB-OCS (Toyota)","ch":"Automotive","sku":"MX7 5m","ac":[0,0,0,0,0,0,0,0,0,0,4,0]},{"c":"ChargedEV","ch":"Automotive","sku":"MX7 Socket","ac":[30,0,0,0,0,0,0,0,0,0,0,0]},{"c":"TGB-OCS (Toyota)","ch":"Automotive","sku":"MX7 Socket","ac":[0,0,0,0,0,0,0,0,0,0,38,0]}]};
 const DEMO_SALES = new Set(["Yesss|[21,9,10,27,31,53,70,88,19,22,0,0]","CEF|[1,0,1,1,4,26,0,1,10,25,0,0]","Argos|[0,1,2,3,5,2,5,2,0,1,0,0]","BYD Harmony|[53,3,0,20,54,44,108,126,29,31,0,0]","BYD CG|[0,0,0,0,25,25,25,0,0,0,0,0]","Novuna|[0,0,0,0,0,0,0,0,32,38,0,0]","ChargedEV|[30,3,0,0,0,7,0,0,10,20,0,0]","Online (reseller)|[0,0,2,1,3,2,3,2,5,5,0,0]","eCommerce store|[4,3,2,9,9,10,10,9,10,11,0,0]"]); // {2025:[...customers], 2026:[...], ...} filled at boot in LIVE mode
+/* Monthly FCST set from the sales team's "Likely" forecast (EV branch Forecast workbook, Weekly Report - Simon,
+   "Likely still to sell (Dec)": CEF 6 · YESSS 10 · Kelvelec + Stearn 34 · Argos 1 · CIH 0 · B2B 0 · Commercial 0 = 51).
+   Kelvelec + Stearn split 9 / 25 by their 2026 sales; customers not in that table = 0. Applied to the built-in and the Sheet data. */
+const FCST_LIKELY={ "2026-12":{"CEF":6,"Yesss":10,"Kelvelec":9,"Stearn":25,"Argos":1,"Humax Direct (online)":0,"BYD Harmony":0,"ChargedEV":0,"TGB-OCS (Toyota)":0} };
+function applyFcLikely(){
+  Object.entries(FCST_LIKELY).forEach(([key,map])=>{ const [yr,mm]=key.split("-"), mi=+mm-1;
+    const lists=[SALES_BY_YEAR[yr]].concat(yr===String(2026)?[SAMPLE.customers]:[]);
+    lists.forEach(L=>(L||[]).forEach(r=>{ if(map[r.c]!==undefined){ if(!r.fc) r.fc=Array(12).fill(0); r.fc[mi]=map[r.c]; } })); });
+}
+applyFcLikely();
 function custBase(year){
   const y = SALES_BY_YEAR[year] || SALES_BY_YEAR[String(year)];
   if(y && y.length) return y;
@@ -3565,6 +3575,7 @@ function showLoading(msg){ try{ var ov=document.getElementById("_loading")||docu
     ov.textContent=msg||"Loading from Google Sheet…"; if(!ov.parentNode) document.body.appendChild(ov); }catch(e){} }
 // after a successful read: extras, kept saves, removals, the automatic FCST snapshot
 async function afterLoad(){
+  applyFcLikely();
   if(LOAD_STATE==="live") await loadExtras();
   applyPending();
   syncPipeRemovals();

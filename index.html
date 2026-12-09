@@ -217,7 +217,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v6.3.10 · 2026-12-09"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.3.11 · 2026-12-09"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -658,9 +658,44 @@ const FCST_LIKELY={ "2026-12":{ "Argos":[1,"eCommerce"], "Yesss":[10,"Retail"], 
   "TGB-OCS (Toyota)":[50,"Automotive"], "NZHC - Electric Car Scheme":[5,"Automotive"],
   "CEF":[0,"Retail"], "Kelvelec":[0,"Retail"], "Humax Direct (online)":[0,"eCommerce"], "ChargedEV":[0,"Automotive"] } };
 // the same month on the FCST tab (deals): Confirmed PO + Likely mapped to the deal rows → 108; other FCST deals 0 that month (MX7)
-const FCST_LIKELY_DEALS={ "2026-12":{ "Toyota (OCS + ETC)":50, "Stearn/Wholesaler":30, "Yesss Electric":10, "BYD (Harmony)":12,
+const FCST_LIKELY_DEALS={ "2026-12":{ "Toyota (OCS + ETC)":50, "Stearn":30, "Yesss Electric":10, "BYD (Harmony)":12,
   "NZHC - Electric Car Scheme":5, "eCommerce and Retailer":1 } };
+/* Retail wholesalers are three deals, not one "Stearn/Wholesaler" (decision Dec 2026):
+   2026: the row is renamed "Stearn" (Yesss Electric and CEF already have their own rows).
+   2027+: its quantities are split by 2026 sales — Yesss 107 · Stearn + Kelvelec 137 · CEF 45 (of 289) — into
+   "Yesss Electric", "Stearn" and "CEF". Runs on every load until the split is saved to the Sheet (Pipeline → Save to Sheet). */
+const RETAIL_SPLIT=[["Yesss Electric",107],["CEF",45],["Stearn",137]]; // Stearn last: takes the rounding rest
+const SPLIT_PENDING=new Set();
+function splitRetailDeals(){
+  if(typeof PIPE_BY_YEAR==="undefined") return;
+  Object.keys(PIPE_BY_YEAR).forEach(yr=>{ const L=PIPE_BY_YEAR[yr]; if(!L) return;
+    const i=L.findIndex(d=>d.c==="Stearn/Wholesaler"&&d.ch==="Retail");
+    if(i<0){ // make sure the three Retail rows exist (2026 had Stearn only)
+      if(L.some(d=>d.c==="Stearn"&&d.ch==="Retail")){ let add=false;
+        RETAIL_SPLIT.forEach(([n])=>{ if(!L.some(d=>d.c===n&&d.ch==="Retail")){ L.push({c:n,ch:"Retail",stage:"Live",isNew:false,m:{mx7:Array(12).fill(0),mxpro:Array(12).fill(0)}}); add=true; } });
+        if(add) SPLIT_PENDING.add(yr); }
+      return; }
+    SPLIT_PENDING.add(yr);
+    const old=L[i], z=()=>Array(12).fill(0);
+    if(+yr<=2026){ if(!L.some(d=>d.c==="Stearn"&&d.ch==="Retail")) old.c="Stearn"; else L.splice(i,1);
+      RETAIL_SPLIT.forEach(([n])=>{ if(!L.some(d=>d.c===n&&d.ch==="Retail")) L.push({c:n,ch:"Retail",stage:old.stage,isNew:false,m:{mx7:Array(12).fill(0),mxpro:Array(12).fill(0)}}); }); }
+    else {
+      const tot=RETAIL_SPLIT.reduce((a,x)=>a+x[1],0), parts={};
+      ["mx7","mxpro"].forEach(p=>{ const src=(old.m&&old.m[p])||z();
+        src.forEach((v,mi)=>{ let rest=v||0; RETAIL_SPLIT.forEach(([n,w],k)=>{ const q= k===RETAIL_SPLIT.length-1 ? rest : Math.round((v||0)*w/tot); rest-=q;
+          ((parts[n]=parts[n]||{mx7:z(),mxpro:z()})[p])[mi]=q; }); }); });
+      L.splice(i,1);
+      RETAIL_SPLIT.forEach(([n])=>{ const ex=L.find(d=>d.c===n&&d.ch==="Retail");
+        const empty=ex && !["mx7","mxpro"].some(p=>((ex.m&&ex.m[p])||[]).some(v=>v));
+        if(!ex) L.push({c:n,ch:"Retail",stage:old.stage,isNew:false,m:parts[n]});
+        else if(empty){ ex.m=parts[n]; if(normStage(ex.stage)!=="Live"&&old.stage==="Live") ex.stage=old.stage; } });
+    }
+  });
+  try{ if(typeof ME!=="undefined" && ME && can("pipeline")) SPLIT_PENDING.forEach(yr=>markUnsaved("pipeline",yr)); }catch(e){}
+  try{ bumpPipe(); }catch(e){}
+}
 function applyFcLikely(){
+  splitRetailDeals();
   Object.entries(FCST_LIKELY_DEALS).forEach(([key,map])=>{ const [yr,mm]=key.split("-"), mi=+mm-1;
     if(typeof PIPE_BY_YEAR==="undefined" || !PIPE_BY_YEAR[yr]) return;
     PIPE_BY_YEAR[yr].forEach(d=>{ if(["Live","Contract","Awarded"].indexOf(normStage(d.stage))<0) return;
@@ -769,7 +804,10 @@ function setWeeklyUnits(year,c,ch,product,we,units,b){
 // Pipeline deal → the sales customers its orders come in under. Pipeline names are deal-level
 // ("Stearn/Wholesaler" covers the wholesalers); a Live deal not listed here is shown under its own name.
 const DEAL_ACCOUNTS = {
-  "Stearn/Wholesaler||Retail": [["Yesss","Retail"],["CEF","Retail"],["Stearn","Retail"],["Kelvelec","Retail"]],
+  "Stearn||Retail": [["Stearn","Retail"],["Kelvelec","Retail"]],
+  "Yesss Electric||Retail": [["Yesss","Retail"]],
+  "CEF||Retail": [["CEF","Retail"]],
+  "Stearn/Wholesaler||Retail": [["Yesss","Retail"],["CEF","Retail"],["Stearn","Retail"],["Kelvelec","Retail"]], // older rows only
   "eCommerce and Retailer||eCommerce": [["Humax Direct (online)","eCommerce"],["Argos","eCommerce"]],
   "BYD (Harmony)||Automotive": [["BYD Harmony","Automotive"]],
   "Toyota (OCS + ETC)||Automotive": [["TGB-OCS (Toyota)","Automotive"]]

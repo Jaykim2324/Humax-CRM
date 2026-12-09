@@ -217,7 +217,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v6.3.8 · 2026-12-09"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.3.9 · 2026-12-09"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -657,7 +657,15 @@ const DEMO_SALES = new Set(["Yesss|[21,9,10,27,31,53,70,88,19,22,0,0]","CEF|[1,0
 const FCST_LIKELY={ "2026-12":{ "Argos":[1,"eCommerce"], "Yesss":[10,"Retail"], "Stearn":[30,"Retail"], "BYD Harmony":[12,"Automotive"],
   "TGB-OCS (Toyota)":[50,"Automotive"], "NZHC - Electric Car Scheme":[5,"Automotive"],
   "CEF":[0,"Retail"], "Kelvelec":[0,"Retail"], "Humax Direct (online)":[0,"eCommerce"], "ChargedEV":[0,"Automotive"] } };
+// the same month on the FCST tab (deals): Confirmed PO + Likely mapped to the deal rows → 108; other FCST deals 0 that month (MX7)
+const FCST_LIKELY_DEALS={ "2026-12":{ "Toyota (OCS + ETC)":50, "Stearn/Wholesaler":30, "Yesss Electric":10, "BYD (Harmony)":12,
+  "NZHC - Electric Car Scheme":5, "eCommerce and Retailer":1 } };
 function applyFcLikely(){
+  Object.entries(FCST_LIKELY_DEALS).forEach(([key,map])=>{ const [yr,mm]=key.split("-"), mi=+mm-1;
+    if(typeof PIPE_BY_YEAR==="undefined" || !PIPE_BY_YEAR[yr]) return;
+    PIPE_BY_YEAR[yr].forEach(d=>{ if(["Live","Contract","Awarded"].indexOf(normStage(d.stage))<0) return;
+      d.m=d.m||{}; d.m.mx7=(d.m.mx7||Array(12).fill(0)).slice(); d.m.mx7[mi]=map[d.c]||0; });
+    try{ bumpPipe(); }catch(e){} /* not yet defined on first run */ });
   Object.entries(FCST_LIKELY).forEach(([key,map])=>{ const [yr,mm]=key.split("-"), mi=+mm-1;
     const lists=[SALES_BY_YEAR[yr]].concat(yr==="2026"?[SAMPLE.customers]:[]).filter(Boolean);
     lists.forEach(L=>{

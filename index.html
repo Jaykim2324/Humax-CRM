@@ -217,7 +217,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v6.3.11 · 2026-12-09"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.3.12 · 2026-12-09"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -963,7 +963,19 @@ function Dashboard({year,setYear,user}){
   useWeekly(); usePipe(); useBpv(); // re-render when actuals, FCST or BP change
   const [scope,setScope]=useState("YTD"); // MTD | YTD — YTD by default
   const [selM,setSelM]=useState(CUR_MONTH); // selected month (0-idx)
-  const D=dashModel(year, role, channel);
+  const [view,setView]=useState("ac"); // ac = Actual only · acfc = Actual + FCST (past months Actual, current month on max(Actual, FCST))
+  const withFc = view==="acfc";
+  const fcFrom = +year<CUR_YEAR ? 12 : +year>CUR_YEAR ? 0 : CUR_MONTH;
+  const D0=dashModel(year, role, channel);
+  const D = !withFc ? D0 : (function(){
+    const rows=D0.rows.map(r=>{ const ac=[],acR=[];
+      MONTHS.forEach((_,i)=>{ const a=(r.ac||[])[i]||0, f=(r.fc||[])[i]||0, useF= i>=fcFrom && f>a;
+        ac.push(useF?f:a); acR.push(useF?((r.fcR||[])[i]||0):((r.acR||[])[i]||0)); });
+      return Object.assign({},r,{ac,acR}); });
+    const tot=k=>MONTHS.map((_,i)=>rows.reduce((a,r)=>a+((r[k]||[])[i]||0),0));
+    return Object.assign({},D0,{rows, ac:tot("ac"), acR:tot("acR")});
+  })();
+  const acName = withFc ? "Actual + FCST" : "Actual";
   const bp=D.bp, fcst=D.fc, ac=D.ac;
   const m=selM;
   // MTD vs YTD figures
@@ -977,7 +989,7 @@ function Dashboard({year,setYear,user}){
   const fcR = isMTD ? (D.fcR[m]||0) : sum(D.fcR,m);
   const WM=weekModel(year, role, channel), week=WM.rows;
   const weekU=week.reduce((a,x)=>a+x.u,0), weekR=week.reduce((a,x)=>a+x.r,0)*1000;
-  const [showWeek,setShowWeek]=useState(false); // This-week segment breakdown panel
+  const showWeek=true; // This-week segment breakdown is always shown (Dec 2026)
   // group this week's sales by segment (channel)
   const weekBySeg = CHANNELS.map(ch=>{ const rows=week.filter(x=>x.ch===ch);
     return {ch, n:rows.length, u:rows.reduce((a,x)=>a+x.u,0), r:rows.reduce((a,x)=>a+x.r,0)*1000, rows}; })
@@ -1045,7 +1057,10 @@ function Dashboard({year,setYear,user}){
       h("div",{className:"seg"},
         h("button",{className:scope==="MTD"?"on":"",onClick:()=>setScope("MTD")},"MTD"),
         h("button",{className:scope==="YTD"?"on":"",onClick:()=>setScope("YTD")},"YTD")),
-      h("span",{className:"muted",style:{fontSize:12}}, isMTD?("Month: "+MONTHS[m]+" "+year):("Year to date through "+MONTHS[m]+" "+year))
+      h("div",{className:"seg",title:"Actual + FCST: past months Actual, "+(fcFrom<12?MONTHS[Math.min(fcFrom,11)].slice(0,3)+" on the larger of Actual and FCST":"all Actual")},
+        h("button",{className:!withFc?"on":"",onClick:()=>setView("ac")},"Actual"),
+        h("button",{className:withFc?"on":"",onClick:()=>setView("acfc")},"Actual + FCST")),
+      h("span",{className:"muted",style:{fontSize:12}}, (isMTD?("Month: "+MONTHS[m]+" "+year):("Year to date through "+MONTHS[m]+" "+year))+(withFc?" · "+acName+(fcFrom<12&&fcFrom<=m?" ("+MONTHS[fcFrom].slice(0,3)+(fcFrom<m?"–"+MONTHS[m].slice(0,3):"")+" on FCST)":""):""))
     ),
 
     // big highlight: vs BP / vs FCST
@@ -1066,15 +1081,12 @@ function Dashboard({year,setYear,user}){
 
     // tiles — vs Business Plan and vs FCST, each as Units and Revenue (Actual / Target)
     h("div",{className:"tiles",style:{marginTop:14}},
-      h(TileAch,{l:scope+" Units · vs BP", act:acU, tgt:bpU, kind:"u"}),
-      h(TileAch,{l:scope+" Revenue · vs BP", act:acR, tgt:bpR, kind:"r"}),
-      h(TileAch,{l:scope+" Units · vs "+D.fcLabel, act:acU, tgt:fcU, kind:"u"}),
-      h(TileAch,{l:scope+" Revenue · vs "+D.fcLabel, act:acR, tgt:fcR, kind:"r"}),
-      h("div",{className:"tile",onClick:()=>setShowWeek(v=>!v),
-        style:{cursor:"pointer",borderColor:showWeek?"var(--azure)":"var(--line)",boxShadow:showWeek?"0 0 0 1px var(--azure)":"none"},
-        title:"Click for this week's sales by segment"},
-        h("div",{className:"tl",style:{display:"flex",justifyContent:"space-between"}},
-          h("span",null,"This Week · "+WM.label), h("span",{style:{color:"var(--azure)",fontWeight:700}}, showWeek?"▲":"▼")),
+      h(TileAch,{l:scope+" Units"+(withFc?" (Act+FCST)":"")+" · vs BP", act:acU, tgt:bpU, kind:"u"}),
+      h(TileAch,{l:scope+" Revenue"+(withFc?" (Act+FCST)":"")+" · vs BP", act:acR, tgt:bpR, kind:"r"}),
+      h(TileAch,{l:scope+" Units"+(withFc?" (Act+FCST)":"")+" · vs "+D.fcLabel, act:acU, tgt:fcU, kind:"u"}),
+      h(TileAch,{l:scope+" Revenue"+(withFc?" (Act+FCST)":"")+" · vs "+D.fcLabel, act:acR, tgt:fcR, kind:"r"}),
+      h("div",{className:"tile",style:{borderColor:"var(--azure)"}},
+        h("div",{className:"tl"}, h("span",null,"This Week · "+WM.label+" · Actual")),
         h("div",{className:"tv tnum"}, weekU),
         h("div",{className:"td"}, gbpK(weekR), h("span",{className:"muted",style:{marginLeft:6,fontSize:11}},"· by segment")))
     ),
@@ -1084,7 +1096,7 @@ function Dashboard({year,setYear,user}){
       h("div",{style:{display:"flex",justifyContent:"space-between",flexWrap:"wrap",gap:8,marginBottom:10,alignItems:"center"}},
         h("div",null,h("h3",null,"This week ("+WM.label+") — by customer segment"),
           h("div",{className:"csub",style:{margin:0}},(WM.fromEntry?"From weekly actuals entry":"From the last Weekly Sales Report — no weekly entry after it yet")+", grouped by segment ("+(role!=="rep"?"all channels":channel)+")")),
-        h("a",{onClick:()=>setShowWeek(false),style:{fontSize:12}},"Hide")),
+        null),
       weekBySeg.length? h("div",{style:{display:"flex",flexDirection:"column",gap:10}},
         weekBySeg.map(s=>h("div",{key:s.ch,style:{border:"1px solid var(--line)",borderRadius:10,overflow:"hidden"}},
           h("div",{style:{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"10px 14px",background:"var(--surface-2)"}},
@@ -1108,7 +1120,7 @@ function Dashboard({year,setYear,user}){
       h("div",{style:{display:"flex",justifyContent:"space-between",flexWrap:"wrap",gap:8,alignItems:"flex-start",marginBottom:6}},
         h("div",null,
           h("h3",null,"Units sold — "+ppLabel),
-          h("div",{className:"csub",style:{margin:0}},"Actual units by model SKU, segment and customer"+(role==="rep"?" · "+channel:""))),
+          h("div",{className:"csub",style:{margin:0}},acName+" units by model SKU, segment and customer"+(role==="rep"?" · "+channel:""))),
         ppToggle),
       acTotal? h("div",{style:{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(260px,1fr))",gap:18,marginTop:8}},
         h(Donut,{title:"By model SKU",items:pieSku,total:acTotal}),
@@ -1120,11 +1132,11 @@ function Dashboard({year,setYear,user}){
       // EV monthly chart
       h("div",{className:"card"},
         h("div",{style:{display:"flex",justifyContent:"space-between",flexWrap:"wrap",gap:8,marginBottom:12}},
-          h("div",null,h("h3",null,"EV Monthly — BP vs "+D.fcLabel+" vs Actual"),h("div",{className:"csub",style:{margin:0}},"units · "+year)),
+          h("div",null,h("h3",null,"EV Monthly — BP vs "+D.fcLabel+" vs "+acName),h("div",{className:"csub",style:{margin:0}},"units · "+year)),
           h("div",{className:"legend"},
             h("span",null,h("i",{style:{background:"var(--blue-pale)"}}),"BP"),
             h("span",null,h("i",{style:{background:"var(--blue)"}}),D.fcLabel),
-            h("span",null,h("i",{style:{background:"var(--sun)"}}),"Actual"),
+            h("span",null,h("i",{style:{background:"var(--sun)"}}),acName),
             h("span",null,h("i",{style:{background:"var(--indigo)",width:14,height:3,borderRadius:2}}),"Actual trend"))),
         // single SVG: BP/DM/Actual bars + Actual trend line (exact alignment)
         (function(){
@@ -1167,7 +1179,7 @@ function Dashboard({year,setYear,user}){
               h("th",null,"Segment / Customer"),
               h("th",{style:{textAlign:"right"}},"BP"),
               h("th",{style:{textAlign:"right"}},"FCST"),
-              h("th",{style:{textAlign:"right"}},"Actual"),
+              h("th",{style:{textAlign:"right"}},acName),
               h("th",{style:{textAlign:"right"}},"vs BP"))),
             h("tbody",null,
               monthSegs.length? [].concat(...monthSegs.map((s,si)=>[

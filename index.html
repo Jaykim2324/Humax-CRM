@@ -181,7 +181,7 @@
   .stk-btn.sec{background:var(--surface-2);color:var(--ink);border:1px solid var(--line-strong)}
   .stk-paste{width:100%;min-height:80px;border:1px solid var(--line-strong);border-radius:8px;padding:8px;background:var(--surface);color:var(--ink);font:12px ui-monospace,Menlo,monospace}
   .stk-scroll{overflow-x:auto}
-  .bt-fc{color:var(--muted);font-weight:400;font-size:.88em}
+  td.bt-fcc{color:var(--azure)}
   .stk-legend{display:flex;gap:16px;flex-wrap:wrap;align-items:center;font-size:12.5px;color:var(--muted);margin-top:6px}
   .stk-legend i{display:inline-block;width:14px;height:14px;border-radius:50%;margin-right:6px;vertical-align:-2px}
   table.stk-grid{font-size:12px} table.stk-grid th,table.stk-grid td{padding:5px 7px}
@@ -217,7 +217,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v6.3.7 · 2026-12-09"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.3.8 · 2026-12-09"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -1569,7 +1569,7 @@ function BranchTable({user,year}){
   const [seg,setSeg]=useState(role==="rep"?channel:"all");
   const [prod,setProd]=useState("All");
   const [closed,setClosed]=useState({});
-  const [view,setView]=useState("ac"); // ac = Actual · acfc = Actual + FCST side by side
+  const [view,setView]=useState("ac"); // ac = Actual · acfc = Actual + FCST combined (past = Actual, this month on = FCST)
   usePipe();
   const withFc=view==="acfc";
   // FCST by customer — same source as the segment table above: 2026 = monthly forecast by customer, 2027+ = FCST tab deals
@@ -1589,22 +1589,26 @@ function BranchTable({user,year}){
     if(isBranchCust(w.c,w.ch)){ const bn=w.b||"(branch not set)"; (g.br[bn]=g.br[bn]||Array(12).fill(0))[mi]+=w.units; } });
   const tot=a=>a.reduce((x,y)=>x+y,0);
   if(withFc) Object.values(fcMap).forEach(f=>{ const k=f.c+"||"+f.ch; if(!groups[k] && tot(f.m)) groups[k]={c:f.c,ch:f.ch,m:Array(12).fill(0),br:{}}; });
-  Object.entries(groups).forEach(([k,g])=>{ g.f=withFc&&fcMap[k]?fcMap[k].m:Array(12).fill(0); });
-  const list=Object.values(groups).sort((a,b)=>(tot(b.m)+tot(b.f))-(tot(a.m)+tot(a.f)));
-  const grand=Array(12).fill(0), grandF=Array(12).fill(0); list.forEach(g=>{ g.m.forEach((v,i)=>grand[i]+=v); g.f.forEach((v,i)=>grandF[i]+=v); });
+  // first month that uses FCST: past years none, future years all, this year from the current month
+  const fcFrom = +year<CUR_YEAR ? 12 : +year>CUR_YEAR ? 0 : CUR_MONTH;
+  // combined per customer: past months = Actual; this month and later = FCST, or Actual if it is already higher
+  // (the FCST of the current month includes what is already sold, e.g. Dec = 11 confirmed + 97 likely = 108)
+  Object.entries(groups).forEach(([k,g])=>{ const f=withFc&&fcMap[k]?fcMap[k].m:Array(12).fill(0);
+    g.v = withFc ? g.m.map((a,i)=> i<fcFrom ? a : Math.max(a, f[i]||0)) : g.m; });
+  const list=Object.values(groups).sort((a,b)=>tot(b.v)-tot(a.v));
+  const grand=Array(12).fill(0); list.forEach(g=>g.v.forEach((v,i)=>grand[i]+=v));
   const nBr=list.reduce((a,g)=>a+Object.keys(g.br).length,0);
-  const cells=(arr,bold,fc)=>MONTHS.map((_,i)=>h("td",{key:i,className:"tnum",style:{textAlign:"right",fontWeight:bold?700:400,color:arr[i]||(fc&&fc[i])?"var(--ink)":"var(--faint)",whiteSpace:"nowrap"}},
-        fc ? h(React.Fragment,null, arr[i]||"–", h("span",{className:"bt-fc"}," / "+(fc[i]||"–"))) : (arr[i]||"–")))
-    .concat([h("td",{key:"t",className:"tnum",style:{textAlign:"right",fontWeight:700,whiteSpace:"nowrap"}},
-        fc ? h(React.Fragment,null, tot(arr)||"–", h("span",{className:"bt-fc"}," / "+(tot(fc)||"–"))) : (tot(arr)||"–"))]);
+  // in Actual + FCST, months from the current one on are forecast: shown in the FCST colour
+  const cells=(arr,bold,isFc)=>MONTHS.map((_,i)=>{ const f=isFc&&i>=fcFrom;
+      return h("td",{key:i,className:"tnum"+(f?" bt-fcc":""),style:{textAlign:"right",fontWeight:bold?700:400,color:arr[i]?(f?undefined:"var(--ink)"):"var(--faint)"}}, arr[i]||"–"); })
+    .concat([h("td",{key:"t",className:"tnum",style:{textAlign:"right",fontWeight:700}}, tot(arr)||"–")]);
   const download=()=>{
     const q=v=>'"'+String(v).replace(/"/g,'""')+'"';
-    const mix=(a,f)=> withFc ? a.flatMap((v,i)=>[v,f[i]]).concat([tot(a),tot(f)]) : a.concat([tot(a)]);
-    const hdr= withFc ? MONTHS.flatMap(m=>[m.slice(0,3)+" Actual",m.slice(0,3)+" FCST"]).concat(["Total Actual","Total FCST"]) : MONTHS.map(m=>m.slice(0,3)).concat(["Total"]);
+    const hdr=MONTHS.map((m,i)=>m.slice(0,3)+(withFc?(i<fcFrom?" (Act)":" (FCST)"):"")).concat(["Total"]);
     const out=[["Customer","Branch","Segment"].concat(hdr)];
-    list.forEach(g=>{ out.push([g.c,"",g.ch].concat(mix(g.m,g.f)));
-      Object.entries(g.br).sort((a,b)=>tot(b[1])-tot(a[1])).forEach(([bn,a])=>out.push([g.c,bn,g.ch].concat(mix(a,Array(12).fill(""))))); });
-    out.push(["Grand Total","",""].concat(mix(grand,grandF)));
+    list.forEach(g=>{ out.push([g.c,"",g.ch].concat(g.v).concat([tot(g.v)]));
+      Object.entries(g.br).sort((a,b)=>tot(b[1])-tot(a[1])).forEach(([bn,a])=>out.push([g.c,bn,g.ch].concat(a).concat([tot(a)]))); });
+    out.push(["Grand Total","",""].concat(grand).concat([tot(grand)]));
     const blob=new Blob(["\ufeff"+out.map(r=>r.map(q).join(",")).join("\r\n")],{type:"text/csv;charset=utf-8"});
     const a=document.createElement("a"); a.href=URL.createObjectURL(blob);
     a.download=(withFc?"Actual_FCST_by_branch_":"Actual_by_branch_")+year+(seg==="all"?"":"_"+seg.replace(/\W+/g,""))+(prod==="All"?"":"_"+prod.replace(/\s/g,""))+".csv";
@@ -1613,9 +1617,9 @@ function BranchTable({user,year}){
   return h("div",{className:"card",style:{marginTop:16}},
     h("div",{style:{padding:"13px 16px",display:"flex",flexWrap:"wrap",gap:10,alignItems:"center"}},
       h("div",null,
-        h("h3",{style:{margin:0}},(withFc?"Actual / FCST":"Actual")+" by customer / branch (units) — "+year),
+        h("h3",{style:{margin:0}},(withFc?"Actual + FCST":"Actual")+" by customer / branch (units) — "+year),
         h("div",{className:"csub",style:{margin:0}}, withFc
-          ? "Each month shows Actual / FCST · FCST by customer (same as the table above) · branches show Actual only · click a customer to fold its branches"
+          ? "Past months = Actual · "+(fcFrom<12?MONTHS[fcFrom].slice(0,3)+" on = FCST (in teal; includes what is already sold)":"")+" · branches show Actual only · click a customer to fold its branches"
           : list.length+" customers · "+nBr+" branches with sales · from weekly actuals · click a customer to fold its branches")),
       h("div",{style:{marginLeft:"auto",display:"flex",gap:10,alignItems:"center",flexWrap:"wrap"}},
         role!=="rep"? h("select",{value:seg,onChange:e=>setSeg(e.target.value),"aria-label":"Segment"},
@@ -1627,7 +1631,7 @@ function BranchTable({user,year}){
       h("table",null,
         h("thead",null,h("tr",null,
           h("th",{style:{minWidth:170,textAlign:"left"}},"Customer"), h("th",{style:{minWidth:140,textAlign:"left"}},"Branch"),
-          MONTHS.map(m=>h("th",{key:m,style:{textAlign:"right"}},m.slice(0,3))),
+          MONTHS.map((m,i)=>h("th",{key:m,style:{textAlign:"right"}},m.slice(0,3), withFc&&i>=fcFrom? h("div",{style:{fontSize:9.5,fontWeight:500,opacity:.8}},"FCST"):null)),
           h("th",{style:{textAlign:"right"}},"Total"))),
         h("tbody",null,
           list.length? list.map(g=>{
@@ -1636,10 +1640,10 @@ function BranchTable({user,year}){
               h("tr",{className:"grp",style:{cursor:brs.length?"pointer":"default"},onClick:()=>brs.length&&setClosed(x=>({...x,[k]:open}))},
                 h("td",{style:{fontWeight:700}}, brs.length?(open?"▾ ":"▸ "):"", g.c, h("span",{style:{fontWeight:400,fontSize:11,color:"var(--muted)",marginLeft:6}},g.ch)),
                 h("td",{style:{fontSize:11,color:"var(--muted)",textAlign:"left"}}, brs.length? brs.length+" branch"+(brs.length>1?"es":"") : ""),
-                cells(g.m,true,withFc?g.f:null)),
+                cells(g.v,true,withFc)),
               open? brs.map(([bn,a])=>h("tr",{key:bn}, h("td",null,""), h("td",{style:{textAlign:"left"}},bn), cells(a,false))) : null);
           }) : h("tr",null,h("td",{colSpan:15,style:{padding:18,textAlign:"center",color:"var(--muted)"}},"No weekly actuals for "+year+" in this view.")),
-          h("tr",{className:"tot"}, h("td",null,"Grand Total"), h("td",null,""), cells(grand,true,withFc?grandF:null))))));
+          h("tr",{className:"tot"}, h("td",null,"Grand Total"), h("td",null,""), cells(grand,true,withFc))))));
 }
 
 /* ============================== PIPELINE (stage only) ============================== */

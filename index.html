@@ -1,6 +1,6 @@
 <meta charset="utf-8">
 <meta name="claude:viewport-fit-sides" content="cover">
-<title>B2B Pipeline Console</title>
+<title>Humax Sales Hub</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
 <style>
   /* Layout: fixed left sidebar + scroll pane. Professional sales console, Humax indigo/azure. */
@@ -217,7 +217,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v6.3.6 · 2026-12-09"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.3.7 · 2026-12-09"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -800,7 +800,7 @@ function Gate({onEnter}){
 function GateBox(...kids){
   return h("div",{id:"gate"}, h("div",{className:"box"},
     h("div",{className:"lg"},"H"),
-    h("h2",null,"Humax B2B Pipeline"), ...kids,
+    h("h2",null,"Humax Sales Hub"), ...kids,
     h("div",{style:{marginTop:10,fontSize:10.5,color:"var(--muted)",textAlign:"center",opacity:.7}}, APP_VERSION)));
 }
 function PinGate({onEnter}){
@@ -3441,7 +3441,7 @@ function App(){
     navOpen?h("div",{className:"scrim open",onClick:()=>setNavOpen(false)}):null,
     h("aside",{className:"sidebar"+(navOpen?" open":"")},
       h("div",{className:"brand"},h("div",{className:"logo"},"H"),
-        h("div",null,h("div",{className:"bt"},"Humax B2B Pipeline"),h("div",{className:"bs"},"Console · "+APP_VERSION))),
+        h("div",null,h("div",{className:"bt"},"Humax Sales Hub"),h("div",{className:"bs"},"Console · "+APP_VERSION))),
       h("nav",null, nav.map((n,i)=> n.grp
         ? h("div",{className:"lbl",key:"g"+i},n.grp)
         : h("button",{key:n.id,className:"nav-i"+(tab===n.id?" on":""),onClick:()=>pick(n.id)},
@@ -3456,7 +3456,7 @@ function App(){
             el.__ro=new ResizeObserver(set); el.__ro.observe(el); set(); } }},
         h("div",{className:"mobtop"},
           h("button",{className:"burger",onClick:()=>setNavOpen(true)},"☰"),
-          h("span",null,"Humax B2B Pipeline")),
+          h("span",null,"Humax Sales Hub")),
         h("div",{className:"topbar"},
           h("div",null,h("div",{className:"ttl"},T[0]),h("div",{className:"sub"},T[1])),
           h("div",{style:{display:"flex",alignItems:"center",gap:10}},

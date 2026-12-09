@@ -216,7 +216,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v6.3.2 · 2026-12-08"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.3.3 · 2026-12-09"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -876,7 +876,7 @@ function dashModel(year, role, channel){
   const bp=z(), fc=z(), ac=z(), bpR=z(), fcR=z(), acR=z();
   segs.forEach(sg=>{ add(bp,bpSeg[sg]); add(bpR,bpSegR[sg]); });
   rows.forEach(r=>{ add(fc,r.fc); add(ac,r.ac); add(fcR,r.fcR); add(acR,r.acR); });
-  return {segs, rows, bpSeg, bp, fc, ac, bpR, fcR, acR, fcLabel: fromDm ? "FCST (DM)" : "FCST"};
+  return {segs, rows, bpSeg, bp, fc, ac, bpR, fcR, acR, fcLabel: "FCST"};
 }
 // "This week": the latest week (by ISO week) that has weekly entries, both parts of a week split across months
 const mondayOf = iso => { const d=new Date(iso+"T00:00:00"); d.setDate(d.getDate()-((d.getDay()+6)%7)); return ymd(d); };
@@ -1382,7 +1382,7 @@ function SalesTab({user,year}){
   useWeekly(); usePipe(); useBpv(); // re-render when actuals, FCST or BP change
   // Same sources as the Dashboard: Actual = customer actuals (+ weekly) · BP = active plan version by segment ·
   // FCST = 2026: DM by customer · 2027+: FCST tab (Live/Contract/Awarded deals; next month is fixed after the deadline)
-  const fromDm=FC_FROM_DM(year), fcLabel=fromDm?"FCST (DM)":"FCST";
+  const fromDm=FC_FROM_DM(year), fcLabel="FCST";
   const zeros=()=>Array(12).fill(0);
   const all=custFor(year).map(r=>({...r, fc: fromDm ? r.fc : zeros()}));
   if(!fromDm) pipeFor(year).filter(d=>FC_STAGES.indexOf(normStage(d.stage))>=0).forEach(d=>{
@@ -1509,7 +1509,7 @@ function SalesTab({user,year}){
     h("div",{className:"card",style:{padding:0,overflow:"hidden"}},
       h("div",{style:{padding:"13px 16px"}},
         h("h3",null,"Monthly BP / FCST / Actual by segment"),
-        h("div",{className:"csub",style:{margin:0}},"Each segment shows three lines — Business Plan (active version), "+(fromDm?"Forecast (DM)":"Forecast from the FCST tab (Live / Contract / Awarded; next month fixed after the first weekend)")+", Actual. "+MONTHS[m]+" highlighted.")),
+        h("div",{className:"csub",style:{margin:0}},"Each segment shows three lines — Business Plan (active version), "+(fromDm?"Forecast":"Forecast from the FCST tab (Live / Contract / Awarded; next month fixed after the first weekend)")+", Actual. "+MONTHS[m]+" highlighted.")),
       h("div",{className:"tbl-wrap"},
         h("table",null,
           h("thead",null,h("tr",null,
@@ -3236,14 +3236,14 @@ function InsightTab({user}){
       MONTHS.map((m,i)=>{ const x0=L+sl*i+sl*0.2, w=sl*0.6, o=acc[i];
         const bar = o && o.f ? (()=>{ const v=P(D.ac[i],o.f), col=v>=85&&v<=115?"var(--good)":v>=60&&v<=140?"var(--sun)":"var(--bad)";
             return h("rect",{x:x0,y:y(v),width:w,height:y(0)-y(v),rx:2,fill:col,opacity:o.src==="DM"?.75:1,
-              "data-tip":m.slice(0,3)+" "+yr+"\nActual "+fu(D.ac[i])+" vs "+(o.src==="fixed"?"fixed FCST ":"FCST (DM) ")+fu(o.f)+" → "+v+"%"}); })()
+              "data-tip":m.slice(0,3)+" "+yr+"\nActual "+fu(D.ac[i])+" vs "+(o.src==="fixed"?"fixed FCST ":"FCST ")+fu(o.f)+" → "+v+"%"}); })()
           : (o && o.src==="none" ? h("text",{x:x0+w/2,y:y(0)-4,textAnchor:"middle",fontSize:9,fill:"var(--faint)","data-tip":m.slice(0,3)+" "+yr+": no fixed FCST snapshot"},"n/a") : null);
         return h("g",{key:i}, bar, T(x0+w/2,H-6,m[0],{textAnchor:"middle"})); }));
   })();
   const accRead=(()=>{ if(noAct) return null; const v=acc.map((o,i)=>o&&o.f?P(D.ac[i],o.f):null).filter(x=>x!=null);
     const nFix=acc.filter(o=>o&&o.src==="fixed").length;
     return h("span",null, v.filter(x=>x>=85&&x<=115).length," of ",v.length," months within ±15%. ",
-      nFix? nFix+" month"+(nFix>1?"s":"")+" compared with the fixed FCST snapshot." : (FC_FROM_DM(yr)?"Compared with FCST (DM) — no fixed snapshots for "+yr+".":"No fixed FCST snapshots yet."),
+      nFix? nFix+" month"+(nFix>1?"s":"")+" compared with the fixed FCST snapshot." : (FC_FROM_DM(yr)?"Compared with FCST — no fixed snapshots for "+yr+".":"No fixed FCST snapshots yet."),
       " Green ±15% · amber ±40% · red beyond."); })();
 
   // ---------- 6. Pipeline coverage: the next three months (rolling) and the whole year
@@ -3286,7 +3286,7 @@ function InsightTab({user}){
         h("input",{type:"range",min:0,max:lastAct,value:Math.max(0,k),onChange:e=>setAsOf(+e.target.value),style:{width:200,accentColor:"var(--azure)"},"aria-label":"View as of month"}),
         h("b",{style:{color:"var(--ink)",minWidth:64}}, MONTHS[Math.max(0,k)].slice(0,3)+" "+yr))
         : h("span",{className:"muted",style:{fontSize:12.5}},"No "+yr+" actuals yet — plan, forecast and pipeline only"),
-      h("span",{className:"muted",style:{fontSize:12,marginLeft:"auto"}}, role==="rep"? channel : "All segments", " · ", fcName==="FCST"?"FCST = FCST tab":"FCST = DM")),
+      h("span",{className:"muted",style:{fontSize:12,marginLeft:"auto"}}, role==="rep"? channel : "All segments", " · ", fcName==="FCST"?"FCST = FCST tab":"FCST = monthly forecast")),
     h("div",{className:"hl5",style:{marginBottom:14}},
       kpi("YTD vs BP · "+asOfLbl, noAct?"—":P(acY,bpY)+"%", noAct?"":(P(acY,bpY)>=100?"up":"dn"),
         noAct? "Awaiting actuals · full-year BP "+fu(bpFY)+" units / "+gbpK(bpRFY)
@@ -3321,7 +3321,7 @@ function InsightTab({user}){
             h("span",null,h("i",{style:{background:"var(--ink)"}}),"BP")),
           h("div",{style:{maxWidth:640}},coverage.svg)), coverage.read)),
     h("div",{className:"muted",style:{fontSize:11.5,lineHeight:1.6}},
-      "Same data as the Dashboard: actuals from weekly entry, BP = active plan version, FCST = "+(fcName==="FCST"?"FCST tab (Live / Contract / Awarded)":"DM")+". ",
+      "Same data as the Dashboard: actuals from weekly entry, BP = active plan version, FCST = "+(fcName==="FCST"?"FCST tab (Live / Contract / Awarded)":"monthly forecast by customer")+". ",
       "Revenue values MX7 at £"+PRICE.mx7+" and MX Pro at £"+PRICE.mxpro+". Forecast accuracy uses the FCST snapshot taken when each month is fixed (first weekend of the month before).")
   );
 }

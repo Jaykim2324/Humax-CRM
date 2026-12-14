@@ -218,7 +218,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v6.4.6 · 2026-12-14"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.4.7 · 2026-12-14"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -3116,7 +3116,7 @@ function StockTab({user}){
   return h("div",null,
     h("div",{className:"toolbar"},
       h("div",{className:"seg"}, tabs.map(([k,n])=>h("button",{key:k,className:sub===k?"on":"",onClick:()=>{
-        if(sub==="pl"&&k!=="pl"&&dirty&&!confirm(dirty+" plan cells are not saved yet. Leave this view anyway? (They stay until you leave Stock.)")) return; setSub(k); }},n))),
+        if(sub==="pl"&&k!=="pl"&&dirty){ if(!confirm(dirty+" plan cells are not saved yet.\n\nLeave anyway? The unsaved numbers will be discarded.")) return; setDraft({}); clearUnsaved("stock"); } setSub(k); }},n))),
       h("span",{className:"muted",style:{fontSize:12}}, (edit?"Stock: edit":"Stock: view only")+" · "+SKUS.length+" SKUs · "+wkLblY(W.weeks[0])+" – "+wkLblY(W.weeks[STK_NW-1]))),
     !STOCK.loaded && LOAD_STATE==="live" ? h("div",{className:"stk-warn",style:{marginBottom:12}},"The Apps Script has no Stock data yet — install Code.gs v6.3 to save the plan.") : null,
     STOCK.loaded && !STOCK.counts.some(c=>c.loc==="KR") && STOCK.counts.length ? h("div",{className:"stk-warn",style:{marginBottom:12,background:"var(--warn-bg)",color:"var(--warn)"}},

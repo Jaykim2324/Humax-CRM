@@ -218,7 +218,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v6.4.7 · 2026-12-14"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.4.8 · 2026-12-14"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -1120,22 +1120,21 @@ function Dashboard({year,setYear,user}){
         h("div",null,h("h3",null,"This week ("+WM.label+") — by customer segment"),
           h("div",{className:"csub",style:{margin:0}},(WM.fromEntry?"From weekly actuals entry":"From the last Weekly Sales Report — no weekly entry after it yet")+", grouped by segment ("+(role!=="rep"?"all channels":channel)+")")),
         null),
-      weekBySeg.length? h("div",{style:{display:"flex",flexDirection:"column",gap:10}},
-        weekBySeg.map(s=>h("div",{key:s.ch,style:{border:"1px solid var(--line)",borderRadius:10,overflow:"hidden"}},
-          h("div",{style:{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"10px 14px",background:"var(--surface-2)"}},
-            h("div",{style:{display:"flex",alignItems:"center",gap:8}},
-              h("span",{style:{width:9,height:9,borderRadius:"50%",background:CH_COLOR[s.ch]||"var(--indigo)",display:"inline-block"}}),
-              h("b",null,s.ch)),
-            h("div",{className:"tnum",style:{fontWeight:700}}, s.u+" units · "+gbpK(s.r)+" · "+Math.round(s.u/weekU*100)+"%")),
-          h("table",null, h("tbody",null,
-            s.rows.map((x,i)=>h("tr",{key:i},
-              h("td",{style:{paddingLeft:22}}, x.c),
-              h("td",{className:"tnum",style:{textAlign:"right"}}, x.u+" units"),
-              h("td",{className:"tnum",style:{textAlign:"right",color:"var(--muted)"}}, gbpK(x.r*1000))))))
-        )),
-        h("div",{className:"tot",style:{display:"flex",justifyContent:"space-between",padding:"10px 14px",borderRadius:10,marginTop:2}},
-          h("b",null,"Total this week"), h("span",{className:"tnum",style:{fontWeight:700}}, weekU+" units · "+gbpK(weekR)))
-      ) : h("div",{className:"muted",style:{padding:"18px",textAlign:"center"}},"No confirmed sales this week in your scope.")
+      weekBySeg.length? h("table",{style:{width:"100%",tableLayout:"fixed"}},
+        h("colgroup",null,h("col"),h("col",{style:{width:120}}),h("col",{style:{width:100}}),h("col",{style:{width:70}})),
+        h("thead",null,h("tr",null,h("th",null,"Segment / customer"),h("th",{style:{textAlign:"right"}},"Units"),h("th",{style:{textAlign:"right"}},"Revenue"),h("th",{style:{textAlign:"right"}},"Share"))),
+        h("tbody",null,
+          weekBySeg.map(s=>[
+            h("tr",{key:s.ch,className:"grp"},
+              h("td",null,h("span",{style:{width:9,height:9,borderRadius:"50%",background:CH_COLOR[s.ch]||"var(--indigo)",display:"inline-block",marginRight:8}}),s.ch),
+              h("td",{className:"tnum"},s.u.toLocaleString()),h("td",{className:"tnum"},gbpK(s.r)),h("td",{className:"tnum"},Math.round(s.u/weekU*100)+"%")),
+            ...s.rows.map((x,i)=>h("tr",{key:s.ch+i},
+              h("td",{style:{paddingLeft:28}}, x.c),
+              h("td",{className:"tnum"}, x.u.toLocaleString()),
+              h("td",{className:"tnum",style:{color:"var(--muted)"}}, gbpK(x.r*1000)),
+              h("td",{className:"tnum",style:{color:"var(--muted)"}}, Math.round(x.u/weekU*100)+"%")))]),
+          h("tr",{className:"tot"},h("td",null,"Total this week"),h("td",{className:"tnum"},weekU.toLocaleString()),h("td",{className:"tnum"},gbpK(weekR)),h("td",{className:"tnum"},"100%"))))
+      : h("div",{className:"muted",style:{padding:"18px",textAlign:"center"}},"No confirmed sales this week in your scope.")
     ):null,
 
     // two-col: this-week by customer + EV monthly chart

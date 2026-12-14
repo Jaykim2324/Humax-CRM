@@ -220,7 +220,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v6.5.2 · 2026-12-14"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.5.3 · 2026-12-14"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -1311,7 +1311,7 @@ function WeeklyEntry({user,year}){
   const saveHidden=(list)=>{ setHidden(list); try{ localStorage.setItem(HID_KEY,JSON.stringify(list)); }catch(e){} };
   const rk=(r)=>r.c+"||"+r.ch;
   const custs = shownBase
-    .filter(r=> !hidden.includes(rk(r)))
+    .filter(r=> !hidden.includes(rk(r)) || monthHas(r))   // a row with numbers this month is never hidden
     .filter(r=> efilter==="all" || r.ch===efilter)
     .sort((a,b)=> a.ch===b.ch ? a.c.localeCompare(b.c) : CHANNELS.indexOf(a.ch)-CHANNELS.indexOf(b.ch));
   // ad-hoc new customers added during this session (appear in the grid so you can type their actuals)
@@ -1474,9 +1474,10 @@ function WeeklyEntry({user,year}){
   );
 }
 
-function SalesTab({user,year}){
+function SalesTab({user,year:yearProp,segOnly,month}){
   const role=user.role, channel=user.channel;
-  const [selM,setSelM]=useState(CUR_MONTH);
+  const [year,setYear]=useState(yearProp);
+  const selM = month!=null ? month : (year<CUR_YEAR?11 : year===CUR_YEAR?CUR_MONTH : 0);
   const [chFilter,setChFilter]=useState(role==="rep"?channel:"all");
   const [unit,setUnit]=useState("units"); // units | value
   const [prod,setProd]=useState("All"); // All | MX7 | MX Pro
@@ -1545,6 +1546,54 @@ function SalesTab({user,year}){
     h("td",{className:"tnum",style:{fontWeight:600}}, fmt(fy(arr)))
   );
 
+  const segCard=h("div",{className:"card",style:{padding:0,overflow:"hidden"}},
+      h("div",{style:{padding:"13px 16px"}},
+        h("h3",null,"Monthly BP / FCST / Actual by segment"),
+        h("div",{className:"csub",style:{margin:0}},"Each segment shows three lines — Business Plan (active version), "+(fromDm?"Forecast":"Forecast from the FCST tab (Live / Contract / Awarded; next month fixed after the first weekend)")+", Actual, and Actual + FCST (past months Actual, "+(fcFrom<12?MONTHS[Math.min(fcFrom,11)].slice(0,3)+" on FCST":"all Actual")+"). Units / Revenue £ switch at the top. "+MONTHS[m]+" highlighted.")),
+      h("div",{className:"tbl-wrap"},
+        h("table",null,
+          h("thead",null,h("tr",null,
+            h("th",null,"Segment / line"),
+            MONTHS.map((mm,i)=>h("th",{key:i}, mm)),
+            h("th",null,"YTD"),
+            h("th",{"data-tip":"Full year (Jan–Dec). For Actual + FCST this is the expected year-end landing."},"FY"))),
+          h("tbody",null,
+            // which segments to show: a rep sees only their own; a manager sees all in scope
+            (role==="rep" ? [channel] : (chFilter==="all"?CHANNELS:[chFilter]))
+              .map(seg=>{
+                const segRows = rows.filter(r=>r.ch===seg);
+                const sbp=segBp(seg,segRows), sfc=Array(12).fill(0), sac=Array(12).fill(0), saf=Array(12).fill(0);
+                if(!segRows.length && !sbp.some(v=>v)) return null;
+                segRows.forEach(r=>{ const c=comb(r); MONTHS.forEach((_,i)=>{sfc[i]+=pv(r,"fc")[i];sac[i]+=pv(r,"ac")[i];saf[i]+=c[i];}); });
+                return [
+                  h("tr",{className:"grp",key:"g"+seg},
+                    h("td",null, h("span",{style:{display:"inline-block",width:8,height:8,borderRadius:"50%",background:CH_COLOR[seg]||"var(--indigo)",marginRight:7}}),
+                      seg, h("span",{style:{marginLeft:8,fontSize:10,color:"var(--muted)",fontWeight:400}}, segRows.length+" customer"+(segRows.length!==1?"s":""))),
+                    MONTHS.map((_,i)=>h("td",{key:i})), h("td",null), h("td",null)),
+                  line("BP",sbp,"bp"),
+                  line(fcLabel,sfc,"fc"),
+                  line("Actual",sac,"ac"),
+                  line("Actual + FCST",saf,"af"),
+                ];
+              }).filter(Boolean),
+            // overall total across all shown segments (Actual)
+            h("tr",{className:"tot",key:"tot"},
+              h("td",null,"Total Actual"),
+              MONTHS.map((_,i)=>h("td",{key:i,className:"tnum"}, tot.ac[i]?fmt(tot.ac[i]):"–")),
+              h("td",{className:"tnum"}, fmt(ytd(tot.ac))), h("td",{className:"tnum"}, fmt(fy(tot.ac)))),
+            (()=>{ const taf=Array(12).fill(0); rows.filter(r=>role==="rep"||chFilter==="all"||r.ch===chFilter).forEach(r=>comb(r).forEach((v,i)=>taf[i]+=v));
+              return h("tr",{className:"tot",key:"totaf"},
+                h("td",null,"Total Actual + FCST"),
+                MONTHS.map((_,i)=>h("td",{key:i,className:"tnum"}, taf[i]?fmt(taf[i]):"–")),
+                h("td",{className:"tnum"}, fmt(ytd(taf))), h("td",{className:"tnum"}, fmt(fy(taf)))); })()
+          ))),
+    );
+  if(segOnly) return h("div",{style:{marginBottom:14}},
+    h("div",{className:"toolbar",style:{position:"static"}},
+      role!=="rep" ? h("select",{value:chFilter,onChange:e=>setChFilter(e.target.value)},h("option",{value:"all"},"All channels"),CHANNELS.map(c=>h("option",{key:c,value:c}, c))) : null,
+      ProdToggle(prod,setProd),
+      h("div",{className:"seg"},h("button",{className:unit==="units"?"on":"",onClick:()=>setUnit("units")},"Units"),h("button",{className:unit==="value"?"on":"",onClick:()=>setUnit("value")},"Revenue £"))),
+    segCard);
   return h("div",null,
     // Manager-only: weekly Actual entry (writes to Sheet, rolls up into the summary below)
     can("sales") ? h(WeeklyEntry,{user,year}) : null,
@@ -1552,8 +1601,7 @@ function SalesTab({user,year}){
       role!=="rep" ? h("select",{value:chFilter,onChange:e=>setChFilter(e.target.value)},
         h("option",{value:"all"},"All channels"),
         CHANNELS.map(c=>h("option",{key:c,value:c}, c))) : null,
-      h("select",{value:selM,onChange:e=>setSelM(+e.target.value)},
-        MONTHS.map((mm,i)=>h("option",{key:i,value:i}, mm+" "+year))),
+      h("div",{className:"seg"},[2026,2027].map(yy=>h("button",{key:yy,className:year===yy?"on":"",onClick:()=>setYear(yy)},String(yy)))),
       ProdToggle(prod,setProd),
       h("div",{className:"seg"},
         h("button",{className:unit==="units"?"on":"",onClick:()=>setUnit("units")},"Units"),
@@ -1614,48 +1662,6 @@ function SalesTab({user,year}){
       )
     ),
 
-    h("div",{className:"card",style:{padding:0,overflow:"hidden"}},
-      h("div",{style:{padding:"13px 16px"}},
-        h("h3",null,"Monthly BP / FCST / Actual by segment"),
-        h("div",{className:"csub",style:{margin:0}},"Each segment shows three lines — Business Plan (active version), "+(fromDm?"Forecast":"Forecast from the FCST tab (Live / Contract / Awarded; next month fixed after the first weekend)")+", Actual, and Actual + FCST (past months Actual, "+(fcFrom<12?MONTHS[Math.min(fcFrom,11)].slice(0,3)+" on FCST":"all Actual")+"). Units / Revenue £ switch at the top. "+MONTHS[m]+" highlighted.")),
-      h("div",{className:"tbl-wrap"},
-        h("table",null,
-          h("thead",null,h("tr",null,
-            h("th",null,"Segment / line"),
-            MONTHS.map((mm,i)=>h("th",{key:i}, mm)),
-            h("th",null,"YTD"),
-            h("th",{"data-tip":"Full year (Jan–Dec). For Actual + FCST this is the expected year-end landing."},"FY"))),
-          h("tbody",null,
-            // which segments to show: a rep sees only their own; a manager sees all in scope
-            (role==="rep" ? [channel] : (chFilter==="all"?CHANNELS:[chFilter]))
-              .map(seg=>{
-                const segRows = rows.filter(r=>r.ch===seg);
-                const sbp=segBp(seg,segRows), sfc=Array(12).fill(0), sac=Array(12).fill(0), saf=Array(12).fill(0);
-                if(!segRows.length && !sbp.some(v=>v)) return null;
-                segRows.forEach(r=>{ const c=comb(r); MONTHS.forEach((_,i)=>{sfc[i]+=pv(r,"fc")[i];sac[i]+=pv(r,"ac")[i];saf[i]+=c[i];}); });
-                return [
-                  h("tr",{className:"grp",key:"g"+seg},
-                    h("td",null, h("span",{style:{display:"inline-block",width:8,height:8,borderRadius:"50%",background:CH_COLOR[seg]||"var(--indigo)",marginRight:7}}),
-                      seg, h("span",{style:{marginLeft:8,fontSize:10,color:"var(--muted)",fontWeight:400}}, segRows.length+" customer"+(segRows.length!==1?"s":""))),
-                    MONTHS.map((_,i)=>h("td",{key:i})), h("td",null), h("td",null)),
-                  line("BP",sbp,"bp"),
-                  line(fcLabel,sfc,"fc"),
-                  line("Actual",sac,"ac"),
-                  line("Actual + FCST",saf,"af"),
-                ];
-              }).filter(Boolean),
-            // overall total across all shown segments (Actual)
-            h("tr",{className:"tot",key:"tot"},
-              h("td",null,"Total Actual"),
-              MONTHS.map((_,i)=>h("td",{key:i,className:"tnum"}, tot.ac[i]?fmt(tot.ac[i]):"–")),
-              h("td",{className:"tnum"}, fmt(ytd(tot.ac))), h("td",{className:"tnum"}, fmt(fy(tot.ac)))),
-            (()=>{ const taf=Array(12).fill(0); rows.filter(r=>role==="rep"||chFilter==="all"||r.ch===chFilter).forEach(r=>comb(r).forEach((v,i)=>taf[i]+=v));
-              return h("tr",{className:"tot",key:"totaf"},
-                h("td",null,"Total Actual + FCST"),
-                MONTHS.map((_,i)=>h("td",{key:i,className:"tnum"}, taf[i]?fmt(taf[i]):"–")),
-                h("td",{className:"tnum"}, fmt(ytd(taf))), h("td",{className:"tnum"}, fmt(fy(taf)))); })()
-          ))),
-    ),
     h(BranchTable,{user,year})
   );
 }
@@ -2486,9 +2492,6 @@ function PerfTab({user,year:yearProp}){
         : h("span",{className:"badge",style:{background:"var(--surface-2)"}}, channel+" · "+OWNER[channel]),
       h("div",{className:"seg"}, [...new Set(PIPE_YEARS.concat(BP_YEARS))].sort().map(yy=>
         h("button",{key:yy,className:year===yy?"on":"",onClick:()=>setYear(yy)}, String(yy)))),
-      h("select",{value:period,onChange:e=>setPeriod(e.target.value)},
-        h("option",{value:"ytd"},"YTD (Jan–"+MONTHS[LM]+")"),
-        MONTHS.slice(0,LM+1).map((mm,i)=>h("option",{key:i,value:i}, mm+" "+year))),
       ProdToggle(prod,setProd),
       h("div",{className:"seg"},
         h("button",{className:unit==="units"?"on":"",onClick:()=>setUnit("units")},"Units"),
@@ -2496,6 +2499,13 @@ function PerfTab({user,year:yearProp}){
       h("button",{className:"go",style:{marginLeft:"auto",width:"auto",padding:"9px 16px",fontSize:12.5},onClick:exportDetail},"⤓ Export")
     ),
 
+    // period: YTD or one month
+    h("div",{style:{marginBottom:12,display:"flex",gap:8,alignItems:"center",flexWrap:"wrap"}},
+      h("span",{className:"muted",style:{fontSize:12}},"Period"),
+      h("div",{className:"seg"},
+        h("button",{className:period==="ytd"?"on":"",onClick:()=>setPeriod("ytd")},"YTD"),
+        MONTHS.map((mm,i)=>h("button",{key:i,className:String(period)===String(i)?"on":"",disabled:i>LM,style:i>LM?{opacity:.4,cursor:"default"}:null,
+          onClick:()=>{ if(i<=LM) setPeriod(String(i)); }},mm.slice(0,3))))),
     // rep + period banner
     h("div",{className:"welcome",style:{marginBottom:14}},
       h("div",{className:"wav"},"◈"),
@@ -2635,6 +2645,7 @@ function PerfTab({user,year:yearProp}){
                 h("td",{className:"tnum",style:{textAlign:"right"}}, pct(a,f)+"%")); })()
           )))
     ),
+    h("div",{style:{marginTop:14}}, h(SalesTab,{key:"seg"+year,user,year,segOnly:true,month:isMonth?m:LM})),
     h("div",{className:"muted",style:{fontSize:11.5,marginTop:12,lineHeight:1.6}},
       "Pick a Sales rep, then a period: YTD shows the year-to-date performance; a month shows that month's summary. "+
       "Everything is measured against Business Plan and Forecast, broken down by customer, with the monthly trend and a downloadable report.")
@@ -3253,20 +3264,8 @@ function SettingsTab({user}){
         h("div",{className:"wt"},"Settings"),
         h("div",{className:"ws"},"These are set by the Manager. You can view the current values."))):null,
     h("div",{className:"card",style:{marginBottom:14}},
-      h("h3",null,"Unit pricing"),
-      h("div",{className:"csub"},"MX7 — Home (7kW) has three SKUs; enter each, then set the MX7 blended price used for MX7 revenue. MX Pro is priced separately. There is no blended price across MX7 and MX Pro."),
-      h("div",{style:{fontSize:11,fontWeight:700,color:"var(--muted)",textTransform:"uppercase",letterSpacing:".04em",marginTop:6,marginBottom:2}},"MX7 — Home (7kW)"),
-      row("MX7 · Socket", h("div",{style:{display:"flex",alignItems:"center",gap:6}},h("span",{className:"muted"},"£"),numIn(sock,setSock)), "Untethered socket unit"),
-      row("MX7 · 5m cable", h("div",{style:{display:"flex",alignItems:"center",gap:6}},h("span",{className:"muted"},"£"),numIn(c5,setC5)), "Tethered, 5m cable"),
-      row("MX7 · 7.5m cable", h("div",{style:{display:"flex",alignItems:"center",gap:6}},h("span",{className:"muted"},"£"),numIn(c75,setC75)), "Tethered, 7.5m cable"),
-      row("MX7 · Blended (per unit)", h("div",{style:{display:"flex",alignItems:"center",gap:6}},h("span",{className:"muted"},"£"),numIn(p7,setP7)), "Blended £/unit across the three SKUs — used for MX7 revenue"),
-      h("div",{style:{fontSize:11,fontWeight:700,color:"var(--muted)",textTransform:"uppercase",letterSpacing:".04em",marginTop:12,marginBottom:2}},"EQ7 — Home (legacy, in 2025–26 sales)"),
-      row("EQ7 · 4m cable", h("div",{style:{display:"flex",alignItems:"center",gap:6}},h("span",{className:"muted"},"£"),numIn(eq4,setEq4)), "Tethered, 4m cable"),
-      row("EQ7 · 7m cable", h("div",{style:{display:"flex",alignItems:"center",gap:6}},h("span",{className:"muted"},"£"),numIn(eq7_,setEq7_)), "Tethered, 7m cable"),
-      row("EQ7 · Blended (per unit)", h("div",{style:{display:"flex",alignItems:"center",gap:6}},h("span",{className:"muted"},"£"),numIn(eqB,setEqB)), "Blended £/unit across the two EQ7 SKUs"),
-      h("div",{style:{fontSize:11,fontWeight:700,color:"var(--muted)",textTransform:"uppercase",letterSpacing:".04em",marginTop:12,marginBottom:2}},"MX Pro — Commercial (22kW)"),
-      row("MX Pro (per unit)", h("div",{style:{display:"flex",alignItems:"center",gap:6}},h("span",{className:"muted"},"£"),numIn(ppro,setPpro)), "22kW commercial charger")
-    ),
+      h("h3",null,"Prices"),
+      h("div",{className:"csub",style:{margin:0}},"Customer prices (proposal, contract, Live) and variable cost are kept in Profit center. Revenue uses a customer's Live / Contract price; customers without one use the list fallback (MX7 £"+PRICE.mx7+", MX Pro £"+PRICE.mxpro+").")),
     h("div",{className:"card",style:{marginBottom:14}},
       h("h3",null,"Currency"),
       h("div",{className:"csub"},"Reporting currency is GBP. FX only applies when consolidating EU entities later."),
@@ -3283,14 +3282,8 @@ function SettingsTab({user}){
       row("Refresh", h("span",{className:"muted",style:{fontSize:12}},"on load + manual"), "Published CSV is re-read when the console opens")
     ),
     user.manager && LIVE ? h(UploadCard) : null,
-    user.manager? h("div",{style:{display:"flex",gap:10,justifyContent:"flex-end"}},
-      h("button",{className:"go",style:{width:"auto",padding:"10px 20px",fontSize:13},
-        onClick:()=>{ PRICE.mx7Variants={socket:sock,cable5m:c5,cable75m:c75}; PRICE.mx7=p7;
-          PRICE.eq7Variants={cable4m:eq4,cable7m:eq7_}; PRICE.eq7=eqB; PRICE.mxpro=ppro;
-          alert("Settings saved.\n\nIn the live build these persist to the Sheet's config tab."); }},
-        "Save settings")):null,
     h("div",{className:"muted",style:{fontSize:11.5,marginTop:12,lineHeight:1.6}},
-      "Pricing drives every revenue figure across the console. The data connection is the single Google Sheet the whole team shares; "+
+      "The data connection is the single Google Sheet the whole team shares; "+
       "the deploy URL and sheet IDs are filled in at go-live.")
   );
 }
@@ -3616,11 +3609,15 @@ const PNL_COST={"MX7 Socket":{mc:172.43,production:37.59,ocean:5.28,inland:0,del
   "MX7 5m":{mc:180.01,production:37.59,ocean:7.93,inland:0,delivery:2.83,cs:9.00,jumptech:0,other:0},
   "MX7 7.5m":{mc:188.88,production:37.59,ocean:7.93,inland:0,delivery:2.83,cs:9.44,jumptech:0,other:0}};
 const PNL_SEG={Automotive:{delivery:6.49,jumptech:12},eCommerce:{delivery:6.49,jumptech:12}};
-function costOf(sku,ch){ const P=(PRICEBOOK.parts||{})[sku];
+// nothing saved yet → the PnL figures (so the P&L shows margins straight away; Variable cost tab says so)
+const costSaved=()=> Object.keys(PRICEBOOK.parts||{}).length>0 || Object.keys(PRICEBOOK.cost||{}).length>0;
+function costOf(sku,ch){ if(!costSaved()){ const P=PNL_COST[sku]; if(!P) return null; const S=PNL_SEG[ch]||{};
+    return COST_PARTS.reduce((a,[k])=>a+((k==="delivery"||k==="jumptech")&&S[k]!=null?S[k]:(P[k]||0)),0); }
+  const P=(PRICEBOOK.parts||{})[sku];
   if(!P) return PRICEBOOK.cost[sku]!=null? PRICEBOOK.cost[sku] : null;
   const S=(PRICEBOOK.seg||{})[ch]||{}, v=(k)=> (S[k]!=null&&S[k]!=="" && (k==="delivery"||k==="jumptech")) ? +S[k] : (+P[k]||0);
   return COST_PARTS.reduce((a,[k])=>a+v(k),0); }
-function wavgCost(key,accts,ch){ const skus=Object.keys(PRICEBOOK.cost).filter(s=>skuKey(s)===key); if(!skus.length) return null;
+function wavgCost(key,accts,ch){ const skus=(costSaved()?Object.keys(PRICEBOOK.cost):Object.keys(PNL_COST)).filter(s=>skuKey(s)===key); if(!skus.length) return null;
   const c=s=>costOf(s,ch||(accts[0]&&accts[0][1])); const mix=skuMixOf(accts); let w=0,t=0; skus.forEach(s=>{ const q=mix[s]||0; w+=q; t+=q*c(s); });
   return w ? t/w : skus.reduce((a,s)=>a+c(s),0)/skus.length; }
 let _pmemo={v:-1,p:-1,m:{}};
@@ -3732,29 +3729,26 @@ function PriceTab({user,view:fv}){
       h("div",{className:"csub",style:{margin:0}},"Latest entry per SKU. Net = HW price less the rebate %. Revenue in Sales / Dashboard / FCST uses the Live / Contract price where there is one, else list.")),
     h("div",{className:"tbl-wrap"},h("table",null,
       h("thead",null,h("tr",null,h("th",{style:{textAlign:"left"}},"Customer"),h("th",{style:{textAlign:"left"}},"Stage"),h("th",{style:{textAlign:"left"}},"SKU"),th("Status"),th("HW £/unit",1),
-        h("th",{style:{textAlign:"right"},title:"HW price vs list price (RRP HW only, ex VAT: Socket £499.17 · 5m £524.17 · 7.5m £549.17). −30% = 30% below list."},"vs list ⓘ"),
-        th("Rebate",1),th("Net £/unit",1),h("th",{style:{textAlign:"right"},title:"Installation margin per install = customer price − installer cost"},"Install margin ⓘ"),th("Valid to"),th(""))),
+        th("Rebate",1),th("Net £/unit",1),h("th",{style:{textAlign:"right"},title:"Installation margin per install = customer price − installer cost"},"Install margin ⓘ"),th(""))),
       h("tbody",null, deals.length? deals.map(d=>{ const L=curOf(d);
         const head=(i)=> i===0 ? [h("td",{key:"c",style:{whiteSpace:"normal",fontWeight:600,minWidth:150,maxWidth:230,textAlign:"left"}},d.c,
             h("div",{className:"muted",style:{fontSize:11,fontWeight:400}},d.ch+" · "+d.prod+(d.noDeal?" · not in Pipeline":"")),
             (d.stage==="Live"||d.stage==="Contract")&&!hasContract(d)? h("div",{style:{fontSize:11,color:"var(--warn)",fontWeight:400}},"no Live / contract price"):null),
           h("td",{key:"s",style:{whiteSpace:"nowrap",textAlign:"left"}},h("span",{style:{display:"inline-block",width:8,height:8,borderRadius:"50%",background:STAGE_COLOR[d.stage]||"#9aa7b8",marginRight:6}}),d.stage)]
           : [h("td",{key:"c"}),h("td",{key:"s"})];
-        if(!L.length) return h("tr",{key:d.c+d.ch},...head(0),h("td",{colSpan:8,className:"muted",style:{fontSize:12}},"No price yet"),
+        if(!L.length) return h("tr",{key:d.c+d.ch},...head(0),h("td",{colSpan:6,className:"muted",style:{fontSize:12}},"No price yet"),
           h("td",null, edit? h("button",{className:"btn",onClick:()=>openNew(d),style:{fontSize:12,padding:"3px 8px"},title:"Add a price","aria-label":"Add price "+d.c},"+ Price"):null));
         return L.map((r,i)=>{ const lp=listPriceOf(r.sku), net=r.hw!=null? r.hw*(1-(r.rebPct||0)/100) : null;
           return h("tr",{key:d.c+d.ch+r.sku},...head(i),
             h("td",{style:{whiteSpace:"nowrap",textAlign:"left"}},r.sku),
             h("td",null,KindBadge(r.kind)),
             h("td",{className:"tnum",style:{textAlign:"right",fontWeight:700}},fmtP(r.hw)),
-            h("td",{className:"tnum",style:{textAlign:"right",color:"var(--muted)"}}, r.hw!=null&&lp? (Math.round((r.hw/lp-1)*1000)/10)+"%" : "—"),
             h("td",{className:"tnum",style:{textAlign:"right"}}, [r.rebPct?r.rebPct+"%":"", r.rebAmt?gbpK(r.rebAmt)+"/yr":""].filter(Boolean).join(" + ")||"—"),
             h("td",{className:"tnum",style:{textAlign:"right"}},fmtP(net)),
             h("td",{className:"tnum",style:{textAlign:"right",whiteSpace:"nowrap"}}, r.inst? h("b",{title:"Customer "+fmtP(r.instPrice)+" − installer "+fmtP(r.instCost)+(r.installer?" ("+r.installer+")":"")},fmtP((r.instPrice||0)-(r.instCost||0))) : h("span",{className:"muted"},"—")),
-            h("td",{style:{whiteSpace:"nowrap",color:expired(r)?"var(--bad)":"inherit"}}, r.validTo||"—", expired(r)?" · expired":""),
             h("td",{style:{whiteSpace:"nowrap"}}, edit? h("button",{className:"btn",onClick:()=>openNew(d,r),style:{fontSize:12,padding:"3px 8px"},title:"New price for "+r.sku,"aria-label":"Update "+d.c+" "+r.sku},"✎") : null,
               edit&&i===0? h("button",{className:"btn",onClick:()=>openNew(d),style:{fontSize:12,padding:"3px 8px",marginLeft:4},title:"New price entry for "+d.c+" (several SKUs)","aria-label":"Add price "+d.c},"+") : null)); }); })
-        : h("tr",null,h("td",{colSpan:11,className:"muted",style:{padding:18,textAlign:"center"}},"No deals in this filter."))))));
+        : h("tr",null,h("td",{colSpan:9,className:"muted",style:{padding:18,textAlign:"center"}},"No deals in this filter."))))));
 
   const instRows=cur.filter(r=>r.inst && inCh(r.ch));
   const installers={}; instRows.forEach(r=>{ const k=r.installer||"(not named)"; (installers[k]=installers[k]||[]).push(r); });
@@ -3874,6 +3868,8 @@ function ProfitTab({user,view:fv,onCost}){
       tile("HW margin",costMissing&&!T.cost?"—":gbpK(T.hwm),costMissing&&!T.cost?"enter variable cost (Variable cost tab)":mPct(T.hwm,T.net)+"% of net",T.hwm<0?"var(--bad)":null),
       tile("Installation margin",gbpK(T.inst),T.instRev? mPct(T.inst,T.instRev)+"% of "+gbpK(T.instRev)+" install revenue":"no installation deals"),
       tile("Contribution",costMissing&&!T.cost?"—":gbpK(T.contrib),"HW margin + installation")),
+    !costSaved()? h("div",{className:"card",style:{marginBottom:14,borderColor:"var(--warn)",padding:"10px 14px",fontSize:12.5}},
+      "Variable cost is not saved yet — margins use the PnL_Humax_2026_HUK_2026-12 figures. Check them on the ",h("a",{onClick:()=>setView("cost"),style:{cursor:"pointer"}},"Variable cost tab")," and Save."):null,
     costMissing? h("div",{className:"card",style:{marginBottom:14,borderColor:"var(--warn)",padding:"10px 14px",fontSize:12.5}},
       "Variable cost is missing for some products — their HW margin is not counted. Enter it per SKU on the ",h("a",{onClick:()=>setView("cost"),style:{cursor:"pointer"}},"Variable cost tab"),"."):null,
     h("div",{className:"card",style:{padding:0,overflow:"hidden"}},

@@ -218,7 +218,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v6.5.0 · 2026-12-14"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.5.1 · 2026-12-14"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -3564,9 +3564,10 @@ const PNL_2612=[{"id":"pnl2612-1","c":"Humax Direct (online)","ch":"eCommerce","
 function importPnl(){
   try{ if(!ME || !can("price") || ME.channel) return;
     if(PRICEBOOK.rows.some(r=>String(r.id).startsWith("pnl2612-"))) return;
-    if(localStorage.getItem("hx_pnl2612")) return;
+    // once saved to the Sheet (and later deleted on purpose) it is not added again in this browser
+    if(localStorage.getItem("hx_pnl2612_saved")) return;
     PNL_2612.forEach(r=>PRICEBOOK.rows.push(normPriceRow(Object.assign({},r,{by:"PnL import",at:"2026-12-14T12:00:00Z"}))));
-    localStorage.setItem("hx_pnl2612","1"); markUnsaved("price","rows"); bumpPrice(); }catch(e){} }
+    markUnsaved("price","rows"); bumpPrice(); }catch(e){} }
 const PRICE_STAGES=["Live","Contract","Awarded","Proposal","RFP"];
 const PRICEBOOK={rows:[],cost:{}}; // cost: sku → landed £/unit
 let PRICE_VER=0; const priceSubs=new Set();
@@ -3647,8 +3648,12 @@ function PriceTab({user,view:fv}){
   const expired=r=> r.validTo && r.validTo<today && r.kind!=="Contract";
   const nExpired=deals.reduce((a,d)=>a+curOf(d).filter(expired).length,0);
   const dirty=uns.price.has("rows");
-  const save=async()=>{ const r=await saveToSheet("price",{rows:PRICEBOOK.rows});
-    if(r.ok){ clearUnsaved("price","rows"); alert("Saved "+PRICEBOOK.rows.length+" price lines to the Google Sheet."); } else alert(failMsg(r,"Price")); };
+  const save=async()=>{ const n=PRICEBOOK.rows.length, r=await saveToSheet("price",{rows:PRICEBOOK.rows});
+    if(!r.ok){ alert(failMsg(r,"Price")); return; }
+    if(r.saved!=null && +r.saved<n){ alert("The Apps Script stored only "+r.saved+" of "+n+" price lines — it is an older version that does not know the status \"Live\".\n\nPaste Code.gs v6.4.1, Deploy → New version, then press Save to Sheet again."); return; }
+    clearUnsaved("price","rows");
+    try{ if(PRICEBOOK.rows.some(x=>String(x.id).startsWith("pnl2612-"))) localStorage.setItem("hx_pnl2612_saved","1"); }catch(e){}
+    alert("Saved "+n+" price lines to the Google Sheet."); };
   const openNew=(d,base)=>{ const L=curOf(d), b=base||L.slice().sort(sortPrice).pop()||{};
     const hw={}; dealSkus(d).forEach(s=>{ const r=L.find(x=>x.sku===s); hw[s]= base ? (s===base.sku&&base.hw!=null?base.hw:"") : (r&&r.hw!=null?r.hw:""); });
     if(base && !(base.sku in hw)) hw[base.sku]=base.hw!=null?base.hw:"";

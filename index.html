@@ -217,7 +217,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v6.4.0 · 2026-12-14"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.4.1 · 2026-12-14"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -283,7 +283,7 @@ let ID_TOKEN = "";        // Google ID token (kept for this browser tab only)
 /* ---- Access per page ----
    Each person has, per page, "edit" / "view" / "" (page hidden), plus an optional channel limit.
    The Manager has everything and the Access page. The Apps Script checks the same rights on every save. */
-const PAGES=[["dashboard","Dashboard"],["insight","Insight"],["sales","Sales"],["fcst","FCST"],["pipeline","Pipeline"],["price","Price"],["bp","Business plan"],["stock","Stock"],["profit","Profit center"],["perf","Performance"]];
+const PAGES=[["dashboard","Dashboard"],["insight","Insight"],["sales","Sales"],["fcst","FCST"],["pipeline","Pipeline"],["price","Pricing"],["bp","Business plan"],["stock","Stock"],["profit","Profit (P&L)"],["perf","Performance"]];
 const ROLE_PAGES={
   admin: {dashboard:"edit",insight:"edit",sales:"edit",fcst:"edit",pipeline:"edit",price:"edit",bp:"edit",stock:"edit",profit:"edit",perf:"edit"},
   rep:   {dashboard:"view",insight:"view",sales:"view",fcst:"edit",pipeline:"edit",price:"edit",bp:"view",stock:"view",perf:"view"},
@@ -3546,10 +3546,10 @@ const dealSkus=d=> skuList().filter(s=> d.prod==="MX7 + MX Pro" || skuKey(s)===(
 const inp={padding:"6px 8px",border:"1px solid var(--line-strong)",borderRadius:7,background:"var(--surface)",color:"var(--ink)",font:"inherit",fontSize:12.5};
 function KindBadge(k){ return h("span",{className:"badge",style:{color:PRICE_KIND_COLOR[k]||"var(--muted)",borderColor:PRICE_KIND_COLOR[k]||"var(--line)",background:"transparent",whiteSpace:"nowrap"}},k); }
 
-function PriceTab({user}){
+function PriceTab({user,view:fv}){
   usePrice(); usePipe(); const uns=useUnsaved();
   const role=user.role, channel=user.channel, edit=can("price");
-  const [view,setView]=useState("book");
+  const [view0,setView]=useState("book"); const view=fv||view0;
   const [chF,setChF]=useState(role==="rep"?channel:"all");
   const [stF,setStF]=useState("quoted");
   const [q,setQ]=useState("");
@@ -3687,7 +3687,7 @@ function PriceTab({user}){
 
   return h("div",null,
     h("div",{className:"toolbar"},
-      h("div",{className:"seg"},[["book","Price book"],["inst","Installation"],["hist","History"]].map(([k,n])=>h("button",{key:k,className:view===k?"on":"",onClick:()=>setView(k)},n))),
+      fv? null : h("div",{className:"seg"},[["book","Price book"],["inst","Installation"],["hist","History"]].map(([k,n])=>h("button",{key:k,className:view===k?"on":"",onClick:()=>setView(k)},n))),
       role!=="rep"? h("select",{value:chF,onChange:e=>setChF(e.target.value)},h("option",{value:"all"},"All segments"),CHANNELS.map(c=>h("option",{key:c,value:c},c))) : null,
       view==="book"? h("select",{value:stF,onChange:e=>setStF(e.target.value)},h("option",{value:"quoted"},"Live · Contract · Awarded · Proposal · RFP"),h("option",{value:"all"},"All stages"),STAGES.map(s=>h("option",{key:s,value:s},s))) : null,
       h("input",{type:"search",value:q,placeholder:"Search customer",onChange:e=>setQ(e.target.value),style:{...inp,width:170}}),
@@ -3722,13 +3722,14 @@ function dealPL(c,ch,units,accts){
   o.net=o.gross-o.reb; o.hwm=o.net-o.cost; o.contrib=o.hwm+o.inst; o.asp=o.units? o.gross/o.units : 0;
   return o; }
 
-function ProfitTab({user}){
+function ProfitTab({user,view:fv,onCost}){
   usePrice(); usePipe(); useWeekly(); const uns=useUnsaved();
   const role=user.role, channel=user.channel;
   const [yr,setYr]=useState(PIPE_YEARS.includes(NEXT_M.yr)?NEXT_M.yr:CUR_YEAR);
   const [basis,setBasis]=useState("acfc");
   const [chF,setChF]=useState(role==="rep"?channel:"all");
-  const [view,setView]=useState("pl");
+  const [view0,setView0]=useState("pl"); const view=fv||view0;
+  const setView=v=>{ if(fv&&onCost) onCost(v); else setView0(v); };
   const [floor,setFloor]=useState(15);
   const [costD,setCostD]=useState(null);
   const inCh=ch=> role==="rep" ? ch===channel : (chF==="all"||ch===chF);
@@ -3768,7 +3769,7 @@ function ProfitTab({user}){
       tile("Installation margin",gbpK(T.inst),T.instRev? mPct(T.inst,T.instRev)+"% of "+gbpK(T.instRev)+" install revenue":"no installation deals"),
       tile("Contribution",costMissing&&!T.cost?"—":gbpK(T.contrib),"HW margin + installation")),
     costMissing? h("div",{className:"card",style:{marginBottom:14,borderColor:"var(--warn)",padding:"10px 14px",fontSize:12.5}},
-      "Landed cost is missing for some products — their HW margin is not counted. Enter £/unit per SKU on the ",h("a",{onClick:()=>setView("cost"),style:{cursor:"pointer"}},"Cost tab"),"."):null,
+      "Landed cost is missing for some products — their HW margin is not counted. Enter £/unit per SKU on the ",h("a",{onClick:()=>setView("cost"),style:{cursor:"pointer"}},"Landed cost tab"),"."):null,
     h("div",{className:"card",style:{padding:0,overflow:"hidden"}},
       h("div",{style:{padding:"13px 16px",display:"flex",justifyContent:"space-between",gap:10,flexWrap:"wrap"}},
         h("div",null,h("h3",null,"Customer P&L — "+yr+(useAc?" (Actual to "+MONTHS[fcFrom-1].slice(0,3)+" + FCST)":" (FCST)")),
@@ -3814,13 +3815,27 @@ function ProfitTab({user}){
 
   return h("div",null,
     h("div",{className:"toolbar"},
-      h("div",{className:"seg"},[["pl","Customer P&L"],["cost","Cost"]].map(([k,n])=>h("button",{key:k,className:view===k?"on":"",onClick:()=>setView(k)},n))),
+      fv? null : h("div",{className:"seg"},[["pl","Customer P&L"],["cost","Cost"]].map(([k,n])=>h("button",{key:k,className:view===k?"on":"",onClick:()=>setView(k)},n))),
       view==="pl"? h("div",{className:"seg"},PIPE_YEARS.map(y=>h("button",{key:y,className:yr===y?"on":"",onClick:()=>setYr(y)},String(y)))) : null,
       view==="pl"&&fcFrom>0? h("div",{className:"seg"},h("button",{className:basis==="acfc"?"on":"",onClick:()=>setBasis("acfc")},"Actual + FCST"),h("button",{className:basis==="fc"?"on":"",onClick:()=>setBasis("fc")},"FCST")) : null,
       view==="pl"&&role!=="rep"? h("select",{value:chF,onChange:e=>setChF(e.target.value)},h("option",{value:"all"},"All segments"),CHANNELS.map(c=>h("option",{key:c,value:c},c))) : null),
     view==="pl"? pl : costView);
 }
 
+/* Profit center = pricing (Price page right) + P&L and cost (Profit center right) under one menu.
+   Sales with Price access see only the pricing tabs; margins and landed cost stay with Profit center access. */
+function ProfitCenter({user}){
+  const tabs=[].concat(
+    can("price","view")? [["book","Price book"],["inst","Installation"],["hist","Price history"]] : [],
+    can("profit","view")? [["pl","Customer P&L"],["cost","Landed cost"]] : []);
+  const [t0,setT]=useState(null); const t=(tabs.find(x=>x[0]===t0)||tabs[0]||[])[0];
+  if(!t) return h("div",{className:"card muted"},"No access — ask the Manager for Price or Profit center access.");
+  const isPrice=["book","inst","hist"].includes(t);
+  return h("div",null,
+    h("div",{style:{marginBottom:10}},h("div",{className:"seg"},tabs.map(([k,n],i)=>h("button",{key:k,className:t===k?"on":"",onClick:()=>setT(k),
+      style:i>0&&["pl"].includes(k)&&tabs.length>2?{borderLeft:"2px solid var(--line-strong)"}:null},n)))),
+    isPrice? h(PriceTab,{user,view:t}) : h(ProfitTab,{user,view:t,onCost:v=>setT(v)}));
+}
 /* ============================== APP ============================== */
 const NAV=[
   {grp:"Overview"},
@@ -3830,7 +3845,6 @@ const NAV=[
   {id:"sales",ic:"≣",name:"Sales"},
   {id:"fcst",ic:"◔",name:"FCST"},
   {id:"pipeline",ic:"⇗",name:"Pipeline"},
-  {id:"price",ic:"£",name:"Price"},
   {id:"bp",ic:"◉",name:"Business plan (KPI)"},
   {id:"stock",ic:"▤",name:"Stock"},
   {id:"profit",ic:"◒",name:"Profit center"},
@@ -3848,7 +3862,7 @@ const TITLES={
   pipeline:["Pipeline","Stage by deal — Suspect to Live"],
   bp:["Business plan (KPI)","2027 plan by segment — versioned"],
   price:["Price","Final proposal and contract price per customer and SKU · rebates · installation"],
-  profit:["Profit center","Customer P&L — contract price, rebates, landed cost, installation margin"],
+  profit:["Profit center","Pricing per customer and SKU · rebates · installation · customer P&L and landed cost"],
   stock:["Stock","Production plan · ETD / ETA / delivery Korea → UK · GB and KR stock, linked to Sales"],
   perf:["Performance report","Per-rep monitoring"],
   access:["Access","Who can open the console, which pages they see and where they can enter numbers"],
@@ -3880,7 +3894,7 @@ function App(){
   if(!user) return h(Gate,{onEnter:setUser});
   const role=user.role, channel=user.channel;
   // only the pages this person may see; Settings for everyone, Access for the Manager
-  const visible=id=> id==="settings" ? true : id==="access" ? user.manager : can(id,"view");
+  const visible=id=> id==="settings" ? true : id==="access" ? user.manager : id==="profit" ? (can("profit","view")||can("price","view")) : can(id,"view");
   const nav0=NAV.filter(n=>n.grp||visible(n.id));
   const nav=nav0.filter((n,i)=>!n.grp || (nav0[i+1] && !nav0[i+1].grp)); // drop groups left empty
   if(!visible(tab)){ const first=nav.find(n=>!n.grp); if(first && first.id!==tab){ setTimeout(()=>setTab(first.id),0); } }
@@ -3891,8 +3905,7 @@ function App(){
     : tab==="pipeline" ? h(PipelineTab,{user,year})
     : tab==="bp" ? h(BpTab,{user})
     : tab==="stock" ? h(StockTab,{user})
-    : tab==="price" ? h(PriceTab,{user})
-    : tab==="profit" ? h(ProfitTab,{user})
+    : tab==="price"||tab==="profit" ? h(ProfitCenter,{user})
     : tab==="perf" ? h(PerfTab,{user,year})
     : tab==="insight" ? h(InsightTab,{user})
     : tab==="access" && user.manager ? h(AccessTab,{user})

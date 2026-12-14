@@ -218,7 +218,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v6.4.8 · 2026-12-14"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.5.0 · 2026-12-14"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -296,7 +296,7 @@ const ACCESS_PRESETS=[
   ["HQ production",{dashboard:"view",stock:"edit"},false],
   ["HQ view only",ROLE_PAGES.viewer,false]];
 let ME=null; // the signed-in person: {manager, perms, channel}
-function can(page,lvl){ if(!ME) return false; if(ME.manager) return true; const v=(ME.perms||{})[page]||""; return lvl==="view" ? !!v : v==="edit"; }
+function can(page,lvl){ if(!ME) return false; if(ME.owner) return true; const v=(ME.perms||{})[page]||""; return lvl==="view" ? !!v : v==="edit"; }
 const ACCESS={ list:[], loaded:false }; // Access page data (Manager only)
 const AUTH = { expired:false, ver:0, subs:new Set() }; // "sign in again" banner
 function authBump(){ AUTH.ver++; AUTH.subs.forEach(f=>f(AUTH.ver)); }
@@ -309,13 +309,15 @@ function storedIdToken(){ try{ const t=sessionStorage.getItem("hx_idt")||""; con
 function normUser(u){
   const r=String(u.role||"").toLowerCase();
   const manager = u.manager===true || r==="manager";
+  // owner (or a PIN-mode Manager) has every page; other Managers follow their page rights from the Access page
+  const owner = u.owner===true || (manager && !GMODE);
   let perms;
-  if(manager){ perms={}; PAGES.forEach(([p])=>perms[p]="edit"); }
+  if(owner || (manager && !(u.perms && Object.values(u.perms).some(Boolean)))){ perms={}; PAGES.forEach(([p])=>perms[p]="edit"); }
   else if(u.perms && Object.values(u.perms).some(Boolean)) perms=Object.assign({},u.perms);
   else perms=Object.assign({}, ROLE_PAGES[r] || ROLE_PAGES[u.channel?"rep":"viewer"]);
   const channel = manager ? null : (u.channel||null);
   const name = u.name || (manager ? "Manager" : r==="admin" ? "Sales Admin" : channel ? channel+" rep" : "User");
-  return { name, role: channel ? "rep" : "manager", channel, email:u.email||"", manager, perms };
+  return { name, role: channel ? "rep" : "manager", channel, email:u.email||"", manager, owner, perms };
 }
 function scopeLabel(u){
   const ro = !u.manager && !Object.values(u.perms||{}).some(v=>v==="edit");
@@ -2334,7 +2336,7 @@ function Welcome({user}){
     h("div",null,
       h("div",{className:"wt"}, greeting()+", "+user.name),
       h("div",{className:"ws"}, isMgr
-        ? (user.manager ? "You're signed in as Manager — all channels, every page, and the Access list."
+        ? (user.owner ? "You're signed in as the owner — all channels, every page, and the Access list." : user.manager ? "You're signed in as Manager — all channels and the Access list; pages as set on the Access page."
            : "You're signed in as "+user.name+" — all channels. "+(Object.values(user.perms).some(v=>v==="edit")?"You can enter numbers where the page shows an input.":"View only — nothing can be changed from this account."))
         : ("You're managing the "+user.channel+" channel. Everything below is filtered to your customers."))),
     h("div",{className:"wseg"},
@@ -3151,7 +3153,7 @@ function AccessTab({user}){
   const bad=rows.map(u=>{ const e=String(u.email||"").trim().toLowerCase();
     if(!e) return "E-mail missing"; if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)) return "Not an e-mail";
     if(rows.filter(x=>String(x.email||"").trim().toLowerCase()===e).length>1) return "Listed twice";
-    if(!u.manager && !PAGES.some(([p])=>u.perms[p])) return "No page switched on";
+    if(!u.owner && !PAGES.some(([p])=>u.perms[p])) return "No page switched on";
     return ""; });
   const save=async()=>{
     if(bad.some(Boolean)){ alert("Fix the rows marked in red first."); return; }
@@ -3164,7 +3166,7 @@ function AccessTab({user}){
     else alert("Not saved: "+(r.error||"unknown error"));
   };
   const reset=()=>{ if(UNSAVED.access.size && !confirm("Discard your changes to the Access list?")) return; setRows(fresh()); clearUnsaved("access"); setMsg(""); };
-  const lvlSel=(i,u,p)=> u.manager ? h("span",{className:"badge",style:{fontSize:11}},"Edit")
+  const lvlSel=(i,u,p)=> u.owner ? h("span",{className:"badge",style:{fontSize:11}},"Edit")
     : h("select",{value:u.perms[p]||"",disabled:u.owner,"aria-label":PAGES.find(x=>x[0]===p)[1]+" for "+(u.email||"new person"),
         onChange:e=>{ const v=e.target.value; upd(i,x=>{ x.perms[p]=v; return x; }); },
         style:{padding:"4px 6px",borderRadius:6,border:"1px solid var(--line)",fontSize:12,
@@ -3181,7 +3183,7 @@ function AccessTab({user}){
         h("div",{style:{flex:1,minWidth:240}},
           h("h3",{style:{margin:0}},"People and page rights"),
           h("div",{className:"csub",style:{margin:"4px 0 0"}},counts.on+" active"+(counts.off?" · "+counts.off+" switched off":"")+
-            " · Edit = can enter and save numbers on that page · View = read only · — = page hidden")),
+            " · Edit = can enter and save numbers on that page · View = read only · — = page hidden · Manager = all channels + this Access page (page rights still apply; the owner always has everything)")),
         h("input",{placeholder:"Find e-mail or name",value:filter,onChange:e=>setFilter(e.target.value),style:Object.assign({},inp,{width:200})}),
         h("button",{className:"go",style:{width:"auto",padding:"9px 14px",fontSize:12.5,background:"var(--azure)"},onClick:add},"+ Add person"),
         UNSAVED.access.size? h("button",{className:"go",style:{width:"auto",padding:"9px 14px",fontSize:12.5,background:"var(--muted)"},onClick:reset},"Discard") : null,
@@ -3189,10 +3191,11 @@ function AccessTab({user}){
           saving?"Saving…":"Save to Sheet")),
       msg? h("div",{style:{marginTop:10,fontSize:12.5,color:"var(--good)"}},msg):null),
     h("div",{className:"card",style:{padding:0,overflowX:"auto"}},
-      h("table",{className:"tbl",style:{minWidth:1060}},
+      h("table",{className:"tbl",style:{minWidth:1160}},
         h("thead",null,h("tr",null,
           h("th",{style:{textAlign:"left",minWidth:190}},"Google e-mail"),
           h("th",{style:{textAlign:"left",minWidth:110}},"Name"),
+          h("th",{style:{textAlign:"center"},title:"Manager = all channels + this Access page. Page rights still apply."},"Manager"),
           h("th",{style:{textAlign:"left"}},"Channels"),
           ...PAGES.map(([p,n])=>h("th",{key:p,style:{textAlign:"center"}},{bp:"BP",perf:"Perf.",dashboard:"Dash."}[p]||n)),
           h("th",null,"Quick fill"),
@@ -3206,11 +3209,13 @@ function AccessTab({user}){
             bad[i] && !u.owner? h("div",{style:{color:"var(--bad)",fontSize:11,marginTop:2}},bad[i]):null),
           h("td",{style:{textAlign:"left"}}, h("input",{value:u.name||"",placeholder:"Shown in the console",disabled:u.owner,
             onChange:e=>{const v=e.target.value; upd(i,x=>{x.name=v;return x;});},style:inp,"aria-label":"Name"})),
+          h("td",{style:{textAlign:"center"}}, h("input",{type:"checkbox",checked:!!u.manager,disabled:u.owner,"aria-label":"Manager",
+            onChange:e=>{const v=e.target.checked; upd(i,x=>{ x.manager=v; if(v) x.channel=""; return x; });}})),
           h("td",{style:{textAlign:"left"}}, u.manager? h("span",{className:"muted"},"All")
             : h("select",{value:u.channel||"",onChange:e=>{const v=e.target.value; upd(i,x=>{x.channel=v;return x;});},style:Object.assign({},inp,{width:130}),"aria-label":"Channels"},
                 h("option",{value:""},"All channels"), CHANNELS.map(c=>h("option",{key:c,value:c},c)))),
           ...PAGES.map(([p])=>h("td",{key:p,style:{textAlign:"center"}}, lvlSel(i,u,p))),
-          h("td",null, u.owner||u.manager? null : h("select",{value:"",onChange:e=>{ if(e.target.value!=="") preset(i,+e.target.value); },style:Object.assign({},inp,{width:"auto"}),"aria-label":"Quick fill"},
+          h("td",null, u.owner? null : h("select",{value:"",onChange:e=>{ if(e.target.value!=="") preset(i,+e.target.value); },style:Object.assign({},inp,{width:"auto"}),"aria-label":"Quick fill"},
             h("option",{value:""},"Choose…"), ACCESS_PRESETS.map((p,k)=>h("option",{key:k,value:k},p[0])))),
           h("td",{style:{textAlign:"center"}}, h("input",{type:"checkbox",checked:u.active!==false,disabled:u.owner,
             onChange:e=>{const v=e.target.checked; upd(i,x=>{x.active=v;return x;});},"aria-label":"Active"})),
@@ -3549,8 +3554,19 @@ function InsightTab({user}){
    Revenue elsewhere in the console uses a customer's CONTRACT price (SKU mix of its own sales) where one exists,
    else the list price. Profit center uses the best price there is (Contract, else the latest proposal) and the
    landed cost per SKU entered on its Cost tab. */
-const PRICE_KINDS=["Proposal","Final proposal","Awarded","Contract"];
-const PRICE_KIND_COLOR={Proposal:"#7a8ca5","Final proposal":"#2f6fd0",Awarded:"#0a9a8c",Contract:"#1f8a4c"};
+const PRICE_KINDS=["Proposal","Final proposal","Awarded","Contract","Live"];
+const PRICE_KIND_COLOR={Proposal:"#7a8ca5","Final proposal":"#2f6fd0",Awarded:"#0a9a8c",Contract:"#1f8a4c",Live:"#0b7a3e"};
+const SELLING_KINDS=["Live","Contract"]; // prices that revenue uses
+/* HW prices from PnL_Humax_2026_HUK_2026-12.xlsx (Channel / Automotive = Live, Proposal, RFP = Final proposal).
+   HW price ex VAT; rebate % = Total T&C %; installation = installer price (pass-through). Added once on load for
+   the Manager, then saved with "Save to Sheet" on the Price book. */
+const PNL_2612=[{"id":"pnl2612-1","c":"Humax Direct (online)","ch":"eCommerce","sku":"MX7 Socket","kind":"Live","date":"2026-12-14","hw":499.17,"rebPct":11.0,"rebAmt":null,"rebNote":"T&C 11.0%","inst":false,"installer":"","instPrice":null,"instCost":null,"validTo":"","terms":"","link":"","note":"PnL_Humax_2026_HUK_2026-12 \u00b7 Channel \u00b7 HxD / Amazon"},{"id":"pnl2612-2","c":"Humax Direct (online)","ch":"eCommerce","sku":"MX7 5m","kind":"Live","date":"2026-12-14","hw":524.17,"rebPct":11.0,"rebAmt":null,"rebNote":"T&C 11.0%","inst":false,"installer":"","instPrice":null,"instCost":null,"validTo":"","terms":"","link":"","note":"PnL_Humax_2026_HUK_2026-12 \u00b7 Channel \u00b7 HxD / Amazon"},{"id":"pnl2612-3","c":"Humax Direct (online)","ch":"eCommerce","sku":"MX7 7.5m","kind":"Live","date":"2026-12-14","hw":549.17,"rebPct":11.0,"rebAmt":null,"rebNote":"T&C 11.0%","inst":false,"installer":"","instPrice":null,"instCost":null,"validTo":"","terms":"","link":"","note":"PnL_Humax_2026_HUK_2026-12 \u00b7 Channel \u00b7 HxD / Amazon"},{"id":"pnl2612-4","c":"CEF","ch":"Retail","sku":"MX7 Socket","kind":"Live","date":"2026-12-14","hw":339.43,"rebPct":7.0,"rebAmt":null,"rebNote":"T&C 7.0%","inst":false,"installer":"","instPrice":null,"instCost":null,"validTo":"","terms":"","link":"","note":"PnL_Humax_2026_HUK_2026-12 \u00b7 Channel"},{"id":"pnl2612-5","c":"CEF","ch":"Retail","sku":"MX7 5m","kind":"Live","date":"2026-12-14","hw":356.43,"rebPct":9.0,"rebAmt":null,"rebNote":"T&C 9.0%","inst":false,"installer":"","instPrice":null,"instCost":null,"validTo":"","terms":"","link":"","note":"PnL_Humax_2026_HUK_2026-12 \u00b7 Channel"},{"id":"pnl2612-6","c":"CEF","ch":"Retail","sku":"MX7 7.5m","kind":"Live","date":"2026-12-14","hw":373.43,"rebPct":9.0,"rebAmt":null,"rebNote":"T&C 9.0%","inst":false,"installer":"","instPrice":null,"instCost":null,"validTo":"","terms":"","link":"","note":"PnL_Humax_2026_HUK_2026-12 \u00b7 Channel"},{"id":"pnl2612-7","c":"Yesss Electric","ch":"Retail","sku":"MX7 Socket","kind":"Live","date":"2026-12-14","hw":339.43,"rebPct":9.5,"rebAmt":null,"rebNote":"T&C 9.5%","inst":false,"installer":"","instPrice":null,"instCost":null,"validTo":"","terms":"","link":"","note":"PnL_Humax_2026_HUK_2026-12 \u00b7 Channel \u00b7 Yesss"},{"id":"pnl2612-8","c":"Yesss Electric","ch":"Retail","sku":"MX7 5m","kind":"Live","date":"2026-12-14","hw":356.43,"rebPct":9.5,"rebAmt":null,"rebNote":"T&C 9.5%","inst":false,"installer":"","instPrice":null,"instCost":null,"validTo":"","terms":"","link":"","note":"PnL_Humax_2026_HUK_2026-12 \u00b7 Channel \u00b7 Yesss"},{"id":"pnl2612-9","c":"Yesss Electric","ch":"Retail","sku":"MX7 7.5m","kind":"Live","date":"2026-12-14","hw":373.43,"rebPct":9.5,"rebAmt":null,"rebNote":"T&C 9.5%","inst":false,"installer":"","instPrice":null,"instCost":null,"validTo":"","terms":"","link":"","note":"PnL_Humax_2026_HUK_2026-12 \u00b7 Channel \u00b7 Yesss"},{"id":"pnl2612-10","c":"Stearn","ch":"Retail","sku":"MX7 Socket","kind":"Live","date":"2026-12-14","hw":288.52,"rebPct":5.0,"rebAmt":null,"rebNote":"T&C 5.0%","inst":false,"installer":"","instPrice":null,"instCost":null,"validTo":"","terms":"","link":"","note":"PnL_Humax_2026_HUK_2026-12 \u00b7 Channel"},{"id":"pnl2612-11","c":"Stearn","ch":"Retail","sku":"MX7 5m","kind":"Live","date":"2026-12-14","hw":333.27,"rebPct":5.0,"rebAmt":null,"rebNote":"T&C 5.0%","inst":false,"installer":"","instPrice":null,"instCost":null,"validTo":"","terms":"","link":"","note":"PnL_Humax_2026_HUK_2026-12 \u00b7 Channel"},{"id":"pnl2612-12","c":"Stearn","ch":"Retail","sku":"MX7 7.5m","kind":"Live","date":"2026-12-14","hw":337.26,"rebPct":5.0,"rebAmt":null,"rebNote":"T&C 5.0%","inst":false,"installer":"","instPrice":null,"instCost":null,"validTo":"","terms":"","link":"","note":"PnL_Humax_2026_HUK_2026-12 \u00b7 Channel"},{"id":"pnl2612-13","c":"Kelvelec","ch":"Retail","sku":"MX7 Socket","kind":"Live","date":"2026-12-14","hw":306.55,"rebPct":null,"rebAmt":null,"rebNote":"","inst":false,"installer":"","instPrice":null,"instCost":null,"validTo":"","terms":"","link":"","note":"PnL_Humax_2026_HUK_2026-12 \u00b7 Channel"},{"id":"pnl2612-14","c":"Kelvelec","ch":"Retail","sku":"MX7 5m","kind":"Live","date":"2026-12-14","hw":321.9,"rebPct":null,"rebAmt":null,"rebNote":"","inst":false,"installer":"","instPrice":null,"instCost":null,"validTo":"","terms":"","link":"","note":"PnL_Humax_2026_HUK_2026-12 \u00b7 Channel"},{"id":"pnl2612-15","c":"Kelvelec","ch":"Retail","sku":"MX7 7.5m","kind":"Live","date":"2026-12-14","hw":349.16,"rebPct":null,"rebAmt":null,"rebNote":"","inst":false,"installer":"","instPrice":null,"instCost":null,"validTo":"","terms":"","link":"","note":"PnL_Humax_2026_HUK_2026-12 \u00b7 Channel"},{"id":"pnl2612-16","c":"BYD (Harmony)","ch":"Automotive","sku":"MX7 Socket","kind":"Live","date":"2026-12-14","hw":454.17,"rebPct":27.52,"rebAmt":null,"rebNote":"T&C 27.5% incl. \u00a3125/unit","inst":true,"installer":"","instPrice":350.0,"instCost":350.0,"validTo":"","terms":"","link":"","note":"PnL_Humax_2026_HUK_2026-12 \u00b7 Automotive \u00b7 BYD"},{"id":"pnl2612-17","c":"BYD (Harmony)","ch":"Automotive","sku":"MX7 5m","kind":"Live","date":"2026-12-14","hw":470.83,"rebPct":26.55,"rebAmt":null,"rebNote":"T&C 26.5% incl. \u00a3125/unit","inst":true,"installer":"","instPrice":350.0,"instCost":350.0,"validTo":"","terms":"","link":"","note":"PnL_Humax_2026_HUK_2026-12 \u00b7 Automotive \u00b7 BYD"},{"id":"pnl2612-18","c":"BYD (Harmony)","ch":"Automotive","sku":"MX7 7.5m","kind":"Live","date":"2026-12-14","hw":495.83,"rebPct":25.21,"rebAmt":null,"rebNote":"T&C 25.2% incl. \u00a3125/unit","inst":true,"installer":"","instPrice":350.0,"instCost":350.0,"validTo":"","terms":"","link":"","note":"PnL_Humax_2026_HUK_2026-12 \u00b7 Automotive \u00b7 BYD"},{"id":"pnl2612-19","c":"Toyota (OCS + ETC)","ch":"Automotive","sku":"MX7 Socket","kind":"Live","date":"2026-12-14","hw":350.83,"rebPct":null,"rebAmt":null,"rebNote":"","inst":true,"installer":"","instPrice":440.0,"instCost":440.0,"validTo":"","terms":"","link":"","note":"PnL_Humax_2026_HUK_2026-12 \u00b7 Automotive \u00b7 TGB-OCS"},{"id":"pnl2612-20","c":"Toyota (OCS + ETC)","ch":"Automotive","sku":"MX7 5m","kind":"Live","date":"2026-12-14","hw":350.83,"rebPct":null,"rebAmt":null,"rebNote":"","inst":true,"installer":"","instPrice":440.0,"instCost":440.0,"validTo":"","terms":"","link":"","note":"PnL_Humax_2026_HUK_2026-12 \u00b7 Automotive \u00b7 TGB-OCS"},{"id":"pnl2612-21","c":"Toyota (OCS + ETC)","ch":"Automotive","sku":"MX7 7.5m","kind":"Live","date":"2026-12-14","hw":350.83,"rebPct":null,"rebAmt":null,"rebNote":"","inst":true,"installer":"","instPrice":440.0,"instCost":440.0,"validTo":"","terms":"","link":"","note":"PnL_Humax_2026_HUK_2026-12 \u00b7 Automotive \u00b7 TGB-OCS"},{"id":"pnl2612-22","c":"Fleet Operations - Fleet","ch":"Automotive","sku":"MX7 Socket","kind":"Live","date":"2026-12-14","hw":265.0,"rebPct":null,"rebAmt":null,"rebNote":"","inst":true,"installer":"","instPrice":360.0,"instCost":360.0,"validTo":"","terms":"","link":"","note":"PnL_Humax_2026_HUK_2026-12 \u00b7 Automotive \u00b7 Fleet Operation"},{"id":"pnl2612-23","c":"Fleet Operations - Sal Sac","ch":"Automotive","sku":"MX7 Socket","kind":"Live","date":"2026-12-14","hw":265.0,"rebPct":null,"rebAmt":null,"rebNote":"","inst":true,"installer":"","instPrice":360.0,"instCost":360.0,"validTo":"","terms":"","link":"","note":"PnL_Humax_2026_HUK_2026-12 \u00b7 Automotive \u00b7 Fleet Operation"},{"id":"pnl2612-24","c":"Fleet Operations - Fleet","ch":"Automotive","sku":"MX7 5m","kind":"Live","date":"2026-12-14","hw":281.67,"rebPct":null,"rebAmt":null,"rebNote":"","inst":true,"installer":"","instPrice":360.0,"instCost":360.0,"validTo":"","terms":"","link":"","note":"PnL_Humax_2026_HUK_2026-12 \u00b7 Automotive \u00b7 Fleet Operation"},{"id":"pnl2612-25","c":"Fleet Operations - Sal Sac","ch":"Automotive","sku":"MX7 5m","kind":"Live","date":"2026-12-14","hw":281.67,"rebPct":null,"rebAmt":null,"rebNote":"","inst":true,"installer":"","instPrice":360.0,"instCost":360.0,"validTo":"","terms":"","link":"","note":"PnL_Humax_2026_HUK_2026-12 \u00b7 Automotive \u00b7 Fleet Operation"},{"id":"pnl2612-26","c":"Fleet Operations - Fleet","ch":"Automotive","sku":"MX7 7.5m","kind":"Live","date":"2026-12-14","hw":298.33,"rebPct":null,"rebAmt":null,"rebNote":"","inst":true,"installer":"","instPrice":360.0,"instCost":360.0,"validTo":"","terms":"","link":"","note":"PnL_Humax_2026_HUK_2026-12 \u00b7 Automotive \u00b7 Fleet Operation"},{"id":"pnl2612-27","c":"Fleet Operations - Sal Sac","ch":"Automotive","sku":"MX7 7.5m","kind":"Live","date":"2026-12-14","hw":298.33,"rebPct":null,"rebAmt":null,"rebNote":"","inst":true,"installer":"","instPrice":360.0,"instCost":360.0,"validTo":"","terms":"","link":"","note":"PnL_Humax_2026_HUK_2026-12 \u00b7 Automotive \u00b7 Fleet Operation"},{"id":"pnl2612-28","c":"NZHC - Electric Car Scheme","ch":"Automotive","sku":"MX7 Socket","kind":"Live","date":"2026-12-14","hw":400.83,"rebPct":20.71,"rebAmt":null,"rebNote":"T&C 20.7% incl. \u00a383/unit","inst":true,"installer":"","instPrice":390.0,"instCost":390.0,"validTo":"","terms":"","link":"","note":"PnL_Humax_2026_HUK_2026-12 \u00b7 Automotive \u00b7 ECS"},{"id":"pnl2612-29","c":"NZHC - Electric Car Scheme","ch":"Automotive","sku":"MX7 5m","kind":"Live","date":"2026-12-14","hw":400.83,"rebPct":20.71,"rebAmt":null,"rebNote":"T&C 20.7% incl. \u00a383/unit","inst":true,"installer":"","instPrice":390.0,"instCost":390.0,"validTo":"","terms":"","link":"","note":"PnL_Humax_2026_HUK_2026-12 \u00b7 Automotive \u00b7 ECS"},{"id":"pnl2612-30","c":"NZHC - Electric Car Scheme","ch":"Automotive","sku":"MX7 7.5m","kind":"Live","date":"2026-12-14","hw":400.83,"rebPct":20.71,"rebAmt":null,"rebNote":"T&C 20.7% incl. \u00a383/unit","inst":true,"installer":"","instPrice":390.0,"instCost":390.0,"validTo":"","terms":"","link":"","note":"PnL_Humax_2026_HUK_2026-12 \u00b7 Automotive \u00b7 ECS"},{"id":"pnl2612-31","c":"Powerverse","ch":"Automotive","sku":"MX7 Socket","kind":"Live","date":"2026-12-14","hw":330.0,"rebPct":null,"rebAmt":null,"rebNote":"","inst":true,"installer":"","instPrice":375.0,"instCost":375.0,"validTo":"","terms":"","link":"","note":"PnL_Humax_2026_HUK_2026-12 \u00b7 Automotive"},{"id":"pnl2612-32","c":"Powerverse","ch":"Automotive","sku":"MX7 5m","kind":"Live","date":"2026-12-14","hw":350.0,"rebPct":null,"rebAmt":null,"rebNote":"","inst":true,"installer":"","instPrice":375.0,"instCost":375.0,"validTo":"","terms":"","link":"","note":"PnL_Humax_2026_HUK_2026-12 \u00b7 Automotive"},{"id":"pnl2612-33","c":"Powerverse","ch":"Automotive","sku":"MX7 7.5m","kind":"Live","date":"2026-12-14","hw":370.0,"rebPct":null,"rebAmt":null,"rebNote":"","inst":true,"installer":"","instPrice":375.0,"instCost":375.0,"validTo":"","terms":"","link":"","note":"PnL_Humax_2026_HUK_2026-12 \u00b7 Automotive"},{"id":"pnl2612-34","c":"Radius","ch":"Automotive","sku":"MX7 Socket","kind":"Live","date":"2026-12-14","hw":366.67,"rebPct":13.64,"rebAmt":null,"rebNote":"T&C 13.6% incl. \u00a350/unit","inst":true,"installer":"","instPrice":400.0,"instCost":400.0,"validTo":"","terms":"","link":"","note":"PnL_Humax_2026_HUK_2026-12 \u00b7 Automotive"},{"id":"pnl2612-35","c":"Radius","ch":"Automotive","sku":"MX7 5m","kind":"Live","date":"2026-12-14","hw":375.0,"rebPct":13.33,"rebAmt":null,"rebNote":"T&C 13.3% incl. \u00a350/unit","inst":true,"installer":"","instPrice":400.0,"instCost":400.0,"validTo":"","terms":"","link":"","note":"PnL_Humax_2026_HUK_2026-12 \u00b7 Automotive"},{"id":"pnl2612-36","c":"Radius","ch":"Automotive","sku":"MX7 7.5m","kind":"Live","date":"2026-12-14","hw":383.33,"rebPct":13.04,"rebAmt":null,"rebNote":"T&C 13.0% incl. \u00a350/unit","inst":true,"installer":"","instPrice":400.0,"instCost":400.0,"validTo":"","terms":"","link":"","note":"PnL_Humax_2026_HUK_2026-12 \u00b7 Automotive"},{"id":"pnl2612-37","c":"Starla Energy","ch":"Installer/Reseller","sku":"MX7 Socket","kind":"Proposal","date":"2026-12-14","hw":307.5,"rebPct":null,"rebAmt":null,"rebNote":"","inst":true,"installer":"","instPrice":400.0,"instCost":400.0,"validTo":"","terms":"","link":"","note":"PnL_Humax_2026_HUK_2026-12 \u00b7 Proposal"},{"id":"pnl2612-38","c":"Starla Energy","ch":"Installer/Reseller","sku":"MX7 5m","kind":"Proposal","date":"2026-12-14","hw":307.5,"rebPct":null,"rebAmt":null,"rebNote":"","inst":true,"installer":"","instPrice":400.0,"instCost":400.0,"validTo":"","terms":"","link":"","note":"PnL_Humax_2026_HUK_2026-12 \u00b7 Proposal"},{"id":"pnl2612-39","c":"Starla Energy","ch":"Installer/Reseller","sku":"MX7 7.5m","kind":"Proposal","date":"2026-12-14","hw":307.5,"rebPct":null,"rebAmt":null,"rebNote":"","inst":true,"installer":"","instPrice":400.0,"instCost":400.0,"validTo":"","terms":"","link":"","note":"PnL_Humax_2026_HUK_2026-12 \u00b7 Proposal"},{"id":"pnl2612-40","c":"EV Heroes","ch":"Installer/Reseller","sku":"MX7 Socket","kind":"Proposal","date":"2026-12-14","hw":295.0,"rebPct":null,"rebAmt":null,"rebNote":"","inst":true,"installer":"","instPrice":375.0,"instCost":375.0,"validTo":"","terms":"","link":"","note":"PnL_Humax_2026_HUK_2026-12 \u00b7 Proposal"},{"id":"pnl2612-41","c":"EV Heroes","ch":"Installer/Reseller","sku":"MX7 5m","kind":"Proposal","date":"2026-12-14","hw":315.0,"rebPct":null,"rebAmt":null,"rebNote":"","inst":true,"installer":"","instPrice":375.0,"instCost":375.0,"validTo":"","terms":"","link":"","note":"PnL_Humax_2026_HUK_2026-12 \u00b7 Proposal"},{"id":"pnl2612-42","c":"EV Heroes","ch":"Installer/Reseller","sku":"MX7 7.5m","kind":"Proposal","date":"2026-12-14","hw":335.0,"rebPct":null,"rebAmt":null,"rebNote":"","inst":true,"installer":"","instPrice":375.0,"instCost":375.0,"validTo":"","terms":"","link":"","note":"PnL_Humax_2026_HUK_2026-12 \u00b7 Proposal"},{"id":"pnl2612-43","c":"Ascent - Novuna","ch":"Automotive","sku":"MX7 Socket","kind":"Proposal","date":"2026-12-14","hw":324.0,"rebPct":null,"rebAmt":null,"rebNote":"","inst":false,"installer":"","instPrice":null,"instCost":null,"validTo":"","terms":"","link":"","note":"PnL_Humax_2026_HUK_2026-12 \u00b7 Proposal \u00b7 Ascent"},{"id":"pnl2612-44","c":"Ascent - Novuna","ch":"Automotive","sku":"MX7 5m","kind":"Proposal","date":"2026-12-14","hw":341.0,"rebPct":null,"rebAmt":null,"rebNote":"","inst":false,"installer":"","instPrice":null,"instCost":null,"validTo":"","terms":"","link":"","note":"PnL_Humax_2026_HUK_2026-12 \u00b7 Proposal \u00b7 Ascent"},{"id":"pnl2612-45","c":"Ascent - Novuna","ch":"Automotive","sku":"MX7 7.5m","kind":"Proposal","date":"2026-12-14","hw":352.0,"rebPct":null,"rebAmt":null,"rebNote":"","inst":false,"installer":"","instPrice":null,"instCost":null,"validTo":"","terms":"","link":"","note":"PnL_Humax_2026_HUK_2026-12 \u00b7 Proposal \u00b7 Ascent"},{"id":"pnl2612-46","c":"Motability","ch":"Automotive","sku":"MX7 Socket","kind":"Final proposal","date":"2026-12-14","hw":249.0,"rebPct":null,"rebAmt":null,"rebNote":"","inst":false,"installer":"","instPrice":null,"instCost":null,"validTo":"","terms":"","link":"","note":"PnL_Humax_2026_HUK_2026-12 \u00b7 RFP"},{"id":"pnl2612-47","c":"Motability","ch":"Automotive","sku":"MX7 5m","kind":"Final proposal","date":"2026-12-14","hw":269.0,"rebPct":null,"rebAmt":null,"rebNote":"","inst":false,"installer":"","instPrice":null,"instCost":null,"validTo":"","terms":"","link":"","note":"PnL_Humax_2026_HUK_2026-12 \u00b7 RFP"},{"id":"pnl2612-48","c":"Motability","ch":"Automotive","sku":"MX7 7.5m","kind":"Final proposal","date":"2026-12-14","hw":289.0,"rebPct":null,"rebAmt":null,"rebNote":"","inst":false,"installer":"","instPrice":null,"instCost":null,"validTo":"","terms":"","link":"","note":"PnL_Humax_2026_HUK_2026-12 \u00b7 RFP"},{"id":"pnl2612-49","c":"WPYC - Fleet co","ch":"Installer/Reseller","sku":"MX7 Socket","kind":"Final proposal","date":"2026-12-14","hw":284.0,"rebPct":null,"rebAmt":null,"rebNote":"","inst":false,"installer":"","instPrice":null,"instCost":null,"validTo":"","terms":"","link":"","note":"PnL_Humax_2026_HUK_2026-12 \u00b7 RFP \u00b7 WPYC"},{"id":"pnl2612-50","c":"WPYC - Fleet co","ch":"Installer/Reseller","sku":"MX7 5m","kind":"Final proposal","date":"2026-12-14","hw":309.0,"rebPct":null,"rebAmt":null,"rebNote":"","inst":false,"installer":"","instPrice":null,"instCost":null,"validTo":"","terms":"","link":"","note":"PnL_Humax_2026_HUK_2026-12 \u00b7 RFP \u00b7 WPYC"},{"id":"pnl2612-51","c":"WPYC - Fleet co","ch":"Installer/Reseller","sku":"MX7 7.5m","kind":"Final proposal","date":"2026-12-14","hw":329.0,"rebPct":null,"rebAmt":null,"rebNote":"","inst":false,"installer":"","instPrice":null,"instCost":null,"validTo":"","terms":"","link":"","note":"PnL_Humax_2026_HUK_2026-12 \u00b7 RFP \u00b7 WPYC"},{"id":"pnl2612-52","c":"Northgate","ch":"Automotive","sku":"MX7 Socket","kind":"Final proposal","date":"2026-12-14","hw":269.0,"rebPct":null,"rebAmt":null,"rebNote":"","inst":false,"installer":"","instPrice":null,"instCost":null,"validTo":"","terms":"","link":"","note":"PnL_Humax_2026_HUK_2026-12 \u00b7 RFP"},{"id":"pnl2612-53","c":"Northgate","ch":"Automotive","sku":"MX7 5m","kind":"Final proposal","date":"2026-12-14","hw":289.0,"rebPct":null,"rebAmt":null,"rebNote":"","inst":false,"installer":"","instPrice":null,"instCost":null,"validTo":"","terms":"","link":"","note":"PnL_Humax_2026_HUK_2026-12 \u00b7 RFP"},{"id":"pnl2612-54","c":"Northgate","ch":"Automotive","sku":"MX7 7.5m","kind":"Final proposal","date":"2026-12-14","hw":309.0,"rebPct":null,"rebAmt":null,"rebNote":"","inst":false,"installer":"","instPrice":null,"instCost":null,"validTo":"","terms":"","link":"","note":"PnL_Humax_2026_HUK_2026-12 \u00b7 RFP"},{"id":"pnl2612-55","c":"VW Employees","ch":"Automotive","sku":"MX7 Socket","kind":"Final proposal","date":"2026-12-14","hw":291.67,"rebPct":null,"rebAmt":null,"rebNote":"","inst":false,"installer":"","instPrice":null,"instCost":null,"validTo":"","terms":"","link":"","note":"PnL_Humax_2026_HUK_2026-12 \u00b7 RFP \u00b7 VW driver"},{"id":"pnl2612-56","c":"VW Employees","ch":"Automotive","sku":"MX7 5m","kind":"Final proposal","date":"2026-12-14","hw":291.67,"rebPct":null,"rebAmt":null,"rebNote":"","inst":false,"installer":"","instPrice":null,"instCost":null,"validTo":"","terms":"","link":"","note":"PnL_Humax_2026_HUK_2026-12 \u00b7 RFP \u00b7 VW driver"},{"id":"pnl2612-57","c":"VW Employees","ch":"Automotive","sku":"MX7 7.5m","kind":"Final proposal","date":"2026-12-14","hw":291.67,"rebPct":null,"rebAmt":null,"rebNote":"","inst":false,"installer":"","instPrice":null,"instCost":null,"validTo":"","terms":"","link":"","note":"PnL_Humax_2026_HUK_2026-12 \u00b7 RFP \u00b7 VW driver"}];
+function importPnl(){
+  try{ if(!ME || !can("price") || ME.channel) return;
+    if(PRICEBOOK.rows.some(r=>String(r.id).startsWith("pnl2612-"))) return;
+    if(localStorage.getItem("hx_pnl2612")) return;
+    PNL_2612.forEach(r=>PRICEBOOK.rows.push(normPriceRow(Object.assign({},r,{by:"PnL import",at:"2026-12-14T12:00:00Z"}))));
+    localStorage.setItem("hx_pnl2612","1"); markUnsaved("price","rows"); bumpPrice(); }catch(e){} }
 const PRICE_STAGES=["Live","Contract","Awarded","Proposal","RFP"];
 const PRICEBOOK={rows:[],cost:{}}; // cost: sku → landed £/unit
 let PRICE_VER=0; const priceSubs=new Set();
@@ -3571,7 +3587,9 @@ const fmtP=v=> v==null||isNaN(v) ? "—" : "£"+(+v).toLocaleString(undefined,{m
 // SKUs come from the Stock SKU list (one list for the whole console)
 function skuList(){ return (STOCK.sku||[]).filter(s=>s.active!==false).map(s=>s.sku); }
 function skuKey(sku){ const s=(STOCK.sku||[]).find(x=>x.sku===sku); return s ? (s.product==="mxpro"?"mxpro":"mx7") : (/pro/i.test(sku)?"mxpro":"mx7"); }
-function listPriceOf(sku){ const v=PRICE.mx7Variants||{}, e=PRICE.eq7Variants||{};
+// list = RRP HW only ex VAT (PnL 0. Assumptions: £599 / £629 / £659 inc VAT)
+const RRP_EXVAT={"MX7 Socket":499.17,"MX7 5m":524.17,"MX7 7.5m":549.17};
+function listPriceOf(sku){ if(RRP_EXVAT[sku]) return RRP_EXVAT[sku]; const v=PRICE.mx7Variants||{}, e=PRICE.eq7Variants||{};
   if(/socket/i.test(sku)) return v.socket; if(/7\.5\s?m/i.test(sku)) return v.cable75m; if(/MX7.*5\s?m/i.test(sku)) return v.cable5m;
   if(/EQ7.*4\s?m/i.test(sku)) return e.cable4m; if(/EQ7.*7\s?m/i.test(sku)) return e.cable7m;
   return skuKey(sku)==="mxpro"?PRICE.mxpro:PRICE.mx7; }
@@ -3589,7 +3607,7 @@ function wavgCost(key,accts){ const skus=Object.keys(PRICEBOOK.cost).filter(s=>s
   return w ? t/w : skus.reduce((a,s)=>a+PRICEBOOK.cost[s],0)/skus.length; }
 let _pmemo={v:-1,p:-1,m:{}};
 function memoP(k,fn){ if(_pmemo.v!==PRICE_VER||_pmemo.p!==PIPE_VER) _pmemo={v:PRICE_VER,p:PIPE_VER,m:{}}; if(!(k in _pmemo.m)) _pmemo.m[k]=fn(); return _pmemo.m[k]; }
-const contractRows=(c,ch)=> currentPrices(r=>r.c===c&&r.ch===ch&&r.kind==="Contract"&&r.hw!=null);
+const contractRows=(c,ch)=> currentPrices(r=>r.c===c&&r.ch===ch&&SELLING_KINDS.includes(r.kind)&&r.hw!=null);
 // £/unit of a deal for revenue: its contract price (weighted by its customers' SKU mix), else the list price
 function unitPD(c,ch,key){ return memoP("d|"+c+"|"+ch+"|"+key,()=>{ const v=wavg(contractRows(c,ch),key,accountsOf(c,ch),r=>r.hw); return v==null?PRICE[key]:v; }); }
 // £/unit of a sales customer: a contract price entered under its own name, else the one of the deal it belongs to
@@ -3615,12 +3633,16 @@ function PriceTab({user,view:fv}){
   const [form,setForm]=useState(null);
   const today=ymd(new Date());
   const inCh=ch=> role==="rep" ? ch===channel : (chF==="all"||ch===chF);
-  const deals=allDeals().filter(d=>inCh(d.ch) && (stF==="all" || (stF==="quoted" ? PRICE_STAGES.includes(d.stage) : d.stage===stF))
+  const dl=allDeals(), known=new Set(dl.map(d=>d.c+"||"+d.ch));
+  PRICEBOOK.rows.forEach(r=>{ const k=r.c+"||"+r.ch; if(known.has(k)) return; known.add(k);
+    const L=PRICEBOOK.rows.filter(x=>x.c===r.c&&x.ch===r.ch).sort(sortPrice), kd=L[L.length-1].kind;
+    dl.push({c:r.c,ch:r.ch,stage:SELLING_KINDS.includes(kd)?"Live":kd==="Awarded"?"Awarded":"Proposal",prod:"MX7",noDeal:true}); });
+  const deals=dl.filter(d=>inCh(d.ch) && (stF==="all" || (stF==="quoted" ? PRICE_STAGES.includes(d.stage) : d.stage===stF))
       && (!q || d.c.toLowerCase().includes(q.toLowerCase())))
     .sort((a,b)=>STAGES.indexOf(a.stage)-STAGES.indexOf(b.stage)||a.c.localeCompare(b.c));
   const cur=currentPrices();
   const curOf=d=>cur.filter(r=>r.c===d.c&&r.ch===d.ch).sort((a,b)=>a.sku.localeCompare(b.sku));
-  const hasContract=d=>PRICEBOOK.rows.some(r=>r.c===d.c&&r.ch===d.ch&&r.kind==="Contract");
+  const hasContract=d=>PRICEBOOK.rows.some(r=>r.c===d.c&&r.ch===d.ch&&SELLING_KINDS.includes(r.kind));
   const noContract=deals.filter(d=>(d.stage==="Live"||d.stage==="Contract") && !hasContract(d));
   const expired=r=> r.validTo && r.validTo<today && r.kind!=="Contract";
   const nExpired=deals.reduce((a,d)=>a+curOf(d).filter(expired).length,0);
@@ -3630,7 +3652,7 @@ function PriceTab({user,view:fv}){
   const openNew=(d,base)=>{ const L=curOf(d), b=base||L.slice().sort(sortPrice).pop()||{};
     const hw={}; dealSkus(d).forEach(s=>{ const r=L.find(x=>x.sku===s); hw[s]= base ? (s===base.sku&&base.hw!=null?base.hw:"") : (r&&r.hw!=null?r.hw:""); });
     if(base && !(base.sku in hw)) hw[base.sku]=base.hw!=null?base.hw:"";
-    setForm({deal:d.c+"||"+d.ch, stage:d.stage, hw, kind: base?base.kind : (d.stage==="Live"||d.stage==="Contract")?"Contract":d.stage==="Awarded"?"Awarded":"Final proposal",
+    setForm({deal:d.c+"||"+d.ch, stage:d.stage, hw, kind: base?base.kind : d.stage==="Live"?"Live":d.stage==="Contract"?"Contract":d.stage==="Awarded"?"Awarded":"Final proposal",
       date:today, rebPct:b.rebPct??"", rebAmt:b.rebAmt??"", rebNote:b.rebNote||"", inst:!!b.inst, installer:b.installer||"", instPrice:b.instPrice??"", instCost:b.instCost??"",
       validTo:"", terms:b.terms||"", link:b.link||"", note:""}); };
   const commit=()=>{ const [c,ch]=form.deal.split("||");
@@ -3685,13 +3707,14 @@ function PriceTab({user,view:fv}){
   const th=(t,r)=>h("th",{style:r?{textAlign:"right"}:null},t);
   const book=h("div",{className:"card",style:{padding:0,overflow:"hidden"}},
     h("div",{style:{padding:"13px 16px"}},h("h3",null,"Price book — current price per deal and SKU"),
-      h("div",{className:"csub",style:{margin:0}},"Latest entry per SKU. Net = HW price less the rebate %. Revenue in Sales / Dashboard / FCST uses the Contract price where there is one, else list.")),
+      h("div",{className:"csub",style:{margin:0}},"Latest entry per SKU. Net = HW price less the rebate %. Revenue in Sales / Dashboard / FCST uses the Live / Contract price where there is one, else list.")),
     h("div",{className:"tbl-wrap"},h("table",null,
       h("thead",null,h("tr",null,th("Customer"),th("Stage"),th("SKU"),th("Status"),th("HW £/unit",1),th("vs list",1),th("Rebate",1),th("Net £/unit",1),th("Installation",1),th("Valid to"),th(""))),
       h("tbody",null, deals.length? deals.map(d=>{ const L=curOf(d);
         const head=(i)=> i===0 ? [h("td",{key:"c",style:{whiteSpace:"nowrap",fontWeight:600}},d.c,h("div",{className:"muted",style:{fontSize:11,fontWeight:400}},d.ch+" · "+d.prod)),
           h("td",{key:"s",style:{whiteSpace:"nowrap"}},h("span",{style:{display:"inline-block",width:8,height:8,borderRadius:"50%",background:STAGE_COLOR[d.stage]||"#9aa7b8",marginRight:6}}),d.stage,
-            (d.stage==="Live"||d.stage==="Contract")&&!hasContract(d)? h("div",{style:{fontSize:11,color:"var(--warn)"}},"no contract price"):null)]
+            (d.stage==="Live"||d.stage==="Contract")&&!hasContract(d)? h("div",{style:{fontSize:11,color:"var(--warn)"}},"no Live / contract price"):null,
+            d.noDeal? h("div",{className:"muted",style:{fontSize:11}},"sales customer · not in Pipeline"):null)]
           : [h("td",{key:"c"}),h("td",{key:"s"})];
         if(!L.length) return h("tr",{key:d.c+d.ch},...head(0),h("td",{colSpan:8,className:"muted",style:{fontSize:12}},"No price yet"),
           h("td",null, edit? h("button",{className:"btn",onClick:()=>openNew(d),style:{fontSize:12,padding:"4px 10px"}},"+ Price"):null));
@@ -3755,7 +3778,7 @@ function PriceTab({user,view:fv}){
         dirty? h("span",{className:"badge",style:{background:"var(--warn-bg)",color:"var(--warn)",borderColor:"var(--warn)"}},"Unsaved price changes"):null,
         h("button",{className:"go",style:{width:"auto",padding:"9px 18px",fontSize:12.5,opacity:dirty?1:.5,cursor:dirty?"pointer":"default"},onClick:dirty?save:undefined},"Save to Sheet"))),
     (noContract.length||nExpired) && view==="book" ? h("div",{className:"card",style:{marginBottom:14,borderColor:"var(--warn)",padding:"10px 14px",fontSize:12.5}},
-      noContract.length? h("div",null,h("b",null,noContract.length+" Live / Contract deal"+(noContract.length>1?"s":"")+" without a contract price: "),noContract.map(d=>d.c).join(", ")," — revenue uses the list price until one is entered."):null,
+      noContract.length? h("div",null,h("b",null,noContract.length+" Live / Contract deal"+(noContract.length>1?"s":"")+" without a Live or Contract price: "),noContract.map(d=>d.c).join(", ")," — revenue uses the list price until one is entered."):null,
       nExpired? h("div",null,h("b",null,nExpired+" proposal price"+(nExpired>1?"s":"")+" past the valid-until date.")):null) : null,
     editor,
     view==="book"?book : view==="inst"?instView : histView);
@@ -3768,7 +3791,7 @@ function acProd(r){ if(!r.wk) return splitByProduct(r.ac,r.ch);
 // P&L of one deal (or unassigned customer) for given units {mx7,mxpro}
 function dealPL(c,ch,units,accts){
   const cr=contractRows(c,ch), rows=cr.length? cr : currentPrices(r=>r.c===c&&r.ch===ch&&r.hw!=null);
-  const src=cr.length? "Contract" : rows.length? rows.slice().sort(sortPrice).pop().kind : "List";
+  const src=cr.length? cr.slice().sort(sortPrice).pop().kind : rows.length? rows.slice().sort(sortPrice).pop().kind : "List";
   const o={src,u7:units.mx7||0,up:units.mxpro||0,gross:0,reb:0,cost:0,costMissing:false,inst:0,instRev:0,instN:0};
   o.units=o.u7+o.up;
   ["mx7","mxpro"].forEach(k=>{ const u=units[k]||0; if(!u) return;
@@ -4141,6 +4164,7 @@ function showLoading(msg){ try{ var ov=document.getElementById("_loading")||docu
 // after a successful read: extras, kept saves, removals, the automatic FCST snapshot
 async function afterLoad(){
   applyFcLikely();
+  importPnl();
   if(LOAD_STATE==="live") await loadExtras();
   applyPending();
   syncPipeRemovals();

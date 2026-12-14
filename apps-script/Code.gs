@@ -1,8 +1,14 @@
 /**
- * Code.gs — Humax Sales Hub · complete Apps Script backend (v6.4 — Price, Profit center)
+ * Code.gs — Humax Sales Hub · complete Apps Script backend (v6.4.1 — Price "Live", page rights for Managers)
+ *
+ * NEW in v6.4.1
+ *   • Price status "Live" (the price a Live customer pays — used for revenue, like Contract).
+ *   • Page rights now apply to Managers too. Manager = all channels + the Access page; which pages they see and edit
+ *     is set per page on the Access page. A Manager row with no page set yet keeps Edit on every page.
+ *     The owner (OWNER_EMAIL) always has everything.
  *
  * NEW in v6.4 — Price and Profit center
- *   • Price_History: one line per price entry (deal | segment | sku | kind = Proposal / Final proposal / Awarded / Contract |
+ *   • Price_History: one line per price entry (deal | segment | sku | kind = Proposal / Final proposal / Awarded / Contract / Live |
  *     date | hw_price | rebate % / £ | installation …). The latest line per deal + SKU is the current price.
  *   • Price_Cost: landed cost £ per SKU (Profit center).
  *   • POST price (rows) → replaces Price_History (someone limited to one channel only changes that channel's lines).
@@ -141,7 +147,7 @@ function doPost(e) {
     if (type === 'load') {
       var all = readAll_(); all.ok = true; all.me = me ? publicMe_(me) : null;
       if (!me || me.manager) all.access = accessList_();
-      if (me && !me.manager) {
+      if (me && !me.owner) {
         // prices only for people with the Price page (own channel when limited); landed cost only with Profit center
         if (!can_(me, 'price', 'view') && !can_(me, 'profit', 'view')) all.price = { rows: [], cost: [] };
         else if (me.channel) all.price.rows = all.price.rows.filter(function (r) { return r.ch === me.channel; });
@@ -242,17 +248,18 @@ function whoIs_(token) {
 /** One person's access from their Users row. */
 function accessOf_(row) {
   var role = String(row.role || '').toLowerCase();
-  var manager = role === 'manager';
+  var owner = !!row.email && String(row.email).toLowerCase() === String(OWNER_EMAIL || '').toLowerCase();
+  var manager = owner || role === 'manager';
   var perms = {};
   var any = PAGES.some(function (p) { return row.perms && row.perms[p]; });
   PAGES.forEach(function (p) {
-    perms[p] = manager ? 'edit' : any ? (row.perms[p] || '') : ((ROLE_PAGES[role] || {})[p] || '');
+    perms[p] = owner ? 'edit' : any ? (row.perms[p] || '') : manager ? 'edit' : ((ROLE_PAGES[role] || {})[p] || '');
   });
   var channel = manager ? '' : String(row.channel || '');
   if (role === 'rep' && !any && !channel) perms = {}; // old rep row without a channel: nothing
-  return { email: row.email, name: row.name || '', channel: channel, manager: manager, perms: perms, role: manager ? 'manager' : (role === 'admin' || role === 'rep' || role === 'viewer' ? role : '') };
+  return { email: row.email, name: row.name || '', channel: channel, manager: manager, owner: owner, perms: perms, role: manager ? 'manager' : (role === 'admin' || role === 'rep' || role === 'viewer' ? role : '') };
 }
-function can_(me, page, lvl) { return me.manager || me.perms[page] === 'edit' || (lvl === 'view' && me.perms[page] === 'view'); }
+function can_(me, page, lvl) { return me.owner || me.perms[page] === 'edit' || (lvl === 'view' && me.perms[page] === 'view'); }
 
 /** Google's tokeninfo endpoint verifies the signature and expiry; we check audience, issuer and e-mail. Cached until expiry (max 10 min). */
 function tokenInfo_(token) {
@@ -279,12 +286,13 @@ function publicMe_(me) {
   var label = me.name || (me.manager ? 'Manager' : me.channel ? me.channel + ' rep' : 'User');
   // role is only for older console pages (v6.0/v6.1) that read it
   var role = me.manager ? 'manager' : me.channel ? 'rep' : (PAGES.some(function (p) { return me.perms[p] === 'edit'; }) ? 'admin' : 'viewer');
-  return { email: me.email, name: label, channel: me.channel || null, manager: me.manager, perms: me.perms, role: role };
+  return { email: me.email, name: label, channel: me.channel || null, manager: me.manager, owner: !!me.owner, perms: me.perms, role: role };
 }
 
 /** null = allowed; otherwise the reason. PIN mode (me === null) keeps the old behaviour: everything allowed. */
 function permission_(me, type, body) {
-  if (!me || me.manager) return null;
+  if (!me || me.owner) return null;
+  if (type === 'sales' || type === 'sku' || type === 'users') return me.manager ? null : 'Only the Manager can do this';
   var need = { weekly: ['sales'], pipeline: ['pipeline', 'fcst'], fcstlock: ['fcst'], bp: ['bp'],
     stockplan: ['stock'], stockship: ['stock'], stockcount: ['stock'], stockcfg: ['stock'], price: ['price'], pricecost: ['profit'] }[type];
   if (type === 'fcstsnap') return null;                                   // saveSnap_ decides: create a missing snapshot, or replace with FCST edit rights
@@ -610,7 +618,7 @@ function saveUsers_(list) {
     var ch = manager ? '' : String(u.channel || '').trim();
     if (ch && CHANNELS.indexOf(ch) < 0) { bad.push(email + ' (channel ' + ch + ')'); return; }
     var perms = {};
-    PAGES.forEach(function (p) { var v = String((u.perms || {})[p] || '').toLowerCase(); perms[p] = manager ? 'edit' : (v === 'edit' || v === 'view' ? v : ''); });
+    PAGES.forEach(function (p) { var v = String((u.perms || {})[p] || '').toLowerCase(); perms[p] = owner ? 'edit' : (v === 'edit' || v === 'view' ? v : ''); });
     out.push({ email: email, name: String(u.name || '').trim(), channel: ch, active: owner ? true : u.active !== false, role: manager ? 'manager' : 'user', perms: perms });
   });
   if (bad.length) return { ok: false, error: 'Check these e-mails: ' + bad.join(', ') };
@@ -759,7 +767,7 @@ function importStockWk49() {
 var PRICE_HDR = ['id', 'deal', 'segment', 'sku', 'kind', 'date', 'hw_price', 'rebate_pct', 'rebate_amount', 'rebate_note',
   'installation', 'installer', 'install_price', 'installer_cost', 'valid_to', 'terms', 'link', 'note', 'by', 'saved_at'];
 var COST_HDR = ['sku', 'landed_cost', 'note', 'by', 'saved_at'];
-var PRICE_KINDS = ['Proposal', 'Final proposal', 'Awarded', 'Contract'];
+var PRICE_KINDS = ['Proposal', 'Final proposal', 'Awarded', 'Contract', 'Live'];
 
 function readPrice_() {
   var ss = ss_();

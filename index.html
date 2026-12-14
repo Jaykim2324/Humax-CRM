@@ -217,7 +217,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v6.4.1 · 2026-12-14"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.4.2 · 2026-12-14"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -2787,6 +2787,11 @@ function stockModel(W){
       r.prod.push(p); r.air.push(a); r.sea.push(v); r.sales.push(sl); r.gb.push(gbK?gb:null); r.kr.push(krK?kr:null); r.tr.push(tr);
     }
     for(let i=0;i<STK_NW;i++){ const nx=r.sales.slice(i+1,i+9); const src=nx.length?nx:r.sales.slice(-1); const av=src.reduce((x,y)=>x+y,0)/Math.max(1,src.length); r.cov.push(r.gb[i]==null?99:av?r.gb[i]/av:99); }
+    // "now" snapshot: end of last week, replaced by a count already entered this week (dated up to today)
+    const today=ymd(new Date()), wk0=ymd(W.weeks[W.NOW]);
+    const cw=loc=>STOCK.counts.filter(c=>c.sku===s.sku&&c.loc===loc&&c.date>=wk0&&c.date<=today).sort((a,b)=>a.date.localeCompare(b.date)).pop();
+    const cg=cw("GB"), ck=cw("KR");
+    r.asGb=cg?cg.count:r.gb[W.NOW-1]; r.asKr=ck?ck.count:r.kr[W.NOW-1]; r.asCnt=[cg,ck].filter(Boolean).map(c=>c.date).sort().pop()||"";
     r.out=r.gb.findIndex((v,i)=>i>=W.NOW&&v!=null&&v<0); r.low=r.cov.findIndex((v,i)=>i>=W.NOW&&v<cfg.safety); r.krNeg=r.kr.findIndex((v,i)=>i>=W.NOW&&v!=null&&v<0);
     M[s.sku]=r; });
   return {S,M,act,share};
@@ -2863,7 +2868,8 @@ function StockTab({user}){
 
   /* ---- overview ---- */
   const Overview=()=>{
-    const sum=k=>SKUS.some(s=>M[s.sku][k][last]!=null)?SKUS.reduce((a,s)=>a+(M[s.sku][k][last]||0),0):null, gb=sum("gb"), kr=sum("kr"), tr=sum("tr")||0;
+    const sumA=k=>SKUS.some(s=>M[s.sku][k]!=null)?SKUS.reduce((a,s)=>a+(M[s.sku][k]||0),0):null;
+    const sum=k=>SKUS.some(s=>M[s.sku][k][last]!=null)?SKUS.reduce((a,s)=>a+(M[s.sku][k][last]||0),0):null, gb=sumA("asGb"), kr=sumA("asKr"), tr=sum("tr")||0;
     const av=SKUS.reduce((a,s)=>a+M[s.sku].sales.slice(NOW,NOW+8).reduce((x,y)=>x+y,0),0)/8;
     const up=S.filter(x=>x.del>=NOW).sort((a,b)=>a.del-b.del), nx=up[0];
     const outs=SKUS.filter(s=>M[s.sku].out>=0), risk=SKUS.filter(s=>M[s.sku].out>=0||M[s.sku].low>=0);
@@ -2882,15 +2888,15 @@ function StockTab({user}){
       Warn(),
       h("div",{className:"card",style:{marginTop:14}},
         h("h3",null,"Stock by SKU"),
-        h("div",{className:"csub"},"As of Sun "+dShort(sunOfMon(W.weeks[last]))+" (end of "+wkLblY(W.weeks[last])+") · forecast from "+wkLblY(W.weeks[NOW])+" · safety stock "+cfg.safety+" weeks"),
+        h("div",{className:"csub"},"As of Sun "+dShort(sunOfMon(W.weeks[last]))+" (end of "+wkLblY(W.weeks[last])+")"+((()=>{ const d=SKUS.map(s=>M[s.sku].asCnt).filter(Boolean).sort().pop(); return d?" · counts entered this week (to "+dShort(new Date(d+"T00:00:00"))+") included":""; })())+" · forecast from "+wkLblY(W.weeks[NOW])+" · safety stock "+cfg.safety+" weeks"),
         limited?null:h("div",{className:"stk-flow"}, [["Production next 4 wks",nxt4("prod")],["KR factory",kr],["ETD next 4 wks",nxt4("air")+nxt4("sea")],["In transit",tr],["GB warehouse",gb],["Sales next 4 wks (FCST)",nxt4("sales")]]
           .map((x,i,a)=>h(React.Fragment,{key:i}, h("div",{className:"stk-st"},h("span",{className:"muted",style:{fontSize:11.5}},x[0]),h("b",{className:"tnum"},fmt(x[1]))), i<a.length-1?h("div",{className:"stk-ar"},"→"):null))),
         h("div",{className:"tbl-wrap"}, h("table",null,
           h("thead",null,h("tr",null,(limited?["SKU","GB stock","Weeks of cover","Next delivery","Status"]:["SKU","KR factory","In transit","GB warehouse","Total","GB weeks of cover","Status"]).map(c=>h("th",{key:c},c)))),
           h("tbody",null, SKUS.map(s=>{ const m=M[s.sku], nd=S.filter(x=>x.lines[s.sku]&&x.del>=NOW).sort((a,b)=>a.del-b.del)[0];
-            const cov=m.cov[last]>=99?"—":m.cov[last].toFixed(1);
-            return limited ? h("tr",{key:s.sku},h("td",null,s.sku),h("td",null,fmt(m.gb[last])),h("td",null,cov),h("td",null,nd?wkLblY(wkAt(nd.del))+" · "+fmt(nd.lines[s.sku]):"—"),h("td",null,status(m)))
-              : h("tr",{key:s.sku},h("td",null,s.sku),h("td",null,fmt(m.kr[last])),h("td",null,fmt(m.tr[last])),h("td",null,h("b",null,fmt(m.gb[last]))),h("td",null,fmt((m.kr[last]||0)+(m.tr[last]||0)+(m.gb[last]||0))),h("td",null,cov),h("td",null,status(m))); }))))),
+            const av8=m.sales.slice(NOW,NOW+8).reduce((x,y)=>x+y,0)/8, cov=m.asGb==null?"—":av8?(m.asGb/av8).toFixed(1):"—";
+            return limited ? h("tr",{key:s.sku},h("td",null,s.sku),h("td",null,fmt(m.asGb)),h("td",null,cov),h("td",null,nd?wkLblY(wkAt(nd.del))+" · "+fmt(nd.lines[s.sku]):"—"),h("td",null,status(m)))
+              : h("tr",{key:s.sku},h("td",null,s.sku),h("td",null,fmt(m.asKr)),h("td",null,fmt(m.tr[last])),h("td",null,h("b",null,fmt(m.asGb))),h("td",null,fmt((m.asKr||0)+(m.tr[last]||0)+(m.asGb||0))),h("td",null,cov),h("td",null,status(m))); }))))),
       h("div",{className:"stk-g2"},
         h("div",{className:"card"}, h("h3",null,"UK stock — next 14 weeks"), h("div",{className:"csub"},"Projected end-of-week UK stock (all SKUs) against the safety-stock line. Hover a bar for the number."),
           h("svg",{viewBox:"0 0 "+Wd+" "+Hd,width:"100%",role:"img","aria-label":"Projected GB stock by week"},

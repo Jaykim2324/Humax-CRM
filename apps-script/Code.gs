@@ -1,5 +1,8 @@
 /**
- * Code.gs — Humax Sales Hub · complete Apps Script backend (v6.4.1 — Price "Live", page rights for Managers)
+ * Code.gs — Humax Sales Hub · complete Apps Script backend (v6.4.2 — variable cost breakdown)
+ *
+ * NEW in v6.4.2 — Price_Cost keeps every variable cost per SKU (MC, production, ocean, inland, delivery, CS / warranty,
+ *   Jumptech, other) and per segment (rows "segment:Automotive": single delivery and Jumptech that replace the SKU values).
  *
  * NEW in v6.4.1
  *   • Price status "Live" (the price a Live customer pays — used for revenue, like Contract).
@@ -766,7 +769,8 @@ function importStockWk49() {
 /* ============================== Price · Profit center ============================== */
 var PRICE_HDR = ['id', 'deal', 'segment', 'sku', 'kind', 'date', 'hw_price', 'rebate_pct', 'rebate_amount', 'rebate_note',
   'installation', 'installer', 'install_price', 'installer_cost', 'valid_to', 'terms', 'link', 'note', 'by', 'saved_at'];
-var COST_HDR = ['sku', 'landed_cost', 'note', 'by', 'saved_at'];
+var COST_PARTS = ['mc', 'production', 'ocean', 'inland', 'delivery', 'cs', 'jumptech', 'other'];
+var COST_HDR = ['sku', 'landed_cost'].concat(COST_PARTS).concat(['note', 'by', 'saved_at']);
 var PRICE_KINDS = ['Proposal', 'Final proposal', 'Awarded', 'Contract', 'Live'];
 
 function readPrice_() {
@@ -781,8 +785,10 @@ function readPrice_() {
       by: String(pick_(r, ['by'])), at: pick_(r, ['saved_at']) instanceof Date ? pick_(r, ['saved_at']).toISOString() : String(pick_(r, ['saved_at'])) };
   }).filter(function (x) { return x.c && x.sku; });
   var cost = rows_(ss.getSheetByName('Price_Cost')).map(function (r) {
-    return { sku: String(pick_(r, ['sku'])).trim(), cost: Number(pick_(r, ['landed_cost', 'cost'])) || 0, note: String(pick_(r, ['note'])) };
-  }).filter(function (x) { return x.sku && x.cost; });
+    var parts = {}, any = false;
+    COST_PARTS.forEach(function (k) { var v = pick_(r, [k]); if (v !== '' && !isNaN(Number(v))) { parts[k] = Number(v); any = true; } });
+    return { sku: String(pick_(r, ['sku'])).trim(), cost: Number(pick_(r, ['landed_cost', 'cost'])) || 0, parts: any ? parts : null, note: String(pick_(r, ['note'])) };
+  }).filter(function (x) { return x.sku && (x.cost || x.parts); });
   return { rows: rows, cost: cost };
 }
 
@@ -809,8 +815,10 @@ function savePrice_(rows, me) {
 
 function savePriceCost_(rows, me) {
   var by = me ? me.email : 'PIN user', now = new Date();
-  var data = rows.filter(function (r) { return r && r.sku && Number(r.cost) > 0; })
-    .map(function (r) { return [String(r.sku), Number(r.cost), String(r.note || ''), by, now]; });
+  var num = function (v) { return v === null || v === undefined || v === '' || isNaN(Number(v)) ? '' : Number(v); };
+  var data = rows.filter(function (r) { return r && r.sku && (Number(r.cost) > 0 || r.parts); })
+    .map(function (r) { var p = r.parts || {};
+      return [String(r.sku), num(r.cost)].concat(COST_PARTS.map(function (k) { return num(p[k]); })).concat([String(r.note || ''), by, now]); });
   replaceTab_('Price_Cost', COST_HDR, data);
   return { ok: true, saved: data.length };
 }

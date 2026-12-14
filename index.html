@@ -121,7 +121,8 @@
   .hlc .hrow .hv2{font-size:16px;font-weight:700}
 
   /* table */
-  .tbl-wrap{overflow-x:auto;border-radius:10px;border:1px solid var(--line)}
+  .tbl-wrap{overflow:auto;border-radius:10px;border:1px solid var(--line);max-height:calc(100vh - var(--hdrH,120px) - 60px)}
+  .tbl-wrap thead th{position:sticky;top:0;z-index:2}
   table{width:100%;border-collapse:collapse;font-size:12.5px}
   thead th{background:var(--indigo);color:#fff;text-align:right;padding:9px 11px;font-weight:600;font-size:11.5px;white-space:nowrap}
   :root[data-theme="dark"] thead th{color:#0a1626}
@@ -180,7 +181,8 @@
   .stk-btn{border:none;border-radius:7px;padding:5px 10px;font-weight:600;font-size:12px;cursor:pointer;background:var(--azure);color:#fff;margin-left:4px}
   .stk-btn.sec{background:var(--surface-2);color:var(--ink);border:1px solid var(--line-strong)}
   .stk-paste{width:100%;min-height:80px;border:1px solid var(--line-strong);border-radius:8px;padding:8px;background:var(--surface);color:var(--ink);font:12px ui-monospace,Menlo,monospace}
-  .stk-scroll{overflow-x:auto}
+  .stk-scroll{overflow:auto;max-height:calc(100vh - var(--hdrH,120px) - 60px)}
+  .stk-scroll thead th{position:sticky;z-index:3} .stk-scroll thead tr:first-child th{top:0} .stk-scroll thead tr:nth-child(2) th{top:24px}
   td.bt-fcc{color:var(--azure)}
   .stk-legend{display:flex;gap:16px;flex-wrap:wrap;align-items:center;font-size:12.5px;color:var(--muted);margin-top:6px}
   .stk-legend i{display:inline-block;width:14px;height:14px;border-radius:50%;margin-right:6px;vertical-align:-2px}
@@ -218,7 +220,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v6.5.1 · 2026-12-14"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.5.2 · 2026-12-14"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -3582,7 +3584,11 @@ function normPriceRow(r){ return {id:String(r.id||uid()), c:String(r.c||""), ch:
   validTo:String(r.validTo||"").slice(0,10), terms:String(r.terms||""), link:String(r.link||""), note:String(r.note||""), by:String(r.by||""), at:String(r.at||"")}; }
 function applyPrice(p){ if(!p||typeof p!=="object") return;
   if(Array.isArray(p.rows)) PRICEBOOK.rows=p.rows.map(normPriceRow).filter(r=>r.c&&r.sku);
-  if(Array.isArray(p.cost)){ PRICEBOOK.cost={}; p.cost.forEach(x=>{ if(x&&x.sku&&+x.cost) PRICEBOOK.cost[x.sku]=+x.cost; }); }
+  if(Array.isArray(p.cost)){ PRICEBOOK.cost={}; PRICEBOOK.parts={}; PRICEBOOK.seg={};
+    p.cost.forEach(x=>{ if(!x||!x.sku) return; const sk=String(x.sku);
+      if(sk.startsWith("segment:")){ if(x.parts) PRICEBOOK.seg[sk.slice(8)]=Object.assign({},x.parts); return; }
+      if(x.parts){ PRICEBOOK.parts[sk]=Object.assign({},x.parts); PRICEBOOK.cost[sk]=COST_PARTS.reduce((a,[k])=>a+(+x.parts[k]||0),0); }
+      else if(+x.cost) PRICEBOOK.cost[sk]=+x.cost; }); }
   bumpPrice(); }
 const fmtP=v=> v==null||isNaN(v) ? "—" : "£"+(+v).toLocaleString(undefined,{minimumFractionDigits:0,maximumFractionDigits:2});
 // SKUs come from the Stock SKU list (one list for the whole console)
@@ -3603,9 +3609,20 @@ function skuMixOf(accts){ const m={}; Object.values(SKU_BY_YEAR).forEach(L=>(L||
 function wavg(rows,key,accts,f){ const L=rows.filter(r=>skuKey(r.sku)===key && f(r)!=null); if(!L.length) return null;
   const mix=skuMixOf(accts); let w=0,t=0; L.forEach(r=>{ const q=mix[r.sku]||0; w+=q; t+=q*f(r); });
   return w ? t/w : L.reduce((a,r)=>a+f(r),0)/L.length; }
-function wavgCost(key,accts){ const skus=Object.keys(PRICEBOOK.cost).filter(s=>skuKey(s)===key); if(!skus.length) return null;
-  const mix=skuMixOf(accts); let w=0,t=0; skus.forEach(s=>{ const q=mix[s]||0; w+=q; t+=q*PRICEBOOK.cost[s]; });
-  return w ? t/w : skus.reduce((a,s)=>a+PRICEBOOK.cost[s],0)/skus.length; }
+/* Variable cost per unit = SKU parts; a segment may replace delivery (single drop instead of pallet) and Jumptech. */
+const COST_PARTS=[["mc","MC (material)"],["production","Production"],["ocean","Ocean freight"],["inland","Inland logistics"],["delivery","Delivery (pallet)"],["cs","CS / warranty"],["jumptech","Jumptech"],["other","Other"]];
+// PnL_Humax_2026_HUK_2026-12 · 0. Assumptions (MC 2026 Q4 at GBP/USD 1.34, CS = 5% of MC)
+const PNL_COST={"MX7 Socket":{mc:172.43,production:37.59,ocean:5.28,inland:0,delivery:1.89,cs:8.62,jumptech:0,other:0},
+  "MX7 5m":{mc:180.01,production:37.59,ocean:7.93,inland:0,delivery:2.83,cs:9.00,jumptech:0,other:0},
+  "MX7 7.5m":{mc:188.88,production:37.59,ocean:7.93,inland:0,delivery:2.83,cs:9.44,jumptech:0,other:0}};
+const PNL_SEG={Automotive:{delivery:6.49,jumptech:12},eCommerce:{delivery:6.49,jumptech:12}};
+function costOf(sku,ch){ const P=(PRICEBOOK.parts||{})[sku];
+  if(!P) return PRICEBOOK.cost[sku]!=null? PRICEBOOK.cost[sku] : null;
+  const S=(PRICEBOOK.seg||{})[ch]||{}, v=(k)=> (S[k]!=null&&S[k]!=="" && (k==="delivery"||k==="jumptech")) ? +S[k] : (+P[k]||0);
+  return COST_PARTS.reduce((a,[k])=>a+v(k),0); }
+function wavgCost(key,accts,ch){ const skus=Object.keys(PRICEBOOK.cost).filter(s=>skuKey(s)===key); if(!skus.length) return null;
+  const c=s=>costOf(s,ch||(accts[0]&&accts[0][1])); const mix=skuMixOf(accts); let w=0,t=0; skus.forEach(s=>{ const q=mix[s]||0; w+=q; t+=q*c(s); });
+  return w ? t/w : skus.reduce((a,s)=>a+c(s),0)/skus.length; }
 let _pmemo={v:-1,p:-1,m:{}};
 function memoP(k,fn){ if(_pmemo.v!==PRICE_VER||_pmemo.p!==PIPE_VER) _pmemo={v:PRICE_VER,p:PIPE_VER,m:{}}; if(!(k in _pmemo.m)) _pmemo.m[k]=fn(); return _pmemo.m[k]; }
 const contractRows=(c,ch)=> currentPrices(r=>r.c===c&&r.ch===ch&&SELLING_KINDS.includes(r.kind)&&r.hw!=null);
@@ -3714,27 +3731,29 @@ function PriceTab({user,view:fv}){
     h("div",{style:{padding:"13px 16px"}},h("h3",null,"Price book — current price per deal and SKU"),
       h("div",{className:"csub",style:{margin:0}},"Latest entry per SKU. Net = HW price less the rebate %. Revenue in Sales / Dashboard / FCST uses the Live / Contract price where there is one, else list.")),
     h("div",{className:"tbl-wrap"},h("table",null,
-      h("thead",null,h("tr",null,th("Customer"),th("Stage"),th("SKU"),th("Status"),th("HW £/unit",1),th("vs list",1),th("Rebate",1),th("Net £/unit",1),th("Installation",1),th("Valid to"),th(""))),
+      h("thead",null,h("tr",null,h("th",{style:{textAlign:"left"}},"Customer"),h("th",{style:{textAlign:"left"}},"Stage"),h("th",{style:{textAlign:"left"}},"SKU"),th("Status"),th("HW £/unit",1),
+        h("th",{style:{textAlign:"right"},title:"HW price vs list price (RRP HW only, ex VAT: Socket £499.17 · 5m £524.17 · 7.5m £549.17). −30% = 30% below list."},"vs list ⓘ"),
+        th("Rebate",1),th("Net £/unit",1),h("th",{style:{textAlign:"right"},title:"Installation margin per install = customer price − installer cost"},"Install margin ⓘ"),th("Valid to"),th(""))),
       h("tbody",null, deals.length? deals.map(d=>{ const L=curOf(d);
-        const head=(i)=> i===0 ? [h("td",{key:"c",style:{whiteSpace:"nowrap",fontWeight:600}},d.c,h("div",{className:"muted",style:{fontSize:11,fontWeight:400}},d.ch+" · "+d.prod)),
-          h("td",{key:"s",style:{whiteSpace:"nowrap"}},h("span",{style:{display:"inline-block",width:8,height:8,borderRadius:"50%",background:STAGE_COLOR[d.stage]||"#9aa7b8",marginRight:6}}),d.stage,
-            (d.stage==="Live"||d.stage==="Contract")&&!hasContract(d)? h("div",{style:{fontSize:11,color:"var(--warn)"}},"no Live / contract price"):null,
-            d.noDeal? h("div",{className:"muted",style:{fontSize:11}},"sales customer · not in Pipeline"):null)]
+        const head=(i)=> i===0 ? [h("td",{key:"c",style:{whiteSpace:"normal",fontWeight:600,minWidth:150,maxWidth:230,textAlign:"left"}},d.c,
+            h("div",{className:"muted",style:{fontSize:11,fontWeight:400}},d.ch+" · "+d.prod+(d.noDeal?" · not in Pipeline":"")),
+            (d.stage==="Live"||d.stage==="Contract")&&!hasContract(d)? h("div",{style:{fontSize:11,color:"var(--warn)",fontWeight:400}},"no Live / contract price"):null),
+          h("td",{key:"s",style:{whiteSpace:"nowrap",textAlign:"left"}},h("span",{style:{display:"inline-block",width:8,height:8,borderRadius:"50%",background:STAGE_COLOR[d.stage]||"#9aa7b8",marginRight:6}}),d.stage)]
           : [h("td",{key:"c"}),h("td",{key:"s"})];
         if(!L.length) return h("tr",{key:d.c+d.ch},...head(0),h("td",{colSpan:8,className:"muted",style:{fontSize:12}},"No price yet"),
-          h("td",null, edit? h("button",{className:"btn",onClick:()=>openNew(d),style:{fontSize:12,padding:"4px 10px"}},"+ Price"):null));
+          h("td",null, edit? h("button",{className:"btn",onClick:()=>openNew(d),style:{fontSize:12,padding:"3px 8px"},title:"Add a price","aria-label":"Add price "+d.c},"+ Price"):null));
         return L.map((r,i)=>{ const lp=listPriceOf(r.sku), net=r.hw!=null? r.hw*(1-(r.rebPct||0)/100) : null;
           return h("tr",{key:d.c+d.ch+r.sku},...head(i),
-            h("td",{style:{whiteSpace:"nowrap"}},r.sku),
+            h("td",{style:{whiteSpace:"nowrap",textAlign:"left"}},r.sku),
             h("td",null,KindBadge(r.kind)),
             h("td",{className:"tnum",style:{textAlign:"right",fontWeight:700}},fmtP(r.hw)),
             h("td",{className:"tnum",style:{textAlign:"right",color:"var(--muted)"}}, r.hw!=null&&lp? (Math.round((r.hw/lp-1)*1000)/10)+"%" : "—"),
             h("td",{className:"tnum",style:{textAlign:"right"}}, [r.rebPct?r.rebPct+"%":"", r.rebAmt?gbpK(r.rebAmt)+"/yr":""].filter(Boolean).join(" + ")||"—"),
             h("td",{className:"tnum",style:{textAlign:"right"}},fmtP(net)),
-            h("td",{className:"tnum",style:{textAlign:"right",whiteSpace:"nowrap"}}, r.inst? h("span",{title:"Installer: "+(r.installer||"?")},fmtP(r.instPrice)+" − "+fmtP(r.instCost)+" = ",h("b",null,fmtP((r.instPrice||0)-(r.instCost||0)))) : h("span",{className:"muted"},"HW only")),
+            h("td",{className:"tnum",style:{textAlign:"right",whiteSpace:"nowrap"}}, r.inst? h("b",{title:"Customer "+fmtP(r.instPrice)+" − installer "+fmtP(r.instCost)+(r.installer?" ("+r.installer+")":"")},fmtP((r.instPrice||0)-(r.instCost||0))) : h("span",{className:"muted"},"—")),
             h("td",{style:{whiteSpace:"nowrap",color:expired(r)?"var(--bad)":"inherit"}}, r.validTo||"—", expired(r)?" · expired":""),
-            h("td",{style:{whiteSpace:"nowrap"}}, edit? h("button",{className:"btn",onClick:()=>openNew(d,r),style:{fontSize:12,padding:"4px 10px"},title:"New price for "+r.sku},"Update") : null,
-              edit&&i===0? h("button",{className:"btn",onClick:()=>openNew(d),style:{fontSize:12,padding:"4px 10px",marginLeft:4}},"+ SKU") : null)); }); })
+            h("td",{style:{whiteSpace:"nowrap"}}, edit? h("button",{className:"btn",onClick:()=>openNew(d,r),style:{fontSize:12,padding:"3px 8px"},title:"New price for "+r.sku,"aria-label":"Update "+d.c+" "+r.sku},"✎") : null,
+              edit&&i===0? h("button",{className:"btn",onClick:()=>openNew(d),style:{fontSize:12,padding:"3px 8px",marginLeft:4},title:"New price entry for "+d.c+" (several SKUs)","aria-label":"Add price "+d.c},"+") : null)); }); })
         : h("tr",null,h("td",{colSpan:11,className:"muted",style:{padding:18,textAlign:"center"}},"No deals in this filter."))))));
 
   const instRows=cur.filter(r=>r.inst && inCh(r.ch));
@@ -3800,7 +3819,7 @@ function dealPL(c,ch,units,accts){
   const o={src,u7:units.mx7||0,up:units.mxpro||0,gross:0,reb:0,cost:0,costMissing:false,inst:0,instRev:0,instN:0};
   o.units=o.u7+o.up;
   ["mx7","mxpro"].forEach(k=>{ const u=units[k]||0; if(!u) return;
-    const p=wavg(rows,k,accts,r=>r.hw), price=p==null?PRICE[k]:p, rp=wavg(rows,k,accts,r=>r.rebPct)||0, cst=wavgCost(k,accts);
+    const p=wavg(rows,k,accts,r=>r.hw), price=p==null?PRICE[k]:p, rp=wavg(rows,k,accts,r=>r.rebPct)||0, cst=wavgCost(k,accts,ch);
     o.gross+=u*price; o.reb+=u*price*rp/100;
     if(cst==null) o.costMissing=true; else o.cost+=u*cst;
     const ir=rows.filter(r=>skuKey(r.sku)===k&&r.inst);
@@ -3852,11 +3871,11 @@ function ProfitTab({user,view:fv,onCost}){
       tile("Gross HW revenue",gbpK(T.gross),"at contract / proposal price"),
       tile("Rebates",gbpK(T.reb),mPct(T.reb,T.gross)+"% of gross"),
       tile("Net HW revenue",gbpK(T.net)),
-      tile("HW margin",costMissing&&!T.cost?"—":gbpK(T.hwm),costMissing&&!T.cost?"enter landed cost (Cost tab)":mPct(T.hwm,T.net)+"% of net",T.hwm<0?"var(--bad)":null),
+      tile("HW margin",costMissing&&!T.cost?"—":gbpK(T.hwm),costMissing&&!T.cost?"enter variable cost (Variable cost tab)":mPct(T.hwm,T.net)+"% of net",T.hwm<0?"var(--bad)":null),
       tile("Installation margin",gbpK(T.inst),T.instRev? mPct(T.inst,T.instRev)+"% of "+gbpK(T.instRev)+" install revenue":"no installation deals"),
       tile("Contribution",costMissing&&!T.cost?"—":gbpK(T.contrib),"HW margin + installation")),
     costMissing? h("div",{className:"card",style:{marginBottom:14,borderColor:"var(--warn)",padding:"10px 14px",fontSize:12.5}},
-      "Landed cost is missing for some products — their HW margin is not counted. Enter £/unit per SKU on the ",h("a",{onClick:()=>setView("cost"),style:{cursor:"pointer"}},"Landed cost tab"),"."):null,
+      "Variable cost is missing for some products — their HW margin is not counted. Enter it per SKU on the ",h("a",{onClick:()=>setView("cost"),style:{cursor:"pointer"}},"Variable cost tab"),"."):null,
     h("div",{className:"card",style:{padding:0,overflow:"hidden"}},
       h("div",{style:{padding:"13px 16px",display:"flex",justifyContent:"space-between",gap:10,flexWrap:"wrap"}},
         h("div",null,h("h3",null,"Customer P&L — "+yr+(useAc?" (Actual to "+MONTHS[fcFrom-1].slice(0,3)+" + FCST)":" (FCST)")),
@@ -3864,7 +3883,7 @@ function ProfitTab({user,view:fv,onCost}){
         h("label",{style:{fontSize:12,display:"flex",alignItems:"center",gap:6}},"Margin floor",
           h("input",{type:"number",value:floor,onChange:e=>setFloor(+e.target.value||0),style:{...inp,width:60}}),"%")),
       h("div",{className:"tbl-wrap"},h("table",null,
-        h("thead",null,h("tr",null,th("Customer"),th("Price"),th("Units",1),th("Avg £/unit",1),th("Gross £",1),th("Rebate £",1),th("Net £",1),th("HW cost £",1),th("HW margin",1),th("Install margin £",1),th("Contribution",1),th(""))),
+        h("thead",null,h("tr",null,th("Customer"),th("Price"),th("Units",1),th("Avg £/unit",1),th("Gross £",1),th("Rebate £",1),th("Net £",1),th("Variable cost £",1),th("HW margin",1),th("Install margin £",1),th("Contribution",1),th(""))),
         h("tbody",null, L.length? L.map(x=>{ const p=x.pl, m=mPct(p.hwm,p.net), low=!p.costMissing&&m<floor;
           return h("tr",{key:x.c+x.ch},
             h("td",{style:{whiteSpace:"nowrap"}},h("b",null,x.c),h("div",{className:"muted",style:{fontSize:11}},x.ch+" · "+x.stage)),
@@ -3881,23 +3900,42 @@ function ProfitTab({user,view:fv,onCost}){
             td(gbpK(T.cost)),td(gbpK(T.hwm)+" "+mPct(T.hwm,T.net)+"%"),td(gbpK(T.inst)),td(gbpK(T.contrib)),h("td")) : null)))));
 
   const skus=skuList();
-  const cd=costD||Object.fromEntries(skus.map(s=>[s,PRICEBOOK.cost[s]!=null?PRICEBOOK.cost[s]:""]));
   const editCost=can("profit");
-  const saveCost=async()=>{ const rows=Object.entries(cd).filter(([,v])=>v!==""&&+v>0).map(([sku,v])=>({sku,cost:+v}));
+  const savedAny=Object.keys(PRICEBOOK.parts||{}).length>0||Object.keys(PRICEBOOK.cost).length>0;
+  // draft: {sku:{part:value}} and {segment:{delivery,jumptech}}; prefilled from the PnL when nothing is saved yet
+  const initCD=()=>{ const sk={}, sg={};
+    skus.forEach(s=>{ const P=(PRICEBOOK.parts||{})[s]; sk[s]={}; COST_PARTS.forEach(([k])=>{ sk[s][k]= P&&P[k]!=null ? P[k] : (!savedAny&&PNL_COST[s]? PNL_COST[s][k] : (k==="mc"&&!P&&PRICEBOOK.cost[s]!=null? PRICEBOOK.cost[s] : "")); }); });
+    CHANNELS.forEach(c=>{ const S=(PRICEBOOK.seg||{})[c]; sg[c]={delivery: S&&S.delivery!=null?S.delivery:(!savedAny&&PNL_SEG[c]?PNL_SEG[c].delivery:""), jumptech: S&&S.jumptech!=null?S.jumptech:(!savedAny&&PNL_SEG[c]?PNL_SEG[c].jumptech:"")}; });
+    return {sku:sk,seg:sg,prefilled:!savedAny}; };
+  const cd=costD||initCD();
+  const tot=s=>COST_PARTS.reduce((a,[k])=>a+(+cd.sku[s][k]||0),0), has=s=>COST_PARTS.some(([k])=>cd.sku[s][k]!==""&&cd.sku[s][k]!=null);
+  const setPart=(s,k,v)=>{ const n=JSON.parse(JSON.stringify(cd)); n.sku[s][k]=v; n.prefilled=cd.prefilled; setCostD(n); markUnsaved("price","cost"); };
+  const setSeg=(c,k,v)=>{ const n=JSON.parse(JSON.stringify(cd)); n.seg[c][k]=v; setCostD(n); markUnsaved("price","cost"); };
+  const saveCost=async()=>{
+    const rows=skus.filter(has).map(s=>({sku:s,cost:Math.round(tot(s)*100)/100,parts:Object.fromEntries(COST_PARTS.map(([k])=>[k,cd.sku[s][k]===""?null:+cd.sku[s][k]]))}))
+      .concat(CHANNELS.filter(c=>cd.seg[c].delivery!==""||cd.seg[c].jumptech!=="").map(c=>({sku:"segment:"+c,cost:0,parts:{delivery:cd.seg[c].delivery===""?null:+cd.seg[c].delivery,jumptech:cd.seg[c].jumptech===""?null:+cd.seg[c].jumptech}})));
     const r=await saveToSheet("pricecost",{rows});
-    if(r.ok||r.kept){ PRICEBOOK.cost={}; rows.forEach(x=>PRICEBOOK.cost[x.sku]=x.cost); setCostD(null); clearUnsaved("price","cost"); bumpPrice(); }
-    if(r.ok) alert("Landed cost saved."); else alert(failMsg(r,"Landed cost")); };
-  const costView=h("div",{className:"card",style:{maxWidth:760}},
-    h("h3",null,"Landed cost per SKU"),
-    h("div",{className:"csub"},"£ per unit delivered to the UK warehouse (HQ transfer price + freight + duty + inbound). Used for HW margin in the Customer P&L."),
-    h("table",null,h("thead",null,h("tr",null,th("SKU"),th("List £",1),th("Landed cost £",1),th("Margin at list",1))),
-      h("tbody",null,skus.map(s=>{ const lp=listPriceOf(s), v=cd[s];
-        return h("tr",{key:s},h("td",null,s),td(fmtP(lp)),
-          h("td",{style:{textAlign:"right"}}, editCost? h("input",{type:"number",step:"0.01",value:v,"aria-label":"Landed cost "+s,
-            onChange:e=>{ setCostD({...cd,[s]:e.target.value}); markUnsaved("price","cost"); },style:{...inp,width:110,textAlign:"right"}}) : fmtP(v===""?null:v)),
-          td(v!==""&&lp? pct(lp-v,lp)+"%" : "—")); }))),
+    if(r.ok||r.kept){ applyPrice({cost:rows}); setCostD(null); clearUnsaved("price","cost"); }
+    if(r.ok) alert("Variable cost saved."); else alert(failMsg(r,"Variable cost")); };
+  const ci=(v,on)=> editCost? h("input",{type:"number",step:"0.01",value:v,onChange:on,style:{...inp,width:74,textAlign:"right",padding:"4px 6px"}}) : (v===""?"—":fmtP(v));
+  const costView=h("div",null,
+    h("div",{className:"card",style:{padding:0,overflow:"hidden",marginBottom:14}},
+      h("div",{style:{padding:"13px 16px"}},h("h3",null,"Variable cost per unit — by SKU (£, pallet delivery)"),
+        h("div",{className:"csub",style:{margin:0}},"Every cost that moves with each unit sold. Customer P&L uses the total, with the segment's delivery / Jumptech below where set."+(cd.prefilled?" Prefilled from PnL_Humax_2026_HUK_2026-12 (0. Assumptions: MC 2026 Q4, CS = 5% of MC) — check and Save.":""))),
+      h("div",{className:"tbl-wrap",style:{border:"none",borderRadius:0}},h("table",null,
+        h("thead",null,h("tr",null,h("th",{style:{textAlign:"left"}},"SKU"),...COST_PARTS.map(([k,n])=>h("th",{key:k},n)),th("Total",1),th("List £",1),th("CM at list",1))),
+        h("tbody",null,skus.map(s=>{ const lp=listPriceOf(s), t=tot(s);
+          return h("tr",{key:s},h("td",{style:{textAlign:"left",whiteSpace:"nowrap"}},s),
+            ...COST_PARTS.map(([k])=>h("td",{key:k},ci(cd.sku[s][k],e=>setPart(s,k,e.target.value)))),
+            td(has(s)?h("b",null,fmtP(Math.round(t*100)/100)):"—"),td(fmtP(lp)),td(has(s)&&lp? pct(lp-t,lp)+"%" : "—")); }))))),
+    h("div",{className:"card",style:{maxWidth:620}},
+      h("h3",null,"By segment — replaces the SKU value"),
+      h("div",{className:"csub"},"Single delivery instead of pallet, and the Jumptech fee, where a segment differs (PnL: Automotive / eCommerce £6.49 single delivery + £12 Jumptech). Empty = use the SKU value."),
+      h("table",null,h("thead",null,h("tr",null,h("th",{style:{textAlign:"left"}},"Segment"),th("Delivery £/unit",1),th("Jumptech £/unit",1))),
+        h("tbody",null,CHANNELS.map(c=>h("tr",{key:c},h("td",{style:{textAlign:"left"}},c),
+          h("td",null,ci(cd.seg[c].delivery,e=>setSeg(c,"delivery",e.target.value))),h("td",null,ci(cd.seg[c].jumptech,e=>setSeg(c,"jumptech",e.target.value)))))))),
     editCost? h("div",{style:{marginTop:12,display:"flex",gap:10}},
-      h("button",{className:"go",style:{width:"auto",padding:"9px 18px",fontSize:12.5,opacity:costD?1:.5},onClick:costD?saveCost:undefined},"Save landed cost"),
+      h("button",{className:"go",style:{width:"auto",padding:"9px 18px",fontSize:12.5,opacity:(costD||cd.prefilled)?1:.5},onClick:(costD||cd.prefilled)?saveCost:undefined},"Save variable cost"),
       costD? h("button",{className:"btn",onClick:()=>{ setCostD(null); clearUnsaved("price","cost"); }},"Discard"):null) : null);
 
   return h("div",null,
@@ -3914,7 +3952,7 @@ function ProfitTab({user,view:fv,onCost}){
 function ProfitCenter({user}){
   const tabs=[].concat(
     can("price","view")? [["book","Price book"],["inst","Installation"],["hist","Price history"]] : [],
-    can("profit","view")? [["pl","Customer P&L"],["cost","Landed cost"]] : []);
+    can("profit","view")? [["pl","Customer P&L"],["cost","Variable cost"]] : []);
   const [t0,setT]=useState(null); const t=(tabs.find(x=>x[0]===t0)||tabs[0]||[])[0];
   if(!t) return h("div",{className:"card muted"},"No access — ask the Manager for Price or Profit center access.");
   const isPrice=["book","inst","hist"].includes(t);
@@ -3949,7 +3987,7 @@ const TITLES={
   pipeline:["Pipeline","Stage by deal — Suspect to Live"],
   bp:["Business plan (KPI)","2027 plan by segment — versioned"],
   price:["Price","Final proposal and contract price per customer and SKU · rebates · installation"],
-  profit:["Profit center","Pricing per customer and SKU · rebates · installation · customer P&L and landed cost"],
+  profit:["Profit center","Pricing per customer and SKU · rebates · installation · customer P&L and variable cost"],
   stock:["Stock","Production plan · ETD / ETA / delivery Korea → UK · GB and KR stock, linked to Sales"],
   perf:["Performance report","Per-rep monitoring"],
   access:["Access","Who can open the console, which pages they see and where they can enter numbers"],

@@ -1,5 +1,15 @@
 /**
- * Code.gs — Humax Sales Hub · complete Apps Script backend (v6.3.2 — Google sign-in, page-level access, Stock, deal product)
+ * Code.gs — Humax Sales Hub · complete Apps Script backend (v6.4 — Price, Profit center)
+ *
+ * NEW in v6.4 — Price and Profit center
+ *   • Price_History: one line per price entry (deal | segment | sku | kind = Proposal / Final proposal / Awarded / Contract |
+ *     date | hw_price | rebate % / £ | installation …). The latest line per deal + SKU is the current price.
+ *   • Price_Cost: landed cost £ per SKU (Profit center).
+ *   • POST price (rows) → replaces Price_History (someone limited to one channel only changes that channel's lines).
+ *     POST pricecost (rows) → replaces Price_Cost.
+ *   • Users tab gets the columns "Price" and "Profit center". Until the Access page is saved once, Price follows the
+ *     person's Pipeline right (so Sales can enter prices straight away) and Profit center is Manager only.
+ *   • Run  setup  once after pasting (adds the new tabs; never deletes data).
  *
  * NEW in v6.3.2 — Pipeline_<year> gets a last column "Product" (MX7 / MX Pro / MX7 + MX Pro), chosen per deal on the
  *   Pipeline page. Older tabs without the column still load (the page then guesses the product from the quantities).
@@ -88,17 +98,17 @@ var OWNER_EMAIL = '5throse2324@gmail.com';
 var TZ = 'Europe/London';
 var WEEKLY_HDR = ['year', 'customer', 'segment', 'product', 'week_ending', 'units', 'saved_at', 'branch'];
 var SNAP_HDR = ['month', 'customer', 'segment', 'mx7', 'mxpro', 'taken_at', 'why'];
-var PAGES = ['dashboard', 'insight', 'sales', 'fcst', 'pipeline', 'bp', 'stock', 'perf'];
-var PAGE_HDR = { dashboard: 'Dashboard', insight: 'Insight', sales: 'Sales', fcst: 'FCST', pipeline: 'Pipeline', bp: 'BP', stock: 'Stock', perf: 'Performance' };
+var PAGES = ['dashboard', 'insight', 'sales', 'fcst', 'pipeline', 'bp', 'stock', 'perf', 'price', 'profit'];
+var PAGE_HDR = { dashboard: 'Dashboard', insight: 'Insight', sales: 'Sales', fcst: 'FCST', pipeline: 'Pipeline', bp: 'BP', stock: 'Stock', perf: 'Performance', price: 'Price', profit: 'Profit center' };
 var USERS_HDR = ['email', 'name', 'channel', 'active', 'role'].concat(PAGES.map(function (p) { return PAGE_HDR[p]; })).concat(['pin']);
 var CHANNELS = ['Retail', 'Automotive', 'Installer/Reseller', 'eCommerce'];
 var MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 var ROLES = ['manager', 'admin', 'rep', 'viewer', 'user', ''];
 // default pages for older rows that only have a role
 var ROLE_PAGES = {
-  admin:  { dashboard: 'edit', insight: 'edit', sales: 'edit', fcst: 'edit', pipeline: 'edit', bp: 'edit', stock: 'edit', perf: 'edit' },
-  rep:    { dashboard: 'view', insight: 'view', sales: 'view', fcst: 'edit', pipeline: 'edit', bp: 'view', stock: 'view', perf: 'view' },
-  viewer: { dashboard: 'view', insight: 'view', sales: 'view', fcst: 'view', pipeline: 'view', bp: 'view', stock: 'view', perf: 'view' }
+  admin:  { dashboard: 'edit', insight: 'edit', sales: 'edit', fcst: 'edit', pipeline: 'edit', bp: 'edit', stock: 'edit', perf: 'edit', price: 'edit', profit: 'edit' },
+  rep:    { dashboard: 'view', insight: 'view', sales: 'view', fcst: 'edit', pipeline: 'edit', bp: 'view', stock: 'view', perf: 'view', price: 'edit' },
+  viewer: { dashboard: 'view', insight: 'view', sales: 'view', fcst: 'view', pipeline: 'view', bp: 'view', stock: 'view', perf: 'view', price: 'view' }
 };
 
 /* ============================== entry points ============================== */
@@ -131,6 +141,12 @@ function doPost(e) {
     if (type === 'load') {
       var all = readAll_(); all.ok = true; all.me = me ? publicMe_(me) : null;
       if (!me || me.manager) all.access = accessList_();
+      if (me && !me.manager) {
+        // prices only for people with the Price page (own channel when limited); landed cost only with Profit center
+        if (!can_(me, 'price', 'view') && !can_(me, 'profit', 'view')) all.price = { rows: [], cost: [] };
+        else if (me.channel) all.price.rows = all.price.rows.filter(function (r) { return r.ch === me.channel; });
+        if (!can_(me, 'profit', 'view')) all.price.cost = [];
+      }
       return json_(all);
     }
     if (type === 'extras') return json_(readExtras_());
@@ -156,6 +172,8 @@ function doPost(e) {
       case 'stockship':  res = saveStockShip_(body, me); break;
       case 'stockcount': res = saveStockCount_(body, me); break;
       case 'stockcfg':   res = saveStockCfg_(body, me); break;
+      case 'price':      res = savePrice_(body.rows || [], me); break;
+      case 'pricecost':  res = savePriceCost_(body.rows || [], me); break;
       default:         return json_({ ok: false, error: 'unknown type: ' + type });
     }
     if (res && res.ok && !(type === 'fcstsnap' && !res.saved)) logChange_(me, type, body, res);
@@ -193,7 +211,8 @@ function setup() {
   tab_('BP_Versions', ['year', 'version', 'date', 'note', 'active', 'data_json', 'saved_at']);
   tab_('FCST_Locks', ['month', 'status', 'saved_at']);
   tab_('FCST_Snapshots', SNAP_HDR);
-  [2026, 2027].forEach(function (y) { tab_('Pipeline_' + y, pipeHeader_()); });
+  [2026, 2027].forEach(function (y) { addMissingCols_(tab_('Pipeline_' + y, pipeHeader_()), pipeHeader_()); });
+  tab_('Price_History', PRICE_HDR); tab_('Price_Cost', COST_HDR);
   // touch the token-check service once so the permission is granted now, not on the first sign-in
   try { UrlFetchApp.fetch('https://oauth2.googleapis.com/tokeninfo?id_token=x', { muteHttpExceptions: true }); } catch (x) {}
 }
@@ -267,7 +286,7 @@ function publicMe_(me) {
 function permission_(me, type, body) {
   if (!me || me.manager) return null;
   var need = { weekly: ['sales'], pipeline: ['pipeline', 'fcst'], fcstlock: ['fcst'], bp: ['bp'],
-    stockplan: ['stock'], stockship: ['stock'], stockcount: ['stock'], stockcfg: ['stock'] }[type];
+    stockplan: ['stock'], stockship: ['stock'], stockcount: ['stock'], stockcfg: ['stock'], price: ['price'], pricecost: ['profit'] }[type];
   if (type === 'fcstsnap') return null;                                   // saveSnap_ decides: create a missing snapshot, or replace with FCST edit rights
   if (type === 'sales' || type === 'sku' || type === 'users') return 'Only the Manager can do this';
   if (!need) return 'Not allowed';
@@ -345,7 +364,7 @@ function replaceTab_(name, header, data) {
 /* ============================== readers ============================== */
 
 function readAll_() {
-  var out = { config: readConfig_(), pipeline: {}, sales: {}, sku: {}, weekly: readWeekly_(), bp: readExtras_().bp, stock: readStock_() };
+  var out = { config: readConfig_(), pipeline: {}, sales: {}, sku: {}, weekly: readWeekly_(), bp: readExtras_().bp, stock: readStock_(), price: readPrice_() };
   ss_().getSheets().forEach(function (sh) {
     var n = sh.getName(), m;
     if ((m = n.match(/^Pipeline_(\d{4})$/))) out.pipeline[m[1]] = readPipeline_(sh);
@@ -360,12 +379,15 @@ function readConfig_() {
   return out;
 }
 function readUsers_() {
-  return rows_(ss_().getSheetByName('Users')).map(function (r) {
+  var ush = ss_().getSheetByName('Users');
+  var hasPrice = !!ush && headers_(ush).indexOf(norm_(PAGE_HDR.price)) >= 0;
+  return rows_(ush).map(function (r) {
     var perms = {};
     PAGES.forEach(function (p) {
       var v = String(pick_(r, [PAGE_HDR[p]])).trim().toLowerCase();
       perms[p] = v === 'edit' || v === 'e' ? 'edit' : v === 'view' || v === 'v' ? 'view' : '';
     });
+    if (!hasPrice) perms.price = perms.pipeline; // before the first Access save: Price follows Pipeline
     var act = pick_(r, ['active']);
     return { pin: String(pick_(r, ['pin'])).trim(), role: String(pick_(r, ['role'])).trim().toLowerCase(),
       channel: String(pick_(r, ['channel', 'segment'])).trim(), email: String(pick_(r, ['email', 'google', 'gmail'])).trim().toLowerCase(),
@@ -730,4 +752,57 @@ function importStockWk49() {
   var res = saveStockCount_({ date: DATE, loc: 'GB', rows: rows }, { email: 'WK49 report import' });
   Logger.log('SKUs added: ' + addSku.length + ' · GB counts written: ' + (res.saved || 0) + (removed ? ' (replaced ' + removed + ')' : '') + ' (total ' +
     Object.keys(TOTAL).reduce(function (a, k) { return a + TOTAL[k]; }, 0) + ' units)');
+}
+
+
+/* ============================== Price · Profit center ============================== */
+var PRICE_HDR = ['id', 'deal', 'segment', 'sku', 'kind', 'date', 'hw_price', 'rebate_pct', 'rebate_amount', 'rebate_note',
+  'installation', 'installer', 'install_price', 'installer_cost', 'valid_to', 'terms', 'link', 'note', 'by', 'saved_at'];
+var COST_HDR = ['sku', 'landed_cost', 'note', 'by', 'saved_at'];
+var PRICE_KINDS = ['Proposal', 'Final proposal', 'Awarded', 'Contract'];
+
+function readPrice_() {
+  var ss = ss_();
+  var rows = rows_(ss.getSheetByName('Price_History')).map(function (r) {
+    var n = function (k) { var v = pick_(r, [k]); return v === '' ? null : Number(v); };
+    return { id: String(pick_(r, ['id'])).trim(), c: String(pick_(r, ['deal', 'customer'])).trim(), ch: String(pick_(r, ['segment'])).trim(),
+      sku: String(pick_(r, ['sku'])).trim(), kind: String(pick_(r, ['kind']) || 'Proposal').trim(), date: ymd_(pick_(r, ['date'])),
+      hw: n('hw_price'), rebPct: n('rebate_pct'), rebAmt: n('rebate_amount'), rebNote: String(pick_(r, ['rebate_note'])),
+      inst: bool_(pick_(r, ['installation'])), installer: String(pick_(r, ['installer'])), instPrice: n('install_price'), instCost: n('installer_cost'),
+      validTo: ymd_(pick_(r, ['valid_to'])), terms: String(pick_(r, ['terms'])), link: String(pick_(r, ['link'])), note: String(pick_(r, ['note'])),
+      by: String(pick_(r, ['by'])), at: pick_(r, ['saved_at']) instanceof Date ? pick_(r, ['saved_at']).toISOString() : String(pick_(r, ['saved_at'])) };
+  }).filter(function (x) { return x.c && x.sku; });
+  var cost = rows_(ss.getSheetByName('Price_Cost')).map(function (r) {
+    return { sku: String(pick_(r, ['sku'])).trim(), cost: Number(pick_(r, ['landed_cost', 'cost'])) || 0, note: String(pick_(r, ['note'])) };
+  }).filter(function (x) { return x.sku && x.cost; });
+  return { rows: rows, cost: cost };
+}
+
+function savePrice_(rows, me) {
+  var by = me ? me.email : 'PIN user', now = new Date();
+  var list = rows.filter(function (r) { return r && r.c && r.ch && r.sku && PRICE_KINDS.indexOf(r.kind) >= 0; });
+  var kept = 0;
+  if (me && me.channel) {
+    var others = readPrice_().rows.filter(function (r) { return r.ch !== me.channel; });
+    kept = others.length;
+    list = others.concat(list.filter(function (r) { return r.ch === me.channel; }));
+  }
+  var num = function (v) { return v === null || v === undefined || v === '' || isNaN(Number(v)) ? '' : Number(v); };
+  var data = list.map(function (r) {
+    return [String(r.id || Utilities.getUuid().slice(0, 8)), r.c, r.ch, r.sku, r.kind, ymd_(r.date), num(r.hw), num(r.rebPct), num(r.rebAmt), String(r.rebNote || ''),
+      r.inst ? 'TRUE' : '', String(r.installer || ''), num(r.instPrice), num(r.instCost), ymd_(r.validTo), String(r.terms || ''), String(r.link || ''),
+      String(r.note || ''), String(r.by || by), r.at || now];
+  });
+  var sh = tab_('Price_History', PRICE_HDR);
+  if (data.length) { sh.getRange(2, 6, data.length, 1).setNumberFormat('@'); sh.getRange(2, 15, data.length, 1).setNumberFormat('@'); }
+  replaceTab_('Price_History', PRICE_HDR, data);
+  return { ok: true, saved: data.length, keptOtherChannels: kept };
+}
+
+function savePriceCost_(rows, me) {
+  var by = me ? me.email : 'PIN user', now = new Date();
+  var data = rows.filter(function (r) { return r && r.sku && Number(r.cost) > 0; })
+    .map(function (r) { return [String(r.sku), Number(r.cost), String(r.note || ''), by, now]; });
+  replaceTab_('Price_Cost', COST_HDR, data);
+  return { ok: true, saved: data.length };
 }

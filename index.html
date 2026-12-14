@@ -217,7 +217,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v6.3.13 · 2026-12-14"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.4.0 · 2026-12-14"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -283,14 +283,14 @@ let ID_TOKEN = "";        // Google ID token (kept for this browser tab only)
 /* ---- Access per page ----
    Each person has, per page, "edit" / "view" / "" (page hidden), plus an optional channel limit.
    The Manager has everything and the Access page. The Apps Script checks the same rights on every save. */
-const PAGES=[["dashboard","Dashboard"],["insight","Insight"],["sales","Sales"],["fcst","FCST"],["pipeline","Pipeline"],["bp","Business plan"],["stock","Stock"],["perf","Performance"]];
+const PAGES=[["dashboard","Dashboard"],["insight","Insight"],["sales","Sales"],["fcst","FCST"],["pipeline","Pipeline"],["price","Price"],["bp","Business plan"],["stock","Stock"],["profit","Profit center"],["perf","Performance"]];
 const ROLE_PAGES={
-  admin: {dashboard:"edit",insight:"edit",sales:"edit",fcst:"edit",pipeline:"edit",bp:"edit",stock:"edit",perf:"edit"},
-  rep:   {dashboard:"view",insight:"view",sales:"view",fcst:"edit",pipeline:"edit",bp:"view",stock:"view",perf:"view"},
-  viewer:{dashboard:"view",insight:"view",sales:"view",fcst:"view",pipeline:"view",bp:"view",stock:"view",perf:"view"}};
+  admin: {dashboard:"edit",insight:"edit",sales:"edit",fcst:"edit",pipeline:"edit",price:"edit",bp:"edit",stock:"edit",profit:"edit",perf:"edit"},
+  rep:   {dashboard:"view",insight:"view",sales:"view",fcst:"edit",pipeline:"edit",price:"edit",bp:"view",stock:"view",perf:"view"},
+  viewer:{dashboard:"view",insight:"view",sales:"view",fcst:"view",pipeline:"view",price:"view",bp:"view",stock:"view",perf:"view"}};
 // quick-fill buttons on the Access page
 const ACCESS_PRESETS=[
-  ["Sales admin",{dashboard:"view",insight:"view",sales:"edit",fcst:"view",pipeline:"view",bp:"view",stock:"view",perf:"view"},false],
+  ["Sales admin",{dashboard:"view",insight:"view",sales:"edit",fcst:"view",pipeline:"view",price:"edit",bp:"view",stock:"view",perf:"view"},false],
   ["Sales rep",ROLE_PAGES.rep,true],
   ["HQ production",{dashboard:"view",stock:"edit"},false],
   ["HQ view only",ROLE_PAGES.viewer,false]];
@@ -369,6 +369,7 @@ function pendingKey(type,payload){
   if(type==="stockplan") return "stockplan:"+payload.at;
   if(type==="stockship") return "stockship:"+payload.key;
   if(type==="stockcount") return "stockcount:"+payload.date+":"+payload.loc;
+  if(type==="price"||type==="pricecost") return type+":all";
   return type+":"+payload.year; }
 function pendingLabel(k){ const p=k.split(":");
   if(p[0]==="bp") return "Business Plan versions · "+p[1];
@@ -379,6 +380,8 @@ function pendingLabel(k){ const p=k.split(":");
   if(p[0]==="stockplan") return "Stock production plan";
   if(p[0]==="stockship") return "Stock shipment booking · "+p.slice(1).join(":");
   if(p[0]==="stockcount") return "Stock count · "+p[1]+" "+(p[2]||"");
+  if(p[0]==="price") return "Price entries";
+  if(p[0]==="pricecost") return "Profit center · landed cost";
   return k; }
 // save to the Sheet; on failure keep a local copy (res.kept tells the caller whether that worked)
 // BP and FCST-reopen saves need apps-script/Code.gs (v4.0); an older Apps Script may answer ok without saving
@@ -419,6 +422,8 @@ function applyPending(){
     if(e.type==="fcstsnap"){ FCST_SNAPS[e.payload.key]={at:e.payload.at, why:e.payload.why, rows:e.payload.rows||[]}; pp=true; }
     if(e.type==="stockplan") (e.payload.rows||[]).forEach(r=>{ const k=r.sku+"|"+r.kind+"|"+r.week; if(+r.qty) STOCK.plan[k]=+r.qty; else delete STOCK.plan[k]; });
     if(e.type==="stockship"){ if(e.payload.status==="Planned") delete STOCK.ship[e.payload.key]; else STOCK.ship[e.payload.key]={ref:e.payload.ref||"",eta:e.payload.eta||"",status:e.payload.status}; }
+    if(e.type==="price") applyPrice({rows:e.payload.rows||[]});
+    if(e.type==="pricecost") applyPrice({cost:e.payload.rows||[]});
     if(e.type==="stockcount") (e.payload.rows||[]).forEach(r=>STOCK.counts.push({date:e.payload.date,loc:e.payload.loc,sku:r.sku,count:+r.count,calc:+r.calc||0,by:"(kept in this browser)"}));
   });
   if(w) bumpWeekly(); if(pp) bumpPipe();
@@ -448,7 +453,7 @@ function PendingBanner(){
    What each screen has changed but not yet sent. Kept outside the screens, so switching menus keeps
    the edits and the reminder; drives the "leave without saving?" warnings.
    weekly: "year|monthIdx|mx7|mxpro" · pipeline: year (Pipeline and FCST both write Pipeline_<year>) · bp: year */
-const UNSAVED = { weekly:new Set(), pipeline:new Set(), bp:new Set(), access:new Set(), stock:new Set() };
+const UNSAVED = { weekly:new Set(), pipeline:new Set(), bp:new Set(), access:new Set(), stock:new Set(), price:new Set() };
 let UNS_VER=0; const unsSubs=new Set();
 function _unsBump(){ UNS_VER++; unsSubs.forEach(f=>f(UNS_VER)); }
 function markUnsaved(kind,key){ UNSAVED[kind].add(String(key)); _unsBump(); }
@@ -463,6 +468,8 @@ function unsavedList(){
   UNSAVED.bp.forEach(y=>out.push("Business Plan · "+y+" (not saved as a new version)"));
   if(UNSAVED.access.size) out.push("Access list");
   if(UNSAVED.stock.size) out.push("Stock · production plan");
+  if(UNSAVED.price.has("rows")) out.push("Price entries");
+  if(UNSAVED.price.has("cost")) out.push("Profit center · landed cost");
   return out; }
 try{ window.addEventListener("beforeunload", e=>{ if(unsavedList().length){ e.preventDefault(); e.returnValue=""; return ""; } }); }catch(e){}
 
@@ -583,12 +590,15 @@ function splitByProduct(arr, key){
 }
 /* Revenue £ by month, valuing MX7 and MX Pro each at its own price (Settings).
    Where the product is known (weekly entries, plan, FCST deals) it is used; otherwise the segment's MX7 share. */
-const revPM = (mx7,mxpro) => MONTHS.map((_,i)=>((mx7&&mx7[i])||0)*PRICE.mx7+((mxpro&&mxpro[i])||0)*PRICE.mxpro);
-function revSplit(arr, ch){ const s=splitByProduct(MONTHS.map((_,i)=>(arr&&arr[i])||0), ch); return revPM(s.mx7,s.mxpro); }
+// p7 / pp: £ per unit for this customer or deal (contract price, see Price); default the list price
+const revPM = (mx7,mxpro,p7,pp) => MONTHS.map((_,i)=>((mx7&&mx7[i])||0)*(p7==null?PRICE.mx7:p7)+((mxpro&&mxpro[i])||0)*(pp==null?PRICE.mxpro:pp));
+const custP=(c,ch)=> c ? [unitP(c,ch,"mx7"),unitP(c,ch,"mxpro")] : [null,null];
+const dealP=(c,ch)=> [unitPD(c,ch,"mx7"),unitPD(c,ch,"mxpro")];
+function revSplit(arr, ch, c){ const s=splitByProduct(MONTHS.map((_,i)=>(arr&&arr[i])||0), ch); return revPM(s.mx7,s.mxpro,...custP(c,ch)); }
 // actual revenue of a custFor() row: weekly units at their own product's price, older monthly totals split
 function acRevRow(r){
-  if(!r.wk) return revSplit(r.ac, r.ch);
-  const rest=revSplit(r.ac.map((v,i)=>v-r.wk[i]), r.ch), wk=revPM(r.wk7,r.wkPro);
+  if(!r.wk) return revSplit(r.ac, r.ch, r.c);
+  const rest=revSplit(r.ac.map((v,i)=>v-r.wk[i]), r.ch, r.c), wk=revPM(r.wk7,r.wkPro,...custP(r.c,r.ch));
   return rest.map((v,i)=>v+wk[i]);
 }
 
@@ -934,12 +944,12 @@ function dashModel(year, role, channel){
   const rows = custFor(year).filter(r=>inScope(r.ch))
     .map(r=>{ const fc = fromDm ? MONTHS.map((_,i)=>(r.fc&&r.fc[i])||0) : z();
       return {c:r.c, ch:r.ch, bp:MONTHS.map((_,i)=>(r.bp&&r.bp[i])||0), fc, ac:MONTHS.map((_,i)=>(r.ac&&r.ac[i])||0),
-        acR:acRevRow(r), fcR: fromDm ? revSplit(fc,r.ch) : z(), bpR:revSplit(r.bp,r.ch)}; });
+        acR:acRevRow(r), fcR: fromDm ? revSplit(fc,r.ch,r.c) : z(), bpR:revSplit(r.bp,r.ch)}; });
   if(!fromDm){
     pipeFor(year).filter(d=>FC_STAGES.indexOf(normStage(d.stage))>=0 && inScope(d.ch)).forEach(d=>{
       let r=rows.find(x=>x.c===d.c&&x.ch===d.ch);
       if(!r){ r={c:d.c,ch:d.ch,bp:z(),fc:z(),ac:z(),acR:z(),fcR:z(),bpR:z()}; rows.push(r); }
-      add(r.fc,d.m&&d.m.mx7); add(r.fc,d.m&&d.m.mxpro); add(r.fcR, revPM(d.m&&d.m.mx7, d.m&&d.m.mxpro));
+      add(r.fc,d.m&&d.m.mx7); add(r.fc,d.m&&d.m.mxpro); add(r.fcR, revPM(d.m&&d.m.mx7, d.m&&d.m.mxpro, ...dealP(d.c,d.ch)));
     });
   }
   // BP by segment from the active version; customer split only if the year has no plan
@@ -964,7 +974,7 @@ function weekModel(year, role, channel){
     const by={};
     list.filter(w=>mondayOf(w.we)===mon && (role!=="rep"||w.ch===channel)).forEach(w=>{
       const k=w.c+"||"+w.ch; if(!by[k]) by[k]={c:w.c,ch:w.ch,u:0,r:0};
-      by[k].u+=w.units; by[k].r+=w.units*(w.product==="mxpro"?PRICE.mxpro:PRICE.mx7)/1000; });
+      by[k].u+=w.units; by[k].r+=w.units*unitP(w.c,w.ch,w.product==="mxpro"?"mxpro":"mx7")/1000; });
     const sun=new Date(mon+"T00:00:00"); sun.setDate(sun.getDate()+6);
     return {rows:Object.values(by).sort((a,b)=>b.u-a.u), label:"WK"+isoWeek(mon)+" · w/e "+pad2(sun.getDate())+" "+MONTHS[sun.getMonth()].slice(0,3), fromEntry:true};
   }
@@ -1504,10 +1514,11 @@ function SalesTab({user,year}){
   segsInScope.forEach(seg=>segBp(seg,rows.filter(r=>r.ch===seg)).forEach((v,i)=>tot.bp[i]+=v));
   // revenue totals: one product → units × its price; All → each product at its own price
   const rev={bp:Array(12).fill(0),fc:Array(12).fill(0),ac:Array(12).fill(0)};
-  if(prod!=="All"){ ["bp","fc","ac"].forEach(f=>tot[f].forEach((v,i)=>rev[f][i]=v*price)); }
+  if(prod!=="All"){ tot.bp.forEach((v,i)=>rev.bp[i]=v*price);
+    rows.forEach(r=>{ const p=unitP(r.c,r.ch,PKEY[prod]); ["fc","ac"].forEach(f=>pv(r,f).forEach((v,i)=>rev[f][i]+=(v||0)*p)); }); }
   else {
     const addTo=(t,a)=>a.forEach((v,i)=>t[i]+=v);
-    rows.forEach(r=>{ addTo(rev.ac,acRevRow(r)); addTo(rev.fc, r.fcm? revPM(r.fcm.mx7,r.fcm.mxpro) : revSplit(r.fc,r.ch)); });
+    rows.forEach(r=>{ addTo(rev.ac,acRevRow(r)); addTo(rev.fc, r.fcm? revPM(r.fcm.mx7,r.fcm.mxpro,...custP(r.c,r.ch)) : revSplit(r.fc,r.ch,r.c)); });
     segsInScope.forEach(seg=>{ const d=ab&&ab.data[seg];
       addTo(rev.bp, d? revPM(d.mx7,d.mxpro) : rows.filter(r=>r.ch===seg).reduce((t,r)=>{ addTo(t,revSplit(r.bp,r.ch)); return t; },Array(12).fill(0))); });
   }
@@ -1552,7 +1563,7 @@ function SalesTab({user,year}){
         const today=ymd(new Date()), mon=mondayOf(today), sun=new Date(mon+"T00:00:00"); sun.setDate(sun.getDate()+6);
         const inScope=w=> (role==="rep"? w.ch===channel : (chFilter==="all"||w.ch===chFilter)) && (prod==="All"||w.product===PKEY[prod]);
         const L=[].concat(...Object.values(WEEKLY)).filter(w=>w&&w.units>0&&mondayOf(w.we)===mon&&inScope(w));
-        const u=L.reduce((a,w)=>a+w.units,0), r=L.reduce((a,w)=>a+w.units*(w.product==="mxpro"?PRICE.mxpro:PRICE.mx7),0);
+        const u=L.reduce((a,w)=>a+w.units,0), r=L.reduce((a,w)=>a+w.units*unitP(w.c,w.ch,w.product==="mxpro"?"mxpro":"mx7"),0);
         const nc=new Set(L.map(w=>w.c)).size;
         const lbl="WK"+isoWeek(mon)+" · "+pad2(new Date(mon+"T00:00:00").getDate())+" "+MONTHS[new Date(mon+"T00:00:00").getMonth()].slice(0,3)+"–"+pad2(sun.getDate())+" "+MONTHS[sun.getMonth()].slice(0,3);
         return h("div",{className:"hlc wk"},
@@ -2054,13 +2065,13 @@ function FcstTab({user,year}){
         h("div",{className:"hrow"},
           h("div",null,h("div",{className:"hk2"},"Deals"),h("div",{className:"hv2 tnum"}, nmRows.filter(d=>(pm(d.m,prod)[NEXT_M.mi]||0)>0).length+" / "+nmRows.length)),
           h("div",null,h("div",{className:"hk2"},"Revenue"),h("div",{className:"hv2 tnum"},
-            gbpK(prod==="All" ? nmRows.reduce((a,d)=>a+revPM(d.m.mx7,d.m.mxpro)[NEXT_M.mi],0) : nmUnits*price))))),
+            gbpK(prod==="All" ? nmRows.reduce((a,d)=>a+revPM(d.m.mx7,d.m.mxpro,...dealP(d.c,d.ch))[NEXT_M.mi],0) : nmRows.reduce((a,d)=>a+((d.m[PKEY[prod]]||[])[NEXT_M.mi]||0)*unitPD(d.c,d.ch,PKEY[prod]),0)))))),
       h("div",{className:"hlc fc"},
         h("div",{className:"hk"},fyear+" annual forecast"+(prod==="All"?"":" · "+prod)),
         (()=>{ // units + revenue (each product at its own price) + share of the active Business Plan for the same scope
           const segs = role==="rep" ? [channel] : (chFilter==="all"?CHANNELS:[chFilter]);
           const ks = prod==="All" ? ["mx7","mxpro"] : [PKEY[prod]];
-          const fcRev = rows.reduce((a,d)=>a+ks.reduce((x,k)=>x+sum((d.m&&d.m[k])||[])*(k==="mxpro"?PRICE.mxpro:PRICE.mx7),0),0);
+          const fcRev = rows.reduce((a,d)=>a+ks.reduce((x,k)=>x+sum((d.m&&d.m[k])||[])*unitPD(d.c,d.ch,k),0),0);
           const ab=activeBp(fyear);
           const bpU = ab ? segs.reduce((a,sg)=>a+ks.reduce((x,k)=>x+sum(((ab.data[sg]||{})[k])||[]),0),0) : 0;
           const bpR = ab ? segs.reduce((a,sg)=>a+ks.reduce((x,k)=>x+sum(((ab.data[sg]||{})[k])||[])*(k==="mxpro"?PRICE.mxpro:PRICE.mx7),0),0) : 0;
@@ -3472,6 +3483,344 @@ function InsightTab({user}){
   );
 }
 
+/* ============================== PRICE · PROFIT CENTER ==============================
+   Price_History (Sheet): one line per price entry — deal | segment | SKU | kind | date | HW £/unit | rebate % and £ |
+   installation (customer £ / installer £ per install) | valid to | terms | link. Nothing is overwritten: a new price is a
+   new line, and the latest line per deal + SKU is the current price.
+   Revenue elsewhere in the console uses a customer's CONTRACT price (SKU mix of its own sales) where one exists,
+   else the list price. Profit center uses the best price there is (Contract, else the latest proposal) and the
+   landed cost per SKU entered on its Cost tab. */
+const PRICE_KINDS=["Proposal","Final proposal","Awarded","Contract"];
+const PRICE_KIND_COLOR={Proposal:"#7a8ca5","Final proposal":"#2f6fd0",Awarded:"#0a9a8c",Contract:"#1f8a4c"};
+const PRICE_STAGES=["Live","Contract","Awarded","Proposal","RFP"];
+const PRICEBOOK={rows:[],cost:{}}; // cost: sku → landed £/unit
+let PRICE_VER=0; const priceSubs=new Set();
+function bumpPrice(){ PRICE_VER++; priceSubs.forEach(f=>f(PRICE_VER)); }
+function usePrice(){ const [,set]=useState(PRICE_VER); useEffect(()=>{ priceSubs.add(set); return ()=>priceSubs.delete(set); },[]); return PRICEBOOK; }
+const numOrNull=v=> v===""||v===null||v===undefined||isNaN(+v) ? null : +v;
+const uid=()=>Math.random().toString(36).slice(2,10);
+function normPriceRow(r){ return {id:String(r.id||uid()), c:String(r.c||""), ch:String(r.ch||""), sku:String(r.sku||""),
+  kind:PRICE_KINDS.includes(r.kind)?r.kind:"Proposal", date:String(r.date||"").slice(0,10), hw:numOrNull(r.hw),
+  rebPct:numOrNull(r.rebPct), rebAmt:numOrNull(r.rebAmt), rebNote:String(r.rebNote||""),
+  inst:r.inst===true||r.inst==="TRUE"||r.inst==="true", installer:String(r.installer||""), instPrice:numOrNull(r.instPrice), instCost:numOrNull(r.instCost),
+  validTo:String(r.validTo||"").slice(0,10), terms:String(r.terms||""), link:String(r.link||""), note:String(r.note||""), by:String(r.by||""), at:String(r.at||"")}; }
+function applyPrice(p){ if(!p||typeof p!=="object") return;
+  if(Array.isArray(p.rows)) PRICEBOOK.rows=p.rows.map(normPriceRow).filter(r=>r.c&&r.sku);
+  if(Array.isArray(p.cost)){ PRICEBOOK.cost={}; p.cost.forEach(x=>{ if(x&&x.sku&&+x.cost) PRICEBOOK.cost[x.sku]=+x.cost; }); }
+  bumpPrice(); }
+const fmtP=v=> v==null||isNaN(v) ? "—" : "£"+(+v).toLocaleString(undefined,{minimumFractionDigits:0,maximumFractionDigits:2});
+// SKUs come from the Stock SKU list (one list for the whole console)
+function skuList(){ return (STOCK.sku||[]).filter(s=>s.active!==false).map(s=>s.sku); }
+function skuKey(sku){ const s=(STOCK.sku||[]).find(x=>x.sku===sku); return s ? (s.product==="mxpro"?"mxpro":"mx7") : (/pro/i.test(sku)?"mxpro":"mx7"); }
+function listPriceOf(sku){ const v=PRICE.mx7Variants||{}, e=PRICE.eq7Variants||{};
+  if(/socket/i.test(sku)) return v.socket; if(/7\.5\s?m/i.test(sku)) return v.cable75m; if(/MX7.*5\s?m/i.test(sku)) return v.cable5m;
+  if(/EQ7.*4\s?m/i.test(sku)) return e.cable4m; if(/EQ7.*7\s?m/i.test(sku)) return e.cable7m;
+  return skuKey(sku)==="mxpro"?PRICE.mxpro:PRICE.mx7; }
+const sortPrice=(a,b)=> String(a.date).localeCompare(String(b.date)) || String(a.at).localeCompare(String(b.at));
+// latest line per deal + SKU (optionally only lines passing f)
+function currentPrices(f){ const m=new Map(); PRICEBOOK.rows.filter(r=>!f||f(r)).slice().sort(sortPrice).forEach(r=>m.set(r.c+"||"+r.ch+"||"+r.sku,r)); return [...m.values()]; }
+const accountsOf=(c,ch)=> DEAL_ACCOUNTS[c+"||"+ch]||[[c,ch]];
+// units sold per SKU by these sales customers, all years (weights an average over SKUs)
+function skuMixOf(accts){ const m={}; Object.values(SKU_BY_YEAR).forEach(L=>(L||[]).forEach(r=>{ if(accts.some(([c,ch])=>c===r.c&&ch===r.ch)) m[r.sku]=(m[r.sku]||0)+sum(r.ac); })); return m; }
+function wavg(rows,key,accts,f){ const L=rows.filter(r=>skuKey(r.sku)===key && f(r)!=null); if(!L.length) return null;
+  const mix=skuMixOf(accts); let w=0,t=0; L.forEach(r=>{ const q=mix[r.sku]||0; w+=q; t+=q*f(r); });
+  return w ? t/w : L.reduce((a,r)=>a+f(r),0)/L.length; }
+function wavgCost(key,accts){ const skus=Object.keys(PRICEBOOK.cost).filter(s=>skuKey(s)===key); if(!skus.length) return null;
+  const mix=skuMixOf(accts); let w=0,t=0; skus.forEach(s=>{ const q=mix[s]||0; w+=q; t+=q*PRICEBOOK.cost[s]; });
+  return w ? t/w : skus.reduce((a,s)=>a+PRICEBOOK.cost[s],0)/skus.length; }
+let _pmemo={v:-1,p:-1,m:{}};
+function memoP(k,fn){ if(_pmemo.v!==PRICE_VER||_pmemo.p!==PIPE_VER) _pmemo={v:PRICE_VER,p:PIPE_VER,m:{}}; if(!(k in _pmemo.m)) _pmemo.m[k]=fn(); return _pmemo.m[k]; }
+const contractRows=(c,ch)=> currentPrices(r=>r.c===c&&r.ch===ch&&r.kind==="Contract"&&r.hw!=null);
+// £/unit of a deal for revenue: its contract price (weighted by its customers' SKU mix), else the list price
+function unitPD(c,ch,key){ return memoP("d|"+c+"|"+ch+"|"+key,()=>{ const v=wavg(contractRows(c,ch),key,accountsOf(c,ch),r=>r.hw); return v==null?PRICE[key]:v; }); }
+// £/unit of a sales customer: a contract price entered under its own name, else the one of the deal it belongs to
+function unitP(c,ch,key){ return memoP("c|"+c+"|"+ch+"|"+key,()=>{
+  const cand=[[c,ch]];
+  Object.values(PIPE_BY_YEAR).forEach(L=>(L||[]).forEach(d=>{ if(accountsOf(d.c,d.ch).some(([a,b])=>a===c&&b===ch) && !cand.some(([x,y])=>x===d.c&&y===d.ch)) cand.push([d.c,d.ch]); }));
+  for(const [dc,dch] of cand){ const v=wavg(contractRows(dc,dch),key,[[c,ch]],r=>r.hw); if(v!=null) return v; }
+  return PRICE[key]; }); }
+// every deal once (the latest year's stage wins)
+function allDeals(){ const m=new Map(); PIPE_YEARS.forEach(y=>pipeFor(y).forEach(d=>m.set(d.c+"||"+d.ch,{c:d.c,ch:d.ch,stage:d.stage,prod:dealProd(d)}))); return [...m.values()]; }
+const dealSkus=d=> skuList().filter(s=> d.prod==="MX7 + MX Pro" || skuKey(s)===(d.prod==="MX Pro"?"mxpro":"mx7"));
+
+const inp={padding:"6px 8px",border:"1px solid var(--line-strong)",borderRadius:7,background:"var(--surface)",color:"var(--ink)",font:"inherit",fontSize:12.5};
+function KindBadge(k){ return h("span",{className:"badge",style:{color:PRICE_KIND_COLOR[k]||"var(--muted)",borderColor:PRICE_KIND_COLOR[k]||"var(--line)",background:"transparent",whiteSpace:"nowrap"}},k); }
+
+function PriceTab({user}){
+  usePrice(); usePipe(); const uns=useUnsaved();
+  const role=user.role, channel=user.channel, edit=can("price");
+  const [view,setView]=useState("book");
+  const [chF,setChF]=useState(role==="rep"?channel:"all");
+  const [stF,setStF]=useState("quoted");
+  const [q,setQ]=useState("");
+  const [form,setForm]=useState(null);
+  const today=ymd(new Date());
+  const inCh=ch=> role==="rep" ? ch===channel : (chF==="all"||ch===chF);
+  const deals=allDeals().filter(d=>inCh(d.ch) && (stF==="all" || (stF==="quoted" ? PRICE_STAGES.includes(d.stage) : d.stage===stF))
+      && (!q || d.c.toLowerCase().includes(q.toLowerCase())))
+    .sort((a,b)=>STAGES.indexOf(a.stage)-STAGES.indexOf(b.stage)||a.c.localeCompare(b.c));
+  const cur=currentPrices();
+  const curOf=d=>cur.filter(r=>r.c===d.c&&r.ch===d.ch).sort((a,b)=>a.sku.localeCompare(b.sku));
+  const hasContract=d=>PRICEBOOK.rows.some(r=>r.c===d.c&&r.ch===d.ch&&r.kind==="Contract");
+  const noContract=deals.filter(d=>(d.stage==="Live"||d.stage==="Contract") && !hasContract(d));
+  const expired=r=> r.validTo && r.validTo<today && r.kind!=="Contract";
+  const nExpired=deals.reduce((a,d)=>a+curOf(d).filter(expired).length,0);
+  const dirty=uns.price.has("rows");
+  const save=async()=>{ const r=await saveToSheet("price",{rows:PRICEBOOK.rows});
+    if(r.ok){ clearUnsaved("price","rows"); alert("Saved "+PRICEBOOK.rows.length+" price lines to the Google Sheet."); } else alert(failMsg(r,"Price")); };
+  const openNew=(d,base)=>{ const L=curOf(d), b=base||L.slice().sort(sortPrice).pop()||{};
+    const hw={}; dealSkus(d).forEach(s=>{ const r=L.find(x=>x.sku===s); hw[s]= base ? (s===base.sku&&base.hw!=null?base.hw:"") : (r&&r.hw!=null?r.hw:""); });
+    if(base && !(base.sku in hw)) hw[base.sku]=base.hw!=null?base.hw:"";
+    setForm({deal:d.c+"||"+d.ch, stage:d.stage, hw, kind: base?base.kind : (d.stage==="Live"||d.stage==="Contract")?"Contract":d.stage==="Awarded"?"Awarded":"Final proposal",
+      date:today, rebPct:b.rebPct??"", rebAmt:b.rebAmt??"", rebNote:b.rebNote||"", inst:!!b.inst, installer:b.installer||"", instPrice:b.instPrice??"", instCost:b.instCost??"",
+      validTo:"", terms:b.terms||"", link:b.link||"", note:""}); };
+  const commit=()=>{ const [c,ch]=form.deal.split("||");
+    const ent=Object.entries(form.hw).filter(([,v])=>v!==""&&v!=null&&!isNaN(+v));
+    if(!ent.length){ alert("Enter an HW price for at least one SKU."); return; }
+    if(form.inst && (form.instPrice===""||form.instCost==="")){ if(!confirm("Installation is ticked but the customer price or the installer cost is empty. Add anyway?")) return; }
+    const by=(ME&&(ME.email||ME.name))||user.name||"", at=new Date().toISOString();
+    ent.forEach(([sku,v])=>PRICEBOOK.rows.push(normPriceRow({...form, id:uid(), c, ch, sku, hw:+v, by, at})));
+    markUnsaved("price","rows"); bumpPrice(); setForm(null); };
+  const delRow=r=>{ if(!confirm("Delete this price line?\n\n"+r.c+" · "+r.sku+" · "+r.kind+" "+fmtP(r.hw)+" ("+r.date+")")) return;
+    const i=PRICEBOOK.rows.indexOf(r); if(i>=0) PRICEBOOK.rows.splice(i,1); markUnsaved("price","rows"); bumpPrice(); };
+  const F=(k,v)=>setForm(f=>({...f,[k]:v}));
+  const fld=(lbl,el,w)=>h("div",{style:{flex:w||"1 1 140px"}},h("div",{className:"flbl"},lbl),el);
+  const num=(k,ph)=>h("input",{type:"number",step:"0.01",value:form[k],placeholder:ph||"",onChange:e=>F(k,e.target.value),style:{...inp,width:"100%"}});
+  const txt=(k,ph,type)=>h("input",{type:type||"text",value:form[k],placeholder:ph||"",onChange:e=>F(k,e.target.value),style:{...inp,width:"100%"}});
+
+  const editor = form && h("div",{className:"card",style:{marginBottom:14,borderColor:"var(--azure)"}},
+    h("div",{style:{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8}},
+      h("h3",null,"New price entry — "+form.deal.split("||")[0]),
+      h("a",{onClick:()=>setForm(null),style:{fontSize:12,cursor:"pointer"}},"Cancel")),
+    h("div",{className:"csub"},"Saved as a new line; earlier prices stay in History. Enter a price only for the SKUs this entry covers."),
+    h("div",{style:{display:"flex",flexWrap:"wrap",gap:12,marginBottom:12}},
+      fld("Price status",h("select",{value:form.kind,onChange:e=>F("kind",e.target.value),style:{...inp,width:"100%"}},PRICE_KINDS.map(k=>h("option",{key:k,value:k},k)))),
+      fld("Date",txt("date","","date")),
+      fld(form.kind==="Contract"?"Contract end":"Valid until",txt("validTo","","date")),
+      fld("Payment terms",txt("terms","e.g. 60 days EOM"),"2 1 180px")),
+    h("div",{className:"flbl"},"HW price £ per unit (ex VAT)"),
+    h("div",{style:{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(170px,1fr))",gap:10,marginBottom:12}},
+      Object.keys(form.hw).map(s=>h("div",{key:s,style:{border:"1px solid var(--line)",borderRadius:8,padding:"8px 10px"}},
+        h("div",{style:{fontSize:12,fontWeight:600}},s, h("span",{className:"muted",style:{fontWeight:400,marginLeft:6}},"list "+fmtP(listPriceOf(s)))),
+        h("input",{type:"number",step:"0.01",value:form.hw[s],placeholder:"—","aria-label":"HW price "+s,
+          onChange:e=>{ const v=e.target.value; setForm(f=>({...f,hw:{...f.hw,[s]:v}})); },style:{...inp,width:"100%",marginTop:4}}),
+        form.hw[s]!==""&&listPriceOf(s) ? h("div",{className:"muted",style:{fontSize:11,marginTop:3}},(Math.round((1-form.hw[s]/listPriceOf(s))*1000)/10)+"% off list") : null))),
+    h("div",{style:{display:"flex",flexWrap:"wrap",gap:12,marginBottom:12}},
+      fld("Rebate % (of invoice)",num("rebPct","e.g. 3")),
+      fld("Rebate £ (fixed, per year)",num("rebAmt","e.g. 5000")),
+      fld("Rebate terms",txt("rebNote","e.g. 2% over 1,000 units, paid quarterly"),"3 1 260px")),
+    h("label",{style:{display:"flex",alignItems:"center",gap:8,fontSize:13,fontWeight:600,marginBottom:8}},
+      h("input",{type:"checkbox",checked:form.inst,onChange:e=>F("inst",e.target.checked)}),"Installation included (Humax sells the install; installer is paid separately)"),
+    form.inst ? h("div",{style:{display:"flex",flexWrap:"wrap",gap:12,marginBottom:12,padding:"10px 12px",background:"var(--surface-2)",borderRadius:8}},
+      fld("Installer",h("input",{type:"text",list:"pr-installers",value:form.installer,placeholder:"Installer company",onChange:e=>F("installer",e.target.value),style:{...inp,width:"100%"}}),"2 1 200px"),
+      fld("Customer price £ / install",num("instPrice")),
+      fld("Installer cost £ / install",num("instCost")),
+      fld("Install margin",h("div",{style:{padding:"7px 0",fontWeight:700}},
+        form.instPrice!==""&&form.instCost!=="" ? fmtP(form.instPrice-form.instCost)+" ("+pct(form.instPrice-form.instCost,+form.instPrice)+"%)" : "—"))) : null,
+    h("div",{style:{display:"flex",flexWrap:"wrap",gap:12,marginBottom:12}},
+      fld("Contract / proposal link",txt("link","https://…"),"2 1 260px"),
+      fld("Note",txt("note",""),"2 1 260px")),
+    h("datalist",{id:"pr-installers"},[...new Set(PRICEBOOK.rows.map(r=>r.installer).filter(Boolean))].map(n=>h("option",{key:n,value:n}))),
+    h("button",{className:"go",style:{width:"auto",padding:"9px 20px",fontSize:13},onClick:commit},"Add price"));
+
+  const th=(t,r)=>h("th",{style:r?{textAlign:"right"}:null},t);
+  const book=h("div",{className:"card",style:{padding:0,overflow:"hidden"}},
+    h("div",{style:{padding:"13px 16px"}},h("h3",null,"Price book — current price per deal and SKU"),
+      h("div",{className:"csub",style:{margin:0}},"Latest entry per SKU. Net = HW price less the rebate %. Revenue in Sales / Dashboard / FCST uses the Contract price where there is one, else list.")),
+    h("div",{className:"tbl-wrap"},h("table",null,
+      h("thead",null,h("tr",null,th("Customer"),th("Stage"),th("SKU"),th("Status"),th("HW £/unit",1),th("vs list",1),th("Rebate",1),th("Net £/unit",1),th("Installation",1),th("Valid to"),th(""))),
+      h("tbody",null, deals.length? deals.map(d=>{ const L=curOf(d);
+        const head=(i)=> i===0 ? [h("td",{key:"c",style:{whiteSpace:"nowrap",fontWeight:600}},d.c,h("div",{className:"muted",style:{fontSize:11,fontWeight:400}},d.ch+" · "+d.prod)),
+          h("td",{key:"s",style:{whiteSpace:"nowrap"}},h("span",{style:{display:"inline-block",width:8,height:8,borderRadius:"50%",background:STAGE_COLOR[d.stage]||"#9aa7b8",marginRight:6}}),d.stage,
+            (d.stage==="Live"||d.stage==="Contract")&&!hasContract(d)? h("div",{style:{fontSize:11,color:"var(--warn)"}},"no contract price"):null)]
+          : [h("td",{key:"c"}),h("td",{key:"s"})];
+        if(!L.length) return h("tr",{key:d.c+d.ch},...head(0),h("td",{colSpan:8,className:"muted",style:{fontSize:12}},"No price yet"),
+          h("td",null, edit? h("button",{className:"btn",onClick:()=>openNew(d),style:{fontSize:12,padding:"4px 10px"}},"+ Price"):null));
+        return L.map((r,i)=>{ const lp=listPriceOf(r.sku), net=r.hw!=null? r.hw*(1-(r.rebPct||0)/100) : null;
+          return h("tr",{key:d.c+d.ch+r.sku},...head(i),
+            h("td",{style:{whiteSpace:"nowrap"}},r.sku),
+            h("td",null,KindBadge(r.kind)),
+            h("td",{className:"tnum",style:{textAlign:"right",fontWeight:700}},fmtP(r.hw)),
+            h("td",{className:"tnum",style:{textAlign:"right",color:"var(--muted)"}}, r.hw!=null&&lp? (Math.round((r.hw/lp-1)*1000)/10)+"%" : "—"),
+            h("td",{className:"tnum",style:{textAlign:"right"}}, [r.rebPct?r.rebPct+"%":"", r.rebAmt?gbpK(r.rebAmt)+"/yr":""].filter(Boolean).join(" + ")||"—"),
+            h("td",{className:"tnum",style:{textAlign:"right"}},fmtP(net)),
+            h("td",{className:"tnum",style:{textAlign:"right",whiteSpace:"nowrap"}}, r.inst? h("span",{title:"Installer: "+(r.installer||"?")},fmtP(r.instPrice)+" − "+fmtP(r.instCost)+" = ",h("b",null,fmtP((r.instPrice||0)-(r.instCost||0)))) : h("span",{className:"muted"},"HW only")),
+            h("td",{style:{whiteSpace:"nowrap",color:expired(r)?"var(--bad)":"inherit"}}, r.validTo||"—", expired(r)?" · expired":""),
+            h("td",{style:{whiteSpace:"nowrap"}}, edit? h("button",{className:"btn",onClick:()=>openNew(d,r),style:{fontSize:12,padding:"4px 10px"},title:"New price for "+r.sku},"Update") : null,
+              edit&&i===0? h("button",{className:"btn",onClick:()=>openNew(d),style:{fontSize:12,padding:"4px 10px",marginLeft:4}},"+ SKU") : null)); }); })
+        : h("tr",null,h("td",{colSpan:11,className:"muted",style:{padding:18,textAlign:"center"}},"No deals in this filter."))))));
+
+  const instRows=cur.filter(r=>r.inst && inCh(r.ch));
+  const installers={}; instRows.forEach(r=>{ const k=r.installer||"(not named)"; (installers[k]=installers[k]||[]).push(r); });
+  const instView=h("div",null,
+    h("div",{className:"card",style:{padding:0,overflow:"hidden",marginBottom:14}},
+      h("div",{style:{padding:"13px 16px"}},h("h3",null,"Contracts and proposals with installation"),
+        h("div",{className:"csub",style:{margin:0}},"Per install: what the customer pays, what we pay the installer. Installation revenue is kept apart from HW revenue (to be tracked by job later).")),
+      h("div",{className:"tbl-wrap"},h("table",null,
+        h("thead",null,h("tr",null,th("Customer"),th("SKU"),th("Status"),th("Installer"),th("Customer £/install",1),th("Installer £/install",1),th("Margin £",1),th("Margin %",1))),
+        h("tbody",null, instRows.length? instRows.map(r=>h("tr",{key:r.id},
+          h("td",null,r.c),h("td",null,r.sku),h("td",null,KindBadge(r.kind)),h("td",null,r.installer||"—"),
+          h("td",{className:"tnum",style:{textAlign:"right"}},fmtP(r.instPrice)),h("td",{className:"tnum",style:{textAlign:"right"}},fmtP(r.instCost)),
+          h("td",{className:"tnum",style:{textAlign:"right",fontWeight:700}},fmtP((r.instPrice||0)-(r.instCost||0))),
+          h("td",{className:"tnum",style:{textAlign:"right"}}, r.instPrice? pct((r.instPrice||0)-(r.instCost||0),r.instPrice)+"%" : "—")))
+          : h("tr",null,h("td",{colSpan:8,className:"muted",style:{padding:18,textAlign:"center"}},"No prices with installation yet — tick \"Installation included\" when adding a price.")))))),
+    Object.keys(installers).length? h("div",{className:"card"},h("h3",null,"Installers"),
+      h("table",null,h("thead",null,h("tr",null,th("Installer"),th("Deals",1),th("Avg cost £/install",1))),
+        h("tbody",null,Object.entries(installers).map(([k,L])=>h("tr",{key:k},h("td",null,k),h("td",{className:"tnum",style:{textAlign:"right"}},new Set(L.map(r=>r.c)).size),
+          h("td",{className:"tnum",style:{textAlign:"right"}},fmtP(L.reduce((a,r)=>a+(r.instCost||0),0)/L.length))))))) : null);
+
+  const hist=PRICEBOOK.rows.filter(r=>inCh(r.ch) && (!q||r.c.toLowerCase().includes(q.toLowerCase()))).slice().sort(sortPrice).reverse();
+  const histView=h("div",{className:"card",style:{padding:0,overflow:"hidden"}},
+    h("div",{style:{padding:"13px 16px"}},h("h3",null,"Price history"),h("div",{className:"csub",style:{margin:0}},hist.length+" entries, newest first — proposal → final proposal → awarded → contract.")),
+    h("div",{className:"tbl-wrap"},h("table",null,
+      h("thead",null,h("tr",null,th("Date"),th("Customer"),th("SKU"),th("Status"),th("HW £",1),th("Rebate",1),th("Install £ (cust / installer)",1),th("Terms"),th("By"),th("Link / note"),th(""))),
+      h("tbody",null, hist.length? hist.map(r=>h("tr",{key:r.id},
+        h("td",{style:{whiteSpace:"nowrap"}},r.date),h("td",null,r.c),h("td",{style:{whiteSpace:"nowrap"}},r.sku),h("td",null,KindBadge(r.kind)),
+        h("td",{className:"tnum",style:{textAlign:"right",fontWeight:700}},fmtP(r.hw)),
+        h("td",{className:"tnum",style:{textAlign:"right"}},[r.rebPct?r.rebPct+"%":"",r.rebAmt?gbpK(r.rebAmt)+"/yr":""].filter(Boolean).join(" + ")||"—"),
+        h("td",{className:"tnum",style:{textAlign:"right"}}, r.inst? fmtP(r.instPrice)+" / "+fmtP(r.instCost) : "—"),
+        h("td",{style:{fontSize:12}},r.terms||""),h("td",{className:"muted",style:{fontSize:11}},r.by||""),
+        h("td",{style:{fontSize:12}}, r.link? h("a",{href:r.link,target:"_blank",rel:"noopener"},"open") : null, r.note? h("span",{className:"muted"},(r.link?" · ":"")+r.note):null),
+        h("td",null, edit? h("button",{onClick:()=>delRow(r),title:"Delete","aria-label":"Delete price line",
+          style:{border:"1px solid var(--line-strong)",background:"var(--surface)",color:"var(--muted)",borderRadius:5,width:22,height:22,padding:0,cursor:"pointer"}},"×"):null)))
+        : h("tr",null,h("td",{colSpan:11,className:"muted",style:{padding:18,textAlign:"center"}},"No price entries yet."))))));
+
+  return h("div",null,
+    h("div",{className:"toolbar"},
+      h("div",{className:"seg"},[["book","Price book"],["inst","Installation"],["hist","History"]].map(([k,n])=>h("button",{key:k,className:view===k?"on":"",onClick:()=>setView(k)},n))),
+      role!=="rep"? h("select",{value:chF,onChange:e=>setChF(e.target.value)},h("option",{value:"all"},"All segments"),CHANNELS.map(c=>h("option",{key:c,value:c},c))) : null,
+      view==="book"? h("select",{value:stF,onChange:e=>setStF(e.target.value)},h("option",{value:"quoted"},"Live · Contract · Awarded · Proposal · RFP"),h("option",{value:"all"},"All stages"),STAGES.map(s=>h("option",{key:s,value:s},s))) : null,
+      h("input",{type:"search",value:q,placeholder:"Search customer",onChange:e=>setQ(e.target.value),style:{...inp,width:170}}),
+      !edit? h("span",{className:"badge",style:{marginLeft:"auto"}},"View only") :
+      h("div",{style:{marginLeft:"auto",display:"flex",gap:10,alignItems:"center"}},
+        dirty? h("span",{className:"badge",style:{background:"var(--warn-bg)",color:"var(--warn)",borderColor:"var(--warn)"}},"Unsaved price changes"):null,
+        h("button",{className:"go",style:{width:"auto",padding:"9px 18px",fontSize:12.5,opacity:dirty?1:.5,cursor:dirty?"pointer":"default"},onClick:dirty?save:undefined},"Save to Sheet"))),
+    (noContract.length||nExpired) && view==="book" ? h("div",{className:"card",style:{marginBottom:14,borderColor:"var(--warn)",padding:"10px 14px",fontSize:12.5}},
+      noContract.length? h("div",null,h("b",null,noContract.length+" Live / Contract deal"+(noContract.length>1?"s":"")+" without a contract price: "),noContract.map(d=>d.c).join(", ")," — revenue uses the list price until one is entered."):null,
+      nExpired? h("div",null,h("b",null,nExpired+" proposal price"+(nExpired>1?"s":"")+" past the valid-until date.")):null) : null,
+    editor,
+    view==="book"?book : view==="inst"?instView : histView);
+}
+
+/* ---------- Profit center: customer P&L ---------- */
+function acProd(r){ if(!r.wk) return splitByProduct(r.ac,r.ch);
+  const rest=splitByProduct(r.ac.map((v,i)=>v-r.wk[i]),r.ch);
+  return {mx7:rest.mx7.map((v,i)=>v+r.wk7[i]), mxpro:rest.mxpro.map((v,i)=>v+r.wkPro[i])}; }
+// P&L of one deal (or unassigned customer) for given units {mx7,mxpro}
+function dealPL(c,ch,units,accts){
+  const cr=contractRows(c,ch), rows=cr.length? cr : currentPrices(r=>r.c===c&&r.ch===ch&&r.hw!=null);
+  const src=cr.length? "Contract" : rows.length? rows.slice().sort(sortPrice).pop().kind : "List";
+  const o={src,u7:units.mx7||0,up:units.mxpro||0,gross:0,reb:0,cost:0,costMissing:false,inst:0,instRev:0,instN:0};
+  o.units=o.u7+o.up;
+  ["mx7","mxpro"].forEach(k=>{ const u=units[k]||0; if(!u) return;
+    const p=wavg(rows,k,accts,r=>r.hw), price=p==null?PRICE[k]:p, rp=wavg(rows,k,accts,r=>r.rebPct)||0, cst=wavgCost(k,accts);
+    o.gross+=u*price; o.reb+=u*price*rp/100;
+    if(cst==null) o.costMissing=true; else o.cost+=u*cst;
+    const ir=rows.filter(r=>skuKey(r.sku)===k&&r.inst);
+    if(ir.length){ const ip=wavg(ir,k,accts,r=>r.instPrice)||0, ic=wavg(ir,k,accts,r=>r.instCost)||0; o.inst+=u*(ip-ic); o.instRev+=u*ip; o.instN+=u; } });
+  const lump=rows.filter(r=>r.rebAmt).sort(sortPrice).pop(); if(lump && o.units) o.reb+=lump.rebAmt;
+  o.net=o.gross-o.reb; o.hwm=o.net-o.cost; o.contrib=o.hwm+o.inst; o.asp=o.units? o.gross/o.units : 0;
+  return o; }
+
+function ProfitTab({user}){
+  usePrice(); usePipe(); useWeekly(); const uns=useUnsaved();
+  const role=user.role, channel=user.channel;
+  const [yr,setYr]=useState(PIPE_YEARS.includes(NEXT_M.yr)?NEXT_M.yr:CUR_YEAR);
+  const [basis,setBasis]=useState("acfc");
+  const [chF,setChF]=useState(role==="rep"?channel:"all");
+  const [view,setView]=useState("pl");
+  const [floor,setFloor]=useState(15);
+  const [costD,setCostD]=useState(null);
+  const inCh=ch=> role==="rep" ? ch===channel : (chF==="all"||ch===chF);
+  const fcFrom = +yr<CUR_YEAR ? 12 : +yr>CUR_YEAR ? 0 : CUR_MONTH;
+  const useAc = basis==="acfc" && fcFrom>0;
+  // units per deal: FCST (Live / Contract / Awarded), with actuals of its customers for past months
+  const cust=useAc? custFor(yr) : [];
+  const used=new Set(), lines=[];
+  pipeFor(yr).filter(d=>FC_STAGES.includes(d.stage) && inCh(d.ch)).forEach(d=>{
+    const acc=accountsOf(d.c,d.ch), f7=(d.m&&d.m.mx7)||[], fp=(d.m&&d.m.mxpro)||[];
+    const a7=Array(12).fill(0), ap=Array(12).fill(0);
+    cust.filter(r=>acc.some(([c,ch])=>c===r.c&&ch===r.ch)).forEach(r=>{ used.add(r.c+"||"+r.ch); const s=acProd(r); s.mx7.forEach((v,i)=>a7[i]+=v||0); s.mxpro.forEach((v,i)=>ap[i]+=v||0); });
+    let u7=0,up=0;
+    for(let i=0;i<12;i++){ if(useAc&&i<fcFrom){ u7+=a7[i]; up+=ap[i]; continue; }
+      const a=a7[i]+ap[i], f=(f7[i]||0)+(fp[i]||0);
+      if(useAc&&a>f){ u7+=a7[i]; up+=ap[i]; } else { u7+=f7[i]||0; up+=fp[i]||0; } }
+    lines.push({c:d.c,ch:d.ch,stage:d.stage,pl:dealPL(d.c,d.ch,{mx7:u7,mxpro:up},acc)}); });
+  // customers with sales this year that belong to no FCST deal
+  cust.filter(r=>inCh(r.ch)&&!used.has(r.c+"||"+r.ch)).forEach(r=>{ const s=acProd(r), u7=sum(s.mx7.slice(0,fcFrom)), up=sum(s.mxpro.slice(0,fcFrom));
+    if(u7+up>0) lines.push({c:r.c,ch:r.ch,stage:"(sales only)",pl:dealPL(r.c,r.ch,{mx7:u7,mxpro:up},[[r.c,r.ch]])}); });
+  const L=lines.filter(x=>x.pl.units>0).sort((a,b)=>b.pl.contrib-a.pl.contrib);
+  const T=L.reduce((t,x)=>{ ["units","gross","reb","net","cost","hwm","inst","instRev","contrib"].forEach(k=>t[k]+=x.pl[k]); return t; },{units:0,gross:0,reb:0,net:0,cost:0,hwm:0,inst:0,instRev:0,contrib:0});
+  const costMissing=L.some(x=>x.pl.costMissing);
+  const mPct=(a,b)=> b? Math.round(a/b*1000)/10 : 0;
+  const tile=(l,v,sub,col)=>h("div",{className:"tile"},h("div",{className:"tl"},l),h("div",{className:"tv tnum",style:col?{color:col}:null},v),sub?h("div",{className:"td"},sub):null);
+  const th=(t,r)=>h("th",{style:r?{textAlign:"right"}:null},t);
+  const td=(v,o)=>h("td",{className:"tnum",style:{textAlign:"right",...(o||{})}},v);
+  const maxC=Math.max(1,...L.map(x=>Math.abs(x.pl.contrib)));
+
+  const pl=h("div",null,
+    h("div",{className:"tiles",style:{marginBottom:14}},
+      tile("Units",T.units.toLocaleString(),"MX7 + MX Pro"),
+      tile("Gross HW revenue",gbpK(T.gross),"at contract / proposal price"),
+      tile("Rebates",gbpK(T.reb),mPct(T.reb,T.gross)+"% of gross"),
+      tile("Net HW revenue",gbpK(T.net)),
+      tile("HW margin",costMissing&&!T.cost?"—":gbpK(T.hwm),costMissing&&!T.cost?"enter landed cost (Cost tab)":mPct(T.hwm,T.net)+"% of net",T.hwm<0?"var(--bad)":null),
+      tile("Installation margin",gbpK(T.inst),T.instRev? mPct(T.inst,T.instRev)+"% of "+gbpK(T.instRev)+" install revenue":"no installation deals"),
+      tile("Contribution",costMissing&&!T.cost?"—":gbpK(T.contrib),"HW margin + installation")),
+    costMissing? h("div",{className:"card",style:{marginBottom:14,borderColor:"var(--warn)",padding:"10px 14px",fontSize:12.5}},
+      "Landed cost is missing for some products — their HW margin is not counted. Enter £/unit per SKU on the ",h("a",{onClick:()=>setView("cost"),style:{cursor:"pointer"}},"Cost tab"),"."):null,
+    h("div",{className:"card",style:{padding:0,overflow:"hidden"}},
+      h("div",{style:{padding:"13px 16px",display:"flex",justifyContent:"space-between",gap:10,flexWrap:"wrap"}},
+        h("div",null,h("h3",null,"Customer P&L — "+yr+(useAc?" (Actual to "+MONTHS[fcFrom-1].slice(0,3)+" + FCST)":" (FCST)")),
+          h("div",{className:"csub",style:{margin:0}},"Units from the FCST tab"+(useAc?" with actuals of each deal's customers for past months":"")+". Price: Contract, else latest proposal, else list. Installation margin assumes one install per unit sold.")),
+        h("label",{style:{fontSize:12,display:"flex",alignItems:"center",gap:6}},"Margin floor",
+          h("input",{type:"number",value:floor,onChange:e=>setFloor(+e.target.value||0),style:{...inp,width:60}}),"%")),
+      h("div",{className:"tbl-wrap"},h("table",null,
+        h("thead",null,h("tr",null,th("Customer"),th("Price"),th("Units",1),th("Avg £/unit",1),th("Gross £",1),th("Rebate £",1),th("Net £",1),th("HW cost £",1),th("HW margin",1),th("Install margin £",1),th("Contribution",1),th(""))),
+        h("tbody",null, L.length? L.map(x=>{ const p=x.pl, m=mPct(p.hwm,p.net), low=!p.costMissing&&m<floor;
+          return h("tr",{key:x.c+x.ch},
+            h("td",{style:{whiteSpace:"nowrap"}},h("b",null,x.c),h("div",{className:"muted",style:{fontSize:11}},x.ch+" · "+x.stage)),
+            h("td",null,p.src==="List"? h("span",{className:"badge"},"List") : KindBadge(p.src)),
+            td(p.units.toLocaleString()), td(fmtP(Math.round(p.asp))), td(gbpK(p.gross)), td(p.reb?gbpK(p.reb):"—"), td(gbpK(p.net)),
+            td(p.costMissing?"—":gbpK(p.cost)),
+            td(p.costMissing?"—":h("span",null,gbpK(p.hwm)," ",h("span",{style:{color:low?"var(--bad)":"var(--good)",fontWeight:700}},m+"%"))),
+            td(p.inst?gbpK(p.inst):"—"),
+            td(p.costMissing?"—":gbpK(p.contrib),{fontWeight:700}),
+            h("td",{style:{width:110}},p.costMissing?null:h("div",{style:{height:8,borderRadius:4,background:"var(--surface-2)"}},
+              h("div",{style:{width:Math.max(2,Math.abs(p.contrib)/maxC*100)+"%",height:8,borderRadius:4,background:p.contrib<0||low?"var(--bad)":"var(--azure)"}})))); })
+          : h("tr",null,h("td",{colSpan:12,className:"muted",style:{padding:18,textAlign:"center"}},"No units for "+yr+" in this filter.")),
+          L.length? h("tr",{className:"tot"},h("td",null,"Total"),h("td"),td(T.units.toLocaleString()),td(T.units?fmtP(Math.round(T.gross/T.units)):"—"),td(gbpK(T.gross)),td(gbpK(T.reb)),td(gbpK(T.net)),
+            td(gbpK(T.cost)),td(gbpK(T.hwm)+" "+mPct(T.hwm,T.net)+"%"),td(gbpK(T.inst)),td(gbpK(T.contrib)),h("td")) : null)))));
+
+  const skus=skuList();
+  const cd=costD||Object.fromEntries(skus.map(s=>[s,PRICEBOOK.cost[s]!=null?PRICEBOOK.cost[s]:""]));
+  const editCost=can("profit");
+  const saveCost=async()=>{ const rows=Object.entries(cd).filter(([,v])=>v!==""&&+v>0).map(([sku,v])=>({sku,cost:+v}));
+    const r=await saveToSheet("pricecost",{rows});
+    if(r.ok||r.kept){ PRICEBOOK.cost={}; rows.forEach(x=>PRICEBOOK.cost[x.sku]=x.cost); setCostD(null); clearUnsaved("price","cost"); bumpPrice(); }
+    if(r.ok) alert("Landed cost saved."); else alert(failMsg(r,"Landed cost")); };
+  const costView=h("div",{className:"card",style:{maxWidth:760}},
+    h("h3",null,"Landed cost per SKU"),
+    h("div",{className:"csub"},"£ per unit delivered to the UK warehouse (HQ transfer price + freight + duty + inbound). Used for HW margin in the Customer P&L."),
+    h("table",null,h("thead",null,h("tr",null,th("SKU"),th("List £",1),th("Landed cost £",1),th("Margin at list",1))),
+      h("tbody",null,skus.map(s=>{ const lp=listPriceOf(s), v=cd[s];
+        return h("tr",{key:s},h("td",null,s),td(fmtP(lp)),
+          h("td",{style:{textAlign:"right"}}, editCost? h("input",{type:"number",step:"0.01",value:v,"aria-label":"Landed cost "+s,
+            onChange:e=>{ setCostD({...cd,[s]:e.target.value}); markUnsaved("price","cost"); },style:{...inp,width:110,textAlign:"right"}}) : fmtP(v===""?null:v)),
+          td(v!==""&&lp? pct(lp-v,lp)+"%" : "—")); }))),
+    editCost? h("div",{style:{marginTop:12,display:"flex",gap:10}},
+      h("button",{className:"go",style:{width:"auto",padding:"9px 18px",fontSize:12.5,opacity:costD?1:.5},onClick:costD?saveCost:undefined},"Save landed cost"),
+      costD? h("button",{className:"btn",onClick:()=>{ setCostD(null); clearUnsaved("price","cost"); }},"Discard"):null) : null);
+
+  return h("div",null,
+    h("div",{className:"toolbar"},
+      h("div",{className:"seg"},[["pl","Customer P&L"],["cost","Cost"]].map(([k,n])=>h("button",{key:k,className:view===k?"on":"",onClick:()=>setView(k)},n))),
+      view==="pl"? h("div",{className:"seg"},PIPE_YEARS.map(y=>h("button",{key:y,className:yr===y?"on":"",onClick:()=>setYr(y)},String(y)))) : null,
+      view==="pl"&&fcFrom>0? h("div",{className:"seg"},h("button",{className:basis==="acfc"?"on":"",onClick:()=>setBasis("acfc")},"Actual + FCST"),h("button",{className:basis==="fc"?"on":"",onClick:()=>setBasis("fc")},"FCST")) : null,
+      view==="pl"&&role!=="rep"? h("select",{value:chF,onChange:e=>setChF(e.target.value)},h("option",{value:"all"},"All segments"),CHANNELS.map(c=>h("option",{key:c,value:c},c))) : null),
+    view==="pl"? pl : costView);
+}
+
 /* ============================== APP ============================== */
 const NAV=[
   {grp:"Overview"},
@@ -3481,8 +3830,10 @@ const NAV=[
   {id:"sales",ic:"≣",name:"Sales"},
   {id:"fcst",ic:"◔",name:"FCST"},
   {id:"pipeline",ic:"⇗",name:"Pipeline"},
+  {id:"price",ic:"£",name:"Price"},
   {id:"bp",ic:"◉",name:"Business plan (KPI)"},
   {id:"stock",ic:"▤",name:"Stock"},
+  {id:"profit",ic:"◒",name:"Profit center"},
   {grp:"Performance"},
   {id:"perf",ic:"◈",name:"Performance report"},
   {grp:"Settings"},
@@ -3496,6 +3847,8 @@ const TITLES={
   fcst:["FCST","Live / Contract / Awarded · annual by month · next month fixed after first weekend"],
   pipeline:["Pipeline","Stage by deal — Suspect to Live"],
   bp:["Business plan (KPI)","2027 plan by segment — versioned"],
+  price:["Price","Final proposal and contract price per customer and SKU · rebates · installation"],
+  profit:["Profit center","Customer P&L — contract price, rebates, landed cost, installation margin"],
   stock:["Stock","Production plan · ETD / ETA / delivery Korea → UK · GB and KR stock, linked to Sales"],
   perf:["Performance report","Per-rep monitoring"],
   access:["Access","Who can open the console, which pages they see and where they can enter numbers"],
@@ -3538,6 +3891,8 @@ function App(){
     : tab==="pipeline" ? h(PipelineTab,{user,year})
     : tab==="bp" ? h(BpTab,{user})
     : tab==="stock" ? h(StockTab,{user})
+    : tab==="price" ? h(PriceTab,{user})
+    : tab==="profit" ? h(ProfitTab,{user})
     : tab==="perf" ? h(PerfTab,{user,year})
     : tab==="insight" ? h(InsightTab,{user})
     : tab==="access" && user.manager ? h(AccessTab,{user})
@@ -3686,6 +4041,7 @@ function applyData(data){
 
   // --- Stock (Stock_ tabs) ---
   if(data.stock) applyStock(data.stock);
+  if(data.price) applyPrice(data.price);
 
   // --- Weekly actuals (Sales_Weekly tab → WEEKLY[year] rows) ---
   if(data.weekly && typeof data.weekly==="object"){

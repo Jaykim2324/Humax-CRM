@@ -186,6 +186,7 @@
   .stk-legend i{display:inline-block;width:14px;height:14px;border-radius:50%;margin-right:6px;vertical-align:-2px}
   table.stk-grid{font-size:12px} table.stk-grid th,table.stk-grid td{padding:5px 7px}
   table.stk-grid .stk-l1{position:sticky;left:0;min-width:150px;text-align:left;background:var(--surface);z-index:2}
+  table.stk-grid td.stk-m1,table.stk-grid th.stk-m1{border-left:2px solid var(--line-strong)}
   table.stk-grid .stk-l2{position:sticky;left:150px;min-width:90px;text-align:left;background:var(--surface);color:var(--muted);z-index:2}
   table.stk-grid thead .stk-l1,table.stk-grid thead .stk-l2{background:var(--indigo);color:#fff;z-index:3}
   table.stk-grid tr.stk-mth th{background:var(--surface-2);color:var(--ink);text-align:left;font-size:11px}
@@ -217,7 +218,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v6.4.3 · 2026-12-14"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.4.4 · 2026-12-14"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -2800,8 +2801,13 @@ function stockModel(W){
       const pk=k=>(STOCK.plan[s.sku+"|"+k+"|"+key]||0)+(fam?(STOCK.plan[fam+"|"+k+"|"+key]||0)*fs:0);
       const p=pk("prod"), a=pk("air"), v=pk("sea");
       const sl = i<W.NOW ? Math.round(((wkSales[s.product]||[])[i]||0)*sh) : Math.round(fcWeek(s.product,i)*sh);
+      // a count is the stock at the end of a past week; a count in this week (or later) is the opening of that week,
+      // so this week's production, ETD, delivery and sales still move it
+      const setCnt=c=>{ if(c.loc==="GB"){ gb=c.count; gbK=true; } else { kr=c.count; krK=true; } };
+      const cntHere=STOCK.counts.filter(c=>c.sku===s.sku&&W.idx(new Date(c.date+"T00:00:00"))===i).sort((x,y)=>x.date.localeCompare(y.date));
+      if(i>=W.NOW) cntHere.forEach(setCnt);
       kr+=p-a-v; tr+=a+v-r.del[i]; gb+=r.del[i]-sl;
-      STOCK.counts.forEach(c=>{ if(c.sku!==s.sku) return; const ci=W.idx(new Date(c.date+"T00:00:00")); if(ci===i){ if(c.loc==="GB"){ gb=c.count; gbK=true; } else { kr=c.count; krK=true; } } });
+      if(i<W.NOW) cntHere.forEach(setCnt);
       r.prod.push(p); r.air.push(a); r.sea.push(v); r.sales.push(sl); r.gb.push(gbK?gb:null); r.kr.push(krK?kr:null); r.tr.push(tr);
     }
     for(let i=0;i<STK_NW;i++){ const nx=r.sales.slice(i+1,i+9); const src=nx.length?nx:r.sales.slice(-1); const av=src.reduce((x,y)=>x+y,0)/Math.max(1,src.length); r.cov.push(r.gb[i]==null?99:av?r.gb[i]/av:99); }
@@ -2819,7 +2825,7 @@ function StockTab({user}){
   useStock(); useWeekly(); usePipe(); useUnsaved();
   const [sub,setSub]=useState("ov");
   const [skuSel,setSkuSel]=useState(null);
-  const [skuF,setSkuF]=useState("");
+  const [planFam,setPlanFam]=useState("MX7");
   const [draft,setDraft]=useState({});   // edited plan cells, key → qty
   const [saving,setSaving]=useState(false);
   const [paste,setPaste]=useState(null);
@@ -2850,7 +2856,7 @@ function StockTab({user}){
   const cfg=STOCK.cfg, LT=cfg, fmt=n=>n==null?"—":Math.round(n).toLocaleString("en-GB");
   const cls=i=>i===NOW?"stk-now":i<NOW?"stk-past":"";
   const last=NOW-1, dirty=Object.keys(draft).length;
-  const tabs=[["ov","Overview"],["wk","Weekly plan"],["sh","Shipments"],["pl","Production plan"]].concat(edit?[["ct","Stock count"],["set","Settings"]]:[]);
+  const tabs=[["ov","Overview"],["pl","Production plan"],["sh","Shipments"]].concat(edit?[["ct","Stock count"],["set","Settings"]]:[]);
   const setCell=(k,v)=>{ const q=Math.max(0,Math.round(+String(v).replace(/,/g,"")||0)); setDraft(d=>{ const n=Object.assign({},d); if(q===(saved[k]||0)) delete n[k]; else n[k]=q; return n; }); markUnsaved("stock","plan"); };
   const savePlan=async()=>{ setSaving(true);
     const rows=Object.entries(draft).map(([k,q])=>{ const [sku,kind,week]=k.split("|"); return {sku,kind,week,qty:q}; });
@@ -2923,7 +2929,6 @@ function StockTab({user}){
     return h("div",null,
       h("div",{className:"hl5",style:{marginBottom:14}}, show.map(i=>h("div",{key:i,className:"hlc"+(i===4&&outs.length?" stk-alert":"")},
         h("div",{className:"hk"},tiles[i][0]),h("div",{className:"hbig tnum",style:{fontSize:26}},tiles[i][1]),h("div",{className:"muted",style:{fontSize:12,marginTop:4}},tiles[i][2])))),
-      Warn(),
       h("div",{className:"card",style:{marginTop:14}},
         h("h3",null,"Stock by SKU"),
         h("div",{className:"csub"},"As of Sun "+dShort(sunOfMon(W.weeks[last]))+" (end of "+wkLblY(W.weeks[last])+")"+((()=>{ const d=SKUS.map(s=>M[s.sku].asCnt).filter(Boolean).sort().pop(); return d?" · counts entered this week (to "+dShort(new Date(d+"T00:00:00"))+") included":""; })())+" · forecast from "+wkLblY(W.weeks[NOW])+" · safety stock "+cfg.safety+" weeks"),
@@ -3008,32 +3013,37 @@ function StockTab({user}){
                 h("button",{className:"stk-btn sec",title:"Remove the booking — back to the lead-time estimate",onClick:()=>{ if(confirm("Remove the booking for "+x.key.replace("|"," ETD ")+"?")) saveBook({key:x.key},"Planned"); }},"×")))); }))))
     : h("div",{className:"muted"},"No shipments yet — enter ETD (by Air / by Vessel) in the Production plan."));
 
-  /* ---- production plan grid — per product (MX7, MX Pro), like the HQ / UK plan sheet ---- */
+  /* ---- production plan — one product at a time (MX7 / MX Pro), grouped like the HQ / UK plan sheet ---- */
   const Grid=()=>{
-    const fams=STK_FAMS.filter(f=>FM[f]);
+    const fams=STK_FAMS.filter(f=>FM[f]); const f=fams.includes(planFam)?planFam:fams[0]; if(!f) return null; const m=FM[f];
     const mc=[]; W.weeks.forEach(mon=>{ const s=sunOfMon(mon), key=s.getFullYear()*12+s.getMonth(); if(!mc.length||mc[mc.length-1].key!==key) mc.push({key,label:MONTHS[s.getMonth()]+" "+String(s.getFullYear()).slice(2),n:1}); else mc[mc.length-1].n++; });
+    const mcl=i=> (i>0&&isFirstWk(W,i)) ? " stk-m1" : "";
+    const C=i=>cls(i)+mcl(i);
     const dot=h("span",{className:"muted"},"·");
-    const inp=(f,kind)=>W.weeks.map((mon,i)=>{ const wk=wkKeyOf(mon), v=famVal(f,kind,wk), ch=[f,...famSkus(f)].some(x=>(x+"|"+kind+"|"+wk) in draft);
-      return h("td",{key:i,className:cls(i)}, edit&&i>=NOW ? h("input",{className:"stk-cell"+(ch?" ch":""),inputMode:"numeric",defaultValue:v||"",key:f+kind+wk+"|"+(v||0),"aria-label":kind+" "+f+" "+wkLbl(mon),
+    const inp=(kind)=>W.weeks.map((mon,i)=>{ const wk=wkKeyOf(mon), v=famVal(f,kind,wk), ch=[f,...famSkus(f)].some(x=>(x+"|"+kind+"|"+wk) in draft);
+      return h("td",{key:i,className:C(i)}, edit&&i>=NOW ? h("input",{className:"stk-cell"+(ch?" ch":""),inputMode:"numeric",defaultValue:v||"",key:f+kind+wk+"|"+(v||0),"aria-label":kind+" "+f+" "+wkLbl(mon),
+        onKeyDown:e=>{ if(e.key==="Enter") e.target.blur(); },
         onBlur:e=>{ if(String(e.target.value)!==String(v||"")) setFamCell(f,kind,wk,e.target.value); }}) : (v?fmt(v):dot)); });
-    const calc=(arr,st)=>arr.map((v,i)=>h("td",{key:i,className:cls(i)+" "+(v&&st&&st[i]?"stk-"+st[i]:"")}, v?fmt(v):dot));
-    const stockRow=(arr,f)=>arr.map((v,i)=>h("td",{key:i,className:cls(i)+" "+(v!=null&&v<0?"stk-neg":(f&&i>=NOW&&FM[f].cov[i]<cfg.safety?"stk-low":""))},h("b",null,fmt(v))));
-    const groups=[
-      ["FCST (month, 1st week)",false,f=>FM[f].fc.map((v,i)=>h("td",{key:i,className:cls(i)},v?fmt(v):dot))],
-      ["Actual sales",false,f=>FM[f].sales.map((v,i)=>h("td",{key:i,className:cls(i)},i<NOW&&v?fmt(v):dot))],
-      ["Production",true,f=>inp(f,"prod")],
-      ["Stock in Korea (KR)",false,f=>FM[f].kr.map((v,i)=>h("td",{key:i,className:cls(i)+" "+(v!=null&&v<0?"stk-neg":"")},fmt(v)))],
-      ["Shipment ETD — Vessel",true,f=>inp(f,"sea")],["Shipment ETD — Air",true,f=>inp(f,"air")],
-      ["UK ETA (port)",false,f=>calc(FM[f].eta,FM[f].etaSt)],["Delivery (our warehouse)",false,f=>calc(FM[f].del,FM[f].delSt)],
-      ["Stock in UK (GB)",false,f=>stockRow(FM[f].gb,f)],
-      ["GB weeks of cover",false,f=>FM[f].cov.map((v,i)=>h("td",{key:i,className:cls(i)+(v<0?" stk-neg":"")},v>=99?"—":v<=0?"0":v.toFixed(1)))]];
-    const shown=limited?groups.filter(g=>["FCST (month, 1st week)","Actual sales","Delivery (our warehouse)","Stock in UK (GB)","GB weeks of cover"].includes(g[0])):groups;
+    const vals=(arr,fn)=>arr.map((v,i)=>h("td",{key:i,className:C(i)+" "+(fn?fn(v,i):"")}, v?fmt(v):dot));
+    const stock=(arr,low)=>arr.map((v,i)=>h("td",{key:i,className:C(i)+" "+(v!=null&&v<0?"stk-neg":(low&&i>=NOW&&m.cov[i]<cfg.safety?"stk-low":""))},h("b",null,fmt(v))));
+    const row=(name,cells,isIn)=>h("tr",{key:name,className:isIn?"stk-inrow":""},h("td",{className:"stk-l1",style:{minWidth:200}},name+(isIn&&edit?" ✎":"")),cells);
+    const grp=t=>h("tr",{key:"g"+t,className:"stk-gs"},h("td",{className:"stk-l1",style:{fontWeight:700,color:"var(--ink)",background:"var(--surface-2)"}},t),W.weeks.map((_,i)=>h("td",{key:i,className:C(i),style:{background:"var(--surface-2)"}})));
+    const body=[].concat(
+      limited?[]:[grp("KR factory"),row("Production",inp("prod"),true),row("Shipment ETD — Vessel",inp("sea"),true),row("Shipment ETD — Air",inp("air"),true),
+        row("Stock in Korea (end of week)",m.kr.map((v,i)=>h("td",{key:i,className:C(i)+" "+(v!=null&&v<0?"stk-neg":"")},h("b",null,fmt(v))))),
+        grp("In transit"),row("At sea / in the air / at the port",vals(m.tr)),row("UK ETA (port)",vals(m.eta,(v,i)=>v&&m.etaSt[i]?"stk-"+m.etaSt[i]:""))],
+      [grp("UK warehouse"),row("Delivery (port + "+LT.port+" wk)",vals(m.del,(v,i)=>v&&m.delSt[i]?"stk-"+m.delSt[i]:"")),
+        row("FCST (month total, 1st week)",vals(m.fc)),
+        row("Actual sales",m.sales.map((v,i)=>h("td",{key:i,className:C(i)},i<NOW&&v?fmt(v):dot))),
+        row("Stock in UK (end of week)",stock(m.gb,true)),
+        row("GB weeks of cover",m.cov.map((v,i)=>h("td",{key:i,className:C(i)+(v<0?" stk-neg":"")},v>=99?"—":v<=0?"0":v.toFixed(1))))]);
     return h("div",null,
       h("div",{className:"card",style:{padding:"12px 0 8px"}},
         h("div",{style:{display:"flex",justifyContent:"space-between",gap:10,flexWrap:"wrap",alignItems:"center",padding:"0 16px 8px"}},
-          h("div",null,h("h3",null,"Production plan — MX7 and MX Pro"),
-            h("div",{className:"csub",style:{marginBottom:0}},(edit?"✎ rows are entered per product (Production, ETD); the rest is calculated. ":"")+"FCST = the month's quantity in its first week. Lead times: vessel ETD + "+LT.sea+" wks to the UK port, air + "+LT.air+" wk, then + "+LT.port+" wk to our warehouse. MX7 stock = all MX7 SKUs; EQ7 / EQ Pro only on the Overview.")),
+          h("div",null,h("h3",null,"Production plan — "+f),
+            h("div",{className:"csub",style:{marginBottom:0}},(edit?"✎ rows are entered; the rest is calculated straight away (Enter or click away). ":"")+"Vessel ETD + "+LT.sea+" wks = UK ETA, air + "+LT.air+" wk; delivery to our warehouse + "+LT.port+" wk. FCST = month total in its first week. "+(f==="MX7"?"MX7 = Socket + 5m + 7.5m; EQ7 / EQ Pro only on the Overview.":""))),
           h("div",{style:{display:"flex",gap:8,alignItems:"center",flexWrap:"wrap"}},
+            h("div",{className:"seg"},fams.map(x=>h("button",{key:x,className:x===f?"on":"",onClick:()=>setPlanFam(x)},x))),
             edit? h("button",{className:"stk-btn sec",onClick:()=>setPaste(paste===null?"":null)},"Paste from HQ Excel"):null,
             edit&&dirty? h("button",{className:"stk-btn sec",onClick:discard},"Discard"):null,
             edit? h("button",{className:"go",style:{width:"auto",padding:"8px 16px",fontSize:12.5,opacity:(!dirty||saving)?.55:1},disabled:!dirty||saving,onClick:savePlan},
@@ -3041,15 +3051,13 @@ function StockTab({user}){
         paste!==null? h("div",{style:{padding:"0 16px 10px"}},
           h("textarea",{className:"stk-paste",value:paste,onChange:e=>setPaste(e.target.value),placeholder:"Copy from the HQ sheet: the WK header row, then the Production / ETD (by Air) / ETD (by Vessel) rows with the product or SKU column (MX7 / MX Pro, or Socket, Cable 5m, Cable 7.5m)."}),
           h("div",{style:{display:"flex",gap:8,marginTop:6}},h("button",{className:"stk-btn",onClick:applyPaste},"Fill the grid"),h("button",{className:"stk-btn sec",onClick:()=>setPaste(null)},"Close"))) : null,
-        h("div",{className:"stk-scroll",ref:el=>{ if(el&&!el.__s){ const th=el.querySelector("th[data-now]"); if(th){ el.scrollLeft=Math.max(0,th.offsetLeft-260-4*58); el.__s=1; } } }},
+        h("div",{className:"stk-scroll",ref:el=>{ if(el&&!el.__s){ const th=el.querySelector("th[data-now]"); if(th){ el.scrollLeft=Math.max(0,th.offsetLeft-210-3*62); el.__s=1; } } }},
           h("table",{className:"stk-grid"},
             h("thead",null,
-              h("tr",{className:"stk-mth"},h("th",{className:"stk-l1"}),h("th",{className:"stk-l2"}),mc.map(m=>h("th",{key:m.key,colSpan:m.n},m.label))),
-              h("tr",null,h("th",{className:"stk-l1"},"Product"),h("th",{className:"stk-l2"},"Row"),W.weeks.map((mon,i)=>h("th",{key:i,className:cls(i),"data-now":i===NOW?1:undefined,title:"w/e "+dShort(sunOfMon(mon))},wkLbl(mon))))),
-            h("tbody",null, fams.map(fm=>shown.map(([name,isIn,f],j)=>h("tr",{key:fm+name,className:(j===0?"stk-gs ":"")+(isIn?"stk-inrow":"")},
-              h("td",{className:"stk-l1"},j===0?h("b",null,fm):""),h("td",{className:"stk-l2"},name+(isIn&&edit?" ✎":"")), f(fm))))))),
-        h("div",{className:"muted",style:{fontSize:12,padding:"8px 16px 0"}},"Bold ETA / Delivery = booked · grey italic = planned (lead-time estimate) · green = delivered · red = below zero · amber = below safety stock")),
-      Warn());
+              h("tr",{className:"stk-mth"},h("th",{className:"stk-l1"}),mc.map((x,k)=>h("th",{key:x.key,colSpan:x.n,className:k>0?"stk-m1":""},x.label))),
+              h("tr",null,h("th",{className:"stk-l1"},f),W.weeks.map((mon,i)=>h("th",{key:i,className:C(i),"data-now":i===NOW?1:undefined},wkLbl(mon),h("div",{style:{fontWeight:400,fontSize:10}},dShort(sunOfMon(mon))))))),
+            h("tbody",null,body))),
+        h("div",{className:"muted",style:{fontSize:12,padding:"8px 16px 0"}},"Bold ETA / Delivery = booked · grey italic = planned (lead-time estimate) · green = delivered · red = below zero · amber = below safety stock · dates = week ending (Sunday)")));
   };
 
   /* ---- stock count ---- */
@@ -3110,7 +3118,7 @@ function StockTab({user}){
       "GB stock is counted; KR factory stock has no count yet, so KR shows — . "+(edit?"Enter it in Stock count (KR factory) to see KR stock and the 'not enough in Korea' check.":"")) : null,
     STOCK.loaded && !STOCK.counts.length ? h("div",{className:"stk-warn",style:{marginBottom:12,background:"var(--warn-bg)",color:"var(--warn)"}},
       "No stock count yet, so every stock starts from 0. "+(edit?"Enter the current GB warehouse and KR factory stock in Stock count — they become the opening stock.":"Ask the person with Stock edit rights to enter the first stock count.")) : null,
-    sub==="ov"?Overview():sub==="wk"?Weekly():sub==="sh"?Ships():sub==="pl"?Grid():sub==="ct"?Count():Settings());
+    sub==="ov"?Overview():sub==="sh"?Ships():sub==="pl"?Grid():sub==="ct"?Count():Settings());
 }
 
 /* ============================== ACCESS (Manager only) ==============================

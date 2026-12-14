@@ -218,7 +218,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v6.4.5 · 2026-12-14"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.4.6 · 2026-12-14"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -2939,12 +2939,12 @@ function StockTab({user}){
           h("tbody",null, SKUS.map(s=>{ const m=M[s.sku], nd=S.filter(x=>x.lines[s.sku]&&x.del>=NOW).sort((a,b)=>a.del-b.del)[0];
             const av8=m.sales.slice(NOW,NOW+8).reduce((x,y)=>x+y,0)/8, cov=m.asGb==null?"—":av8?(m.asGb/av8).toFixed(1):"—";
             return limited ? h("tr",{key:s.sku},h("td",null,s.sku),h("td",null,fmt(m.asGb)),h("td",null,cov),h("td",null,nd?wkLblY(wkAt(nd.del))+" · "+fmt(nd.lines[s.sku]):"—"),h("td",null,status(m)))
-              : h("tr",{key:s.sku},h("td",null,s.sku),h("td",null,fmt(m.asKr)),h("td",null,fmt(m.tr[last])),h("td",null,h("b",null,fmt(m.asGb))),h("td",null,fmt((m.asKr||0)+(m.tr[last]||0)+(m.asGb||0))),h("td",null,cov),h("td",null,status(m))); })),
+              : h("tr",{key:s.sku},h("td",null,s.sku),h("td",null,fmt(m.asKr)),h("td",null,fmt(m.tr[last])),h("td",null,h("b",null,fmt(m.asGb))),h("td",null,fmt((m.asKr||0)+(m.tr[last]||0)+(m.asGb||0))),h("td",null,cov),h("td",null,status(m))); }),
           (()=>{ const t=k=>SKUS.reduce((a,s)=>a+((k==="tr"?M[s.sku].tr[last]:M[s.sku][k])||0),0), kr=t("asKr"), tr=t("tr"), gb=t("asGb");
             const av=SKUS.reduce((a,s)=>a+M[s.sku].sales.slice(NOW,NOW+8).reduce((x,y)=>x+y,0),0)/8, cov=av?(gb/av).toFixed(1):"—";
-            return h("tfoot",null, limited
-              ? h("tr",{className:"tot"},h("td",null,"Total"),h("td",null,fmt(gb)),h("td",null,cov),h("td"),h("td"))
-              : h("tr",{className:"tot"},h("td",null,"Total"),h("td",null,fmt(kr)),h("td",null,fmt(tr)),h("td",null,fmt(gb)),h("td",null,fmt(kr+tr+gb)),h("td",null,cov),h("td"))); })()))),
+            return limited
+              ? h("tr",{className:"tot",key:"tot"},h("td",null,"Total"),h("td",null,fmt(gb)),h("td",null,cov),h("td"),h("td"))
+              : h("tr",{className:"tot",key:"tot"},h("td",null,"Total"),h("td",null,fmt(kr)),h("td",null,fmt(tr)),h("td",null,fmt(gb)),h("td",null,fmt(kr+tr+gb)),h("td",null,cov),h("td")); })())))),
       h("div",{className:"stk-g2"},
         h("div",{className:"card"}, h("h3",null,"UK stock — next 14 weeks"), h("div",{className:"csub"},"Projected end-of-week UK stock (all SKUs) against the safety-stock line. Hover a bar for the number."),
           h("svg",{viewBox:"0 0 "+Wd+" "+Hd,width:"100%",role:"img","aria-label":"Projected GB stock by week"},

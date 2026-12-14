@@ -1,5 +1,8 @@
 /**
- * Code.gs — B2B Pipeline Console · complete Apps Script backend (v6.3.1 — Google sign-in, page-level access, Stock)
+ * Code.gs — Humax Sales Hub · complete Apps Script backend (v6.3.2 — Google sign-in, page-level access, Stock, deal product)
+ *
+ * NEW in v6.3.2 — Pipeline_<year> gets a last column "Product" (MX7 / MX Pro / MX7 + MX Pro), chosen per deal on the
+ *   Pipeline page. Older tabs without the column still load (the page then guesses the product from the quantities).
  *
  * NEW in v6.3.1 — run  importStockWk49  once: adds the EQ7 / EQ Pro SKUs and enters the "Total Stock" row of the
  *   WK49 2026 Weekly Sales Report (Stock Summary) as the GB stock count of Sun 6 Dec 2026. Running it again changes nothing.
@@ -64,7 +67,7 @@
  *                page columns: edit / view / empty · channel empty = all channels · role "manager" = full access + Access page
  *                (older rows with role admin / rep / viewer and empty page columns get that role's default pages)
  *  Change_Log    at | email | type | detail
- *  Pipeline_YYYY Customer | Segment | Stage | New | MX7 Jan…Dec | MX Pro Jan…Dec   (stage "Removed" = deleted deal)
+ *  Pipeline_YYYY Customer | Segment | Stage | New | MX7 Jan…Dec | MX Pro Jan…Dec | Product   (stage "Removed" = deleted deal)
  *  Sales_YYYY    Customer | Segment | BP Jan…Dec | FCST Jan…Dec | Actual Jan…Dec
  *  SKU_YYYY      Customer | Segment | SKU | Actual Jan…Dec
  *  Sales_Weekly  year | customer | segment | product | week_ending | units | saved_at | branch
@@ -386,13 +389,15 @@ function accessList_() {
 function pipeHeader_() {
   return ['Customer', 'Segment', 'Stage', 'New']
     .concat(MON.map(function (m) { return 'MX7 ' + m; }))
-    .concat(MON.map(function (m) { return 'MX Pro ' + m; }));
+    .concat(MON.map(function (m) { return 'MX Pro ' + m; }))
+    .concat(['Product']);
 }
 function readPipeline_(sh) {
   return rows_(sh).map(function (r) {
     return { c: String(pick_(r, ['customer', 'c'])).trim(), ch: String(pick_(r, ['segment', 'channel', 'ch'])).trim(),
       stage: String(pick_(r, ['stage'])).trim(), isNew: bool_(pick_(r, ['new', 'isnew'])),
-      m: { mx7: months_(r, ['MX7']), mxpro: months_(r, ['MX Pro', 'MXPro']) } };
+      m: { mx7: months_(r, ['MX7']), mxpro: months_(r, ['MX Pro', 'MXPro']) },
+      prod: String(pick_(r, ['product', 'prod'])).trim() };
   }).filter(function (d) { return d.c && d.ch; });
 }
 function salesHeader_() {
@@ -488,7 +493,8 @@ function savePipeline_(yr, rows, me) {
   }
   var data = list.map(function (d) {
     var m = d.m || {};
-    return [d.c, d.ch, d.stage || '', d.isNew ? 'TRUE' : ''].concat(m12_(m.mx7)).concat(m12_(m.mxpro));
+    var prod = ['MX7', 'MX Pro', 'MX7 + MX Pro'].indexOf(d.prod) >= 0 ? d.prod : '';
+    return [d.c, d.ch, d.stage || '', d.isNew ? 'TRUE' : ''].concat(m12_(m.mx7)).concat(m12_(m.mxpro)).concat([prod]);
   });
   replaceTab_('Pipeline_' + yr, pipeHeader_(), data);
   return { ok: true, saved: data.length, keptOtherChannels: kept };

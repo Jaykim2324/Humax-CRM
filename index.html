@@ -217,7 +217,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v6.3.12 · 2026-12-09"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.3.13 · 2026-12-14"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -411,7 +411,7 @@ function applyPending(){
       if(i>=0){ if(u) L[i].units=u; else L.splice(i,1); } else if(u) L.push({c:r.c,ch:r.ch,b:rb,product:r.product,we:r.we,units:u});
       w=true; });
     if(e.type==="pipeline" && Array.isArray(e.payload.rows)){
-      PIPE_BY_YEAR[String(e.payload.year)] = takePipeRows(e.payload.year, e.payload.rows, d=>({c:d.c,ch:d.ch,stage:normStage(d.stage),isNew:!!d.isNew,
+      PIPE_BY_YEAR[String(e.payload.year)] = takePipeRows(e.payload.year, e.payload.rows, d=>({c:d.c,ch:d.ch,stage:normStage(d.stage),isNew:!!d.isNew,prod:d.prod||"",
         m:{mx7:((d.m&&d.m.mx7)||Array(12).fill(0)).slice(), mxpro:((d.m&&d.m.mxpro)||Array(12).fill(0)).slice()}}));
       pp=true; }
     if(e.type==="bp" && applyBpYear(e.payload.year, e.payload.versions)) bumpBpv();
@@ -615,8 +615,18 @@ Object.entries(SEED_PIPE).forEach(([yr,rows])=>{ PIPE_BY_YEAR[yr]=rows.map(d=>({
 const PIPE_REMOVED = {};
 const pkeyOf = d => d.c+"||"+d.ch;
 function removedFor(yr){ yr=String(yr); if(!PIPE_REMOVED[yr]) PIPE_REMOVED[yr]=new Set(); return PIPE_REMOVED[yr]; }
+/* A deal's product: MX7, MX Pro or both. Set on the Pipeline page (Sheet column "Product");
+   when not set yet it is guessed from the name ("· MX Pro") and the FCST quantities. */
+const DEAL_PRODS=["MX7","MX Pro","MX7 + MX Pro"];
+function dealProd(d){
+  if(DEAL_PRODS.includes(d.prod)) return d.prod;
+  const has=k=>((d.m&&d.m[k])||[]).some(v=>v);
+  if(has("mx7")&&has("mxpro")) return "MX7 + MX Pro";
+  if(has("mxpro") || /MX ?Pro/i.test(d.c)) return "MX Pro";
+  return "MX7"; }
+const prodHas=(d,p)=> p==="All" || dealProd(d)===p || dealProd(d)==="MX7 + MX Pro" || ((d.m&&d.m[PKEY[p]])||[]).some(v=>v);
 function pipeRows(yr){
-  const rows=pipeFor(yr).map(d=>({c:d.c,ch:d.ch,stage:d.stage,isNew:d.isNew,m:d.m}));
+  const rows=pipeFor(yr).map(d=>({c:d.c,ch:d.ch,stage:d.stage,isNew:d.isNew,prod:dealProd(d),m:d.m}));
   removedFor(yr).forEach(k=>{ const [c,ch]=k.split("||"); if(!rows.some(r=>pkeyOf(r)===k)) rows.push({c,ch,stage:"Removed",isNew:false,m:{mx7:Array(12).fill(0),mxpro:Array(12).fill(0)}}); });
   return rows; }
 // split Sheet / kept rows into live deals and removal markers
@@ -675,6 +685,8 @@ function splitRetailDeals(){
         RETAIL_SPLIT.forEach(([n])=>{ if(!L.some(d=>d.c===n&&d.ch==="Retail")){ L.push({c:n,ch:"Retail",stage:"Live",isNew:false,m:{mx7:Array(12).fill(0),mxpro:Array(12).fill(0)}}); add=true; } });
         if(add) SPLIT_PENDING.add(yr); }
       return; }
+    // already split before (the Sheet has the three rows; the built-in seed row came back on load): just drop it
+    if(RETAIL_SPLIT.every(([n])=>L.some(d=>d.c===n&&d.ch==="Retail"))){ L.splice(i,1); return; }
     SPLIT_PENDING.add(yr);
     const old=L[i], z=()=>Array(12).fill(0);
     if(+yr<=2026){ if(!L.some(d=>d.c==="Stearn"&&d.ch==="Retail")) old.c="Stearn"; else L.splice(i,1);
@@ -1730,9 +1742,10 @@ function PipelineTab({user,year}){
   const pipe=usePipe(pyear);
   const [chFilter,setChFilter]=useState(role==="rep"?channel:"all");
   const [stageFilter,setStageFilter]=useState("all");
+  const [prodFilter,setProdFilter]=useState("All");
   const uns=useUnsaved();
   const setDirty=()=>markUnsaved("pipeline",pyear);
-  const scoped=pipe.filter(d=> role==="rep" ? d.ch===channel : (chFilter==="all"||d.ch===chFilter));
+  const scoped=pipe.filter(d=> (role==="rep" ? d.ch===channel : (chFilter==="all"||d.ch===chFilter)) && prodHas(d,prodFilter));
   const segs = role==="rep" ? [channel] : (chFilter==="all"? CHANNELS : [chFilter]);
   const cell=(seg,st)=> new Set(scoped.filter(d=>d.ch===seg&&d.stage===st).map(d=>d.c)).size;
   const colTot=(st)=> new Set(scoped.filter(d=>segs.includes(d.ch)&&d.stage===st).map(d=>d.c)).size;
@@ -1758,6 +1771,16 @@ function PipelineTab({user,year}){
                       : failMsg(bad[0].r,"Pipeline "+bad.map(b=>b.y).join(" & "))+(ok.length?"\n\nSaved OK: Pipeline_"+ok.join(", "):""));
   };
   const setDealStage=(d,v)=>{ sameDealAllYears(pkeyOf(d)).forEach(({y,d:x})=>{ x.stage=v; markUnsaved("pipeline",y); }); d.stage=v; bumpPipe(); };
+  // product: same deal in every year. Going to a single product moves FCST quantities of the other one across.
+  const setDealProd=(d,v)=>{
+    const hits=sameDealAllYears(pkeyOf(d));
+    const other= v==="MX7"?"mxpro" : v==="MX Pro"?"mx7" : null, into= v==="MX7"?"mx7":"mxpro";
+    const moving= other? hits.reduce((a,{d:x})=>a+sum((x.m&&x.m[other])||[]),0) : 0;
+    if(moving && !confirm(d.c+": "+moving.toLocaleString()+" FCST units are entered as "+(other==="mx7"?"MX7":"MX Pro")+".\n\nMove them to "+v+"?")) return;
+    hits.forEach(({y,d:x})=>{ x.prod=v;
+      if(other && x.m){ const z=Array(12).fill(0), a=x.m[other]||z, b=x.m[into]||z; x.m[into]=b.map((q,i)=>(q||0)+(a[i]||0)); x.m[other]=z.slice(); }
+      markUnsaved("pipeline",y); });
+    d.prod=v; bumpPipe(); };
   const setDealChan=(d,v)=>{ sameDealAllYears(pkeyOf(d)).forEach(({y,d:x})=>{ x.ch=v; markUnsaved("pipeline",y); }); d.ch=v; bumpPipe(); };
   const removeDeal=(d)=>{
     const key=pkeyOf(d), hits=sameDealAllYears(key);
@@ -1771,16 +1794,16 @@ function PipelineTab({user,year}){
   };
 
   const [showAdd,setShowAdd]=useState(false);
-  const [nc,setNc]=useState({c:"",ch:role==="rep"?channel:(chFilter!=="all"?chFilter:CHANNELS[0]),stage:"Suspect",isNew:true});
+  const [nc,setNc]=useState({c:"",ch:role==="rep"?channel:(chFilter!=="all"?chFilter:CHANNELS[0]),stage:"Suspect",isNew:true,prod:"MX7"});
   const addDeal=()=>{
     const name=nc.c.trim();
     if(!name){ alert("Enter a customer name."); return; }
     if(pipe.some(d=>d.c.toLowerCase()===name.toLowerCase() && d.ch===nc.ch)){ alert("A deal for \""+name+"\" already exists in "+nc.ch+"."); return; }
-    pipe.push({c:name, ch:nc.ch, stage:nc.stage, isNew:nc.isNew, m:{mx7:Array(12).fill(0), mxpro:Array(12).fill(0)}});
+    pipe.push({c:name, ch:nc.ch, stage:nc.stage, isNew:nc.isNew, prod:nc.prod||"MX7", m:{mx7:Array(12).fill(0), mxpro:Array(12).fill(0)}});
     // re-adding a deleted deal lifts the removal in every year (each year's tab then drops its "Removed" row)
     PIPE_YEARS.forEach(y=>{ if(removedFor(y).delete(name+"||"+nc.ch)) markUnsaved("pipeline",y); });
     setDirty(); bumpPipe();
-    setNc({c:"",ch:nc.ch,stage:nc.stage,isNew:true}); setShowAdd(false);
+    setNc({c:"",ch:nc.ch,stage:nc.stage,isNew:true,prod:nc.prod}); setShowAdd(false);
     if(stageFilter!=="all" && stageFilter!==nc.stage) setStageFilter("all");
   };
   const selStyle={padding:"5px 8px",fontSize:12.5};
@@ -1795,7 +1818,10 @@ function PipelineTab({user,year}){
       h("select",{value:stageFilter,onChange:e=>setStageFilter(e.target.value)},
         h("option",{value:"all"},"All stages"),
         STAGES.map(s=>h("option",{key:s,value:s}, s))),
-      h("span",{className:"muted",style:{fontSize:12}}, scoped.length+" deals · "+scopeLabel),
+      h("select",{value:prodFilter,onChange:e=>setProdFilter(e.target.value),"aria-label":"Product filter"},
+        h("option",{value:"All"},"All products"),
+        ["MX7","MX Pro"].map(p=>h("option",{key:p,value:p}, p))),
+      h("span",{className:"muted",style:{fontSize:12}}, scoped.length+" deals · "+scopeLabel+(prodFilter!=="All"?" · "+prodFilter:"")),
       !can("pipeline")? h("span",{className:"badge",style:{marginLeft:"auto"}},"View only") :
       h("div",{style:{marginLeft:"auto",display:"flex",gap:10,alignItems:"center"}},
         h("button",{className:"go",style:{width:"auto",padding:"9px 16px",fontSize:12.5,background:showAdd?"var(--muted)":"var(--azure)"},
@@ -1818,6 +1844,10 @@ function PipelineTab({user,year}){
           h("div",{className:"flbl"},"Channel / segment"),
           h("select",{value:nc.ch,onChange:e=>setNc({...nc,ch:e.target.value}),style:{width:"100%"}},
             CHANNELS.map(c=>h("option",{key:c,value:c}, c)))) : null,
+        h("div",{style:{flex:"1 1 150px"}},
+          h("div",{className:"flbl"},"Product"),
+          h("select",{value:nc.prod,onChange:e=>setNc({...nc,prod:e.target.value}),style:{width:"100%"}},
+            DEAL_PRODS.map(p=>h("option",{key:p,value:p}, p)))),
         h("div",{style:{flex:"1 1 150px"}},
           h("div",{className:"flbl"},"Stage"),
           h("select",{value:nc.stage,onChange:e=>setNc({...nc,stage:e.target.value}),style:{width:"100%"}},
@@ -1863,6 +1893,7 @@ function PipelineTab({user,year}){
           h("thead",null,h("tr",null,
             h("th",null,"Customer"),
             h("th",null,"Segment"),
+            h("th",null,"Product"),
             h("th",null,"Stage"),
             h("th",null,"FCST"),
             h("th",{style:{textAlign:"right"}},pyear+" FCST units"),
@@ -1876,6 +1907,10 @@ function PipelineTab({user,year}){
                   ? h("select",{value:d.ch,onChange:e=>setDealChan(d,e.target.value),style:selStyle,"aria-label":"Segment for "+d.c},
                       CHANNELS.map(c=>h("option",{key:c,value:c}, c)))
                   : d.ch),
+                h("td",null, can("pipeline")
+                  ? h("select",{value:dealProd(d),onChange:e=>setDealProd(d,e.target.value),style:selStyle,"aria-label":"Product for "+d.c},
+                      DEAL_PRODS.map(p=>h("option",{key:p,value:p}, p)))
+                  : dealProd(d)),
                 h("td",{style:{whiteSpace:"nowrap"}},
                   h("span",{style:{display:"inline-block",width:8,height:8,borderRadius:"50%",background:STAGE_COLOR[d.stage]||"#9aa7b8",marginRight:6}}),
                   !can("pipeline")? d.stage : h("select",{value:d.stage,onChange:e=>setDealStage(d,e.target.value),style:selStyle,"aria-label":"Stage for "+d.c},
@@ -1886,11 +1921,11 @@ function PipelineTab({user,year}){
                 h("td",{style:{textAlign:"center"}}, !can("pipeline")? null :
                   h("button",{onClick:()=>removeDeal(d),title:"Delete "+d.c,"aria-label":"Delete "+d.c,
                     style:{border:"1px solid var(--line-strong)",background:"var(--surface)",color:"var(--muted)",borderRadius:5,width:22,height:22,lineHeight:"18px",padding:0,cursor:"pointer",fontSize:13}},"×")));
-            }) : h("tr",null,h("td",{colSpan:6,style:{padding:"18px",textAlign:"center",color:"var(--muted)"}},"No deals at this stage."))
+            }) : h("tr",null,h("td",{colSpan:7,style:{padding:"18px",textAlign:"center",color:"var(--muted)"}},"No deals at this stage."))
           )))
     ),
     h("div",{className:"muted",style:{fontSize:11.5,marginTop:12,lineHeight:1.6}},
-      "Pipeline tracks stage only: Suspect → Prospect → RFP → Proposal → Awarded → Contract → Live. "+
+      "Product (MX7 / MX Pro / both) decides which FCST product view the deal is listed under. Pipeline tracks stage: Suspect → Prospect → RFP → Proposal → Awarded → Contract → Live. "+
       "Deals at Awarded, Contract or Live are listed in the FCST tab, where their quantities are entered and next month is fixed.")
   );
 }
@@ -1927,13 +1962,13 @@ function FcstTab({user,year}){
     if(!v && !FC_FROM_DM(NEXT_M.yr)){ const r2=await takeFcstSnapshot(NEXT_M.yr, NEXT_M.mi, "re-locked"); if(!r2.ok && res.ok) alert(failMsg(r2,"Fixed FCST snapshot · "+nmKey)); }
   };
   const editable = prod!=="All" && can("fcst");
-  const inScope=(d)=> FC_STAGES.includes(d.stage) && (role==="rep" ? d.ch===channel : (chFilter==="all"||d.ch===chFilter));
+  const inScope=(d)=> FC_STAGES.includes(d.stage) && (role==="rep" ? d.ch===channel : (chFilter==="all"||d.ch===chFilter)) && prodHas(d,prod);
   // rows for a year: that year's Live/Contract/Awarded deals, plus this year's ones not yet in that year's list
   // (e.g. in December, Jan entries for next year). A carried-over row is written into that year's list on first entry.
   const rowsFor=(yr)=>{ const own=pipeFor(yr).filter(inScope); const seen=new Set(own.map(d=>d.c+"||"+d.ch));
     const gone=removedFor(yr);
     const carry=String(yr)===String(CUR_YEAR)?[]:pipeFor(CUR_YEAR).filter(d=>inScope(d)&&!seen.has(d.c+"||"+d.ch)&&!gone.has(d.c+"||"+d.ch))
-      .map(d=>({c:d.c,ch:d.ch,stage:d.stage,isNew:d.isNew,m:{mx7:Array(12).fill(0),mxpro:Array(12).fill(0)},carry:true}));
+      .map(d=>({c:d.c,ch:d.ch,stage:d.stage,isNew:d.isNew,prod:d.prod||"",m:{mx7:Array(12).fill(0),mxpro:Array(12).fill(0)},carry:true}));
     return own.concat(carry).sort((a,b)=>FC_STAGES.indexOf(a.stage)-FC_STAGES.indexOf(b.stage)||a.c.localeCompare(b.c)); };
   const rows=rowsFor(fyear);
   // month status for (year, month index)
@@ -3588,7 +3623,7 @@ function applyData(data){
   }
 
   // --- Pipeline, per year (each deal has m:{mx7:[12],mxpro:[12]}) ---
-  const toDeal=d=>({c:d.c,ch:d.ch,stage:normStage(d.stage),isNew:!!d.isNew,
+  const toDeal=d=>({c:d.c,ch:d.ch,stage:normStage(d.stage),isNew:!!d.isNew,prod:d.prod||"",
     m:{mx7:(d.m&&d.m.mx7)||Array(12).fill(0), mxpro:(d.m&&d.m.mxpro)||Array(12).fill(0)}});
   if(data.pipeline && !Array.isArray(data.pipeline) && typeof data.pipeline==="object"){
     // new shape: { "2026":[rows], "2027":[rows] }
@@ -3602,6 +3637,7 @@ function applyData(data){
       const have=new Set(list.map(d=>d.c+"||"+d.ch)); removedFor(yr).forEach(k=>have.add(k));
       (SEED_PIPE[yr]||[]).forEach(d=>{ if(!have.has(d.c+"||"+d.ch)) list.push(toDeal(d)); });
       PIPE_BY_YEAR[yr]=list;
+      try{ SPLIT_PENDING.delete(String(yr)); }catch(e){} // the Sheet decides again whether the Retail split is still to save
     });
     bumpPipe();
   } else if(Array.isArray(data.pipeline) && data.pipeline.length && !data.pipeline.every(r=>DEMO_PIPE_NAMES.has(r.c))){

@@ -220,7 +220,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v6.8.3 · 2026-12-15"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.8.4 · 2026-12-15"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -3827,7 +3827,7 @@ function PriceTab({user,view:fv}){
     dl.push({c:r.c,ch:r.ch,stage:SELLING_KINDS.includes(kd)?"Live":kd==="Awarded"?"Awarded":"Proposal",prod:"MX7",noDeal:true}); });
   const deals=dl.filter(d=>inCh(d.ch) && (stF==="all" || (stF==="quoted" ? PRICE_STAGES.includes(d.stage) : d.stage===stF))
       && (!q || d.c.toLowerCase().includes(q.toLowerCase())))
-    .sort((a,b)=>a.c.localeCompare(b.c,"en",{sensitivity:"base"})||a.ch.localeCompare(b.ch));
+    .sort((a,b)=>STAGES.indexOf(a.stage)-STAGES.indexOf(b.stage)||a.c.localeCompare(b.c));
   const cur=currentPrices();
   const curOf=d=>cur.filter(r=>r.c===d.c&&r.ch===d.ch).sort((a,b)=>(listPriceOf(a.sku)||0)-(listPriceOf(b.sku)||0)||a.sku.localeCompare(b.sku)); // Socket, 5m, 7.5m
   const hasContract=d=>PRICEBOOK.rows.some(r=>r.c===d.c&&r.ch===d.ch&&SELLING_KINDS.includes(r.kind));

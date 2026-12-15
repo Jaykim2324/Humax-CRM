@@ -220,7 +220,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v6.7.2 · 2026-12-15"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.7.3 · 2026-12-15"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -1773,66 +1773,59 @@ const STAGES=["Live","Contract","Awarded","Proposal","RFP","Prospect","Suspect"]
 const FC_STAGES=["Live","Contract","Awarded","Proposal","RFP"]; // Proposal and RFP added Dec 2026
 const STAGE_COLOR={Live:"var(--good)",Contract:"#0f766e",Awarded:"var(--azure)",Proposal:"#2f6fb0",RFP:"#6b5fb5",Prospect:"#6ba3d6",Suspect:"#9aa7b8"};
 const PIPE_YEARS=[2026,2027];
-/* Pipeline overview: stage funnel (customers + FCST units), segment × stage stacked bars, the year's FCST total
-   (committed vs open) and the top 5 customers by FCST. Units follow the product filter. */
-function PipeOverview({scoped,segs,pyear,prodFilter,scopeLabel}){
+/* Pipeline overview — four equal panels: Live FCST · by stage · by segment · top 5 customers by FCST.
+   Units follow the product filter. */
+function PipeOverview({scoped,segs,pyear,prodFilter}){
   const ks = prodFilter==="MX7"?["mx7"] : prodFilter==="MX Pro"?["mxpro"] : ["mx7","mxpro"];
   const un=d=> ks.reduce((a,k)=>a+sum((d.m&&d.m[k])||[]),0);
   const inSeg=scoped.filter(d=>segs.includes(d.ch));
   const custN=L=> new Set(L.map(d=>d.c)).size;
   const st=STAGES.map(s=>{ const L=inSeg.filter(d=>d.stage===s); return {s,n:custN(L),u:L.reduce((a,d)=>a+un(d),0)}; });
   const maxU=Math.max(1,...st.map(x=>x.u)), maxN=Math.max(1,...st.map(x=>x.n));
+  const live=inSeg.filter(d=>d.stage==="Live");
+  const lu=live.reduce((a,d)=>a+un(d),0), l7=ks.includes("mx7")?live.reduce((a,d)=>a+sum(d.m.mx7||[]),0):0, lp=ks.includes("mxpro")?live.reduce((a,d)=>a+sum(d.m.mxpro||[]),0):0;
   const fc=inSeg.filter(d=>FC_STAGES.includes(d.stage));
-  const tot=fc.reduce((a,d)=>a+un(d),0), t7=fc.reduce((a,d)=>a+sum(d.m.mx7||[]),0), tp=fc.reduce((a,d)=>a+sum(d.m.mxpro||[]),0);
-  const commit=fc.filter(d=>["Live","Contract","Awarded"].includes(d.stage)).reduce((a,d)=>a+un(d),0), open=tot-commit;
   const byC={}; fc.forEach(d=>{ byC[d.c]=byC[d.c]||{c:d.c,ch:d.ch,stage:d.stage,u:0}; byC[d.c].u+=un(d); });
-  const top=Object.values(byC).sort((a,b)=>b.u-a.u).slice(0,5), topMax=Math.max(1,...top.map(x=>x.u));
-  const years=PIPE_YEARS.map(y=>{ const f=fcByProduct(y); return {y,u:ks.reduce((a,k)=>a+sum(f[k]||[]),0)}; });
-  const bar=(w,col,h_=10)=>h("div",{style:{height:h_,borderRadius:3,background:"var(--surface-2)",flex:1,minWidth:60}},h("div",{style:{width:Math.max(w>0?1.5:0,w)+"%",height:h_,borderRadius:3,background:col}}));
-  const lbl={fontSize:12.5,whiteSpace:"nowrap"};
+  const top=Object.values(byC).sort((a,b)=>b.u-a.u).slice(0,5), topMax=Math.max(1,...top.map(x=>x.u)), fcTot=fc.reduce((a,d)=>a+un(d),0);
+  const bar=(w,col,h_=10)=>h("div",{style:{height:h_,borderRadius:3,background:"var(--surface-2)",flex:1,minWidth:40}},h("div",{style:{width:Math.max(w>0?1.5:0,w)+"%",height:h_,borderRadius:3,background:col}}));
+  const lbl={fontSize:12.5,whiteSpace:"nowrap"}, num={fontSize:12.5,textAlign:"right"};
+  const box=(title,...kids)=>h("div",{style:{border:"1px solid var(--line)",borderRadius:10,padding:"12px 14px",minWidth:0,display:"flex",flexDirection:"column"}},h("div",{className:"flbl"},title),...kids);
+  const colHead=(a,b)=>h("div",{style:{display:"grid",gridTemplateColumns:"86px 1fr 46px 60px",gap:10,fontSize:10.5,color:"var(--muted)",textTransform:"uppercase",letterSpacing:".04em"}},
+    h("span"),h("span"),h("span",{style:{textAlign:"right"}},a),h("span",{style:{textAlign:"right"}},b));
   return h("div",{className:"card",style:{marginBottom:14}},
-    h("div",{style:{display:"flex",justifyContent:"space-between",gap:10,flexWrap:"wrap",alignItems:"baseline"}},
-      h("h3",null,"Pipeline overview — "+pyear),
-      h("div",{className:"csub",style:{margin:0}},scopeLabel+" · "+(prodFilter==="All"?"MX7 + MX Pro":prodFilter)+" units · Live, Contract, Awarded, Proposal and RFP go to FCST")),
-    h("div",{style:{display:"grid",gridTemplateColumns:"minmax(320px,1.25fr) minmax(280px,1fr)",gap:22,marginTop:12}},
-      // left: funnel + segment mix
-      h("div",null,
-        h("div",{className:"flbl"},"By stage — customers and "+pyear+" FCST units"),
+    h("h3",{style:{marginBottom:12}},"Pipeline overview — "+pyear),
+    h("div",{style:{display:"grid",gridTemplateColumns:"1fr 1fr",gridAutoRows:"1fr",gap:14}},
+      box(pyear+" Live FCST",
+        h("div",{style:{display:"flex",alignItems:"baseline",gap:8,marginTop:6}},h("div",{className:"tnum",style:{fontSize:34,fontWeight:800}},lu.toLocaleString()),h("span",{className:"muted"},"units")),
+        h("div",{style:{display:"flex",gap:22,marginTop:10}},
+          ks.includes("mx7")? h("div",null,h("div",{className:"muted",style:{fontSize:12}},"MX7"),h("div",{className:"tnum",style:{fontSize:18,fontWeight:700}},l7.toLocaleString())):null,
+          ks.includes("mxpro")? h("div",null,h("div",{className:"muted",style:{fontSize:12}},"MX Pro"),h("div",{className:"tnum",style:{fontSize:18,fontWeight:700}},lp.toLocaleString())):null,
+          h("div",null,h("div",{className:"muted",style:{fontSize:12}},"Live customers"),h("div",{className:"tnum",style:{fontSize:18,fontWeight:700}},custN(live))))),
+      box("By stage",
+        colHead("Cust.","Units"),
         st.map(x=>{ const inFc=FC_STAGES.includes(x.s);
-          return h("div",{key:x.s,style:{display:"grid",gridTemplateColumns:"86px 1fr 128px",gap:10,alignItems:"center",margin:"7px 0",opacity:x.n?1:.45},
-              title:x.s+": "+x.n+" customers · "+x.u.toLocaleString()+" units"},
+          return h("div",{key:x.s,style:{display:"grid",gridTemplateColumns:"86px 1fr 46px 60px",gap:10,alignItems:"center",margin:"5px 0",opacity:x.n?1:.45}},
             h("div",{style:{...lbl,fontWeight:600,color:STAGE_COLOR[x.s]||"var(--ink)"}},x.s),
-            bar(inFc?x.u/maxU*100:x.n/maxN*100, inFc?(STAGE_COLOR[x.s]||"var(--azure)"):"var(--line-strong)",14),
-            h("div",{className:"tnum",style:{...lbl,textAlign:"right"}},h("b",null,x.n)," cust",inFc?h("span",{className:"muted"}," · "+x.u.toLocaleString()+" u"):null)); }),
-        h("div",{className:"flbl",style:{marginTop:16}},"By segment — customers per stage"),
+            bar(inFc?x.u/maxU*100:x.n/maxN*100, inFc?(STAGE_COLOR[x.s]||"var(--azure)"):"var(--line-strong)",12),
+            h("div",{className:"tnum",style:{...num,fontWeight:700}},x.n),
+            h("div",{className:"tnum",style:num},inFc?x.u.toLocaleString():"–")); })),
+      box("By segment — customers per stage",
         segs.filter(sg=>inSeg.some(d=>d.ch===sg)).map(sg=>{ const L=inSeg.filter(d=>d.ch===sg), n=custN(L);
-          return h("div",{key:sg,style:{display:"grid",gridTemplateColumns:"120px 1fr 34px",gap:10,alignItems:"center",margin:"7px 0"}},
+          return h("div",{key:sg,style:{display:"grid",gridTemplateColumns:"116px 1fr 30px",gap:10,alignItems:"center",margin:"6px 0"}},
             h("div",{style:lbl},sg),
             h("div",{style:{display:"flex",height:16,borderRadius:4,overflow:"hidden",background:"var(--surface-2)"}},
               STAGES.map(s=>{ const c=custN(L.filter(d=>d.stage===s)); return c? h("div",{key:s,title:sg+" · "+s+": "+c,
                 style:{width:(c/n*100)+"%",background:STAGE_COLOR[s]||"#9aa7b8",color:"#fff",fontSize:10,fontWeight:700,textAlign:"center",lineHeight:"16px",overflow:"hidden"}},c) : null; })),
-            h("div",{className:"tnum",style:{...lbl,textAlign:"right",fontWeight:700}},n)); }),
-        h("div",{style:{display:"flex",flexWrap:"wrap",gap:"4px 12px",marginTop:8,fontSize:11}},
+            h("div",{className:"tnum",style:{...num,fontWeight:700}},n)); }),
+        h("div",{style:{display:"flex",flexWrap:"wrap",gap:"4px 12px",marginTop:"auto",paddingTop:8,fontSize:11}},
           STAGES.map(s=>h("span",{key:s,className:"muted"},h("span",{style:{display:"inline-block",width:9,height:9,borderRadius:2,background:STAGE_COLOR[s]||"#9aa7b8",marginRight:4}}),s)))),
-      // right: FCST totals + top 5
-      h("div",null,
-        h("div",{className:"flbl"},pyear+" FCST (Live → RFP)"),
-        h("div",{style:{display:"flex",alignItems:"baseline",gap:8}},h("div",{className:"tnum",style:{fontSize:30,fontWeight:800}},tot.toLocaleString()),h("span",{className:"muted"},"units")),
-        h("div",{className:"muted",style:{fontSize:12.5,marginBottom:8}},"MX7 "+t7.toLocaleString()+" · MX Pro "+tp.toLocaleString()),
-        h("div",{style:{display:"flex",height:12,borderRadius:4,overflow:"hidden",background:"var(--surface-2)"}},
-          h("div",{style:{width:(tot?commit/tot*100:0)+"%",background:"var(--good)"},title:"Committed (Live / Contract / Awarded)"}),
-          h("div",{style:{width:(tot?open/tot*100:0)+"%",background:"#7a8ca5"},title:"Open (Proposal / RFP)"})),
-        h("div",{style:{display:"flex",justifyContent:"space-between",fontSize:12,marginTop:4}},
-          h("span",null,h("b",{style:{color:"var(--good)"}},commit.toLocaleString())," committed (Live · Contract · Awarded)"),
-          h("span",null,h("b",null,open.toLocaleString())," open (Proposal · RFP)")),
-        h("div",{className:"flbl",style:{marginTop:14}},"FCST by year"),
-        h("div",{style:{display:"flex",gap:16,flexWrap:"wrap"}},years.map(x=>h("div",{key:x.y},h("span",{className:"muted",style:{fontSize:12}},x.y+" "),h("b",{className:"tnum"},x.u.toLocaleString()),h("span",{className:"muted",style:{fontSize:12}}," units")))),
-        h("div",{className:"flbl",style:{marginTop:14}},"Top 5 customers by "+pyear+" FCST"),
-        top.length? top.map((x,i)=>h("div",{key:x.c,style:{display:"grid",gridTemplateColumns:"18px minmax(90px,170px) 1fr 70px",gap:8,alignItems:"center",margin:"6px 0"}},
+      box("Top 5 customers by "+pyear+" FCST",
+        top.length? top.map((x,i)=>h("div",{key:x.c,style:{display:"grid",gridTemplateColumns:"16px minmax(90px,170px) 1fr 52px 34px",gap:8,alignItems:"center",margin:"6px 0"}},
             h("span",{className:"muted",style:{fontSize:12}},i+1),
             h("span",{style:{...lbl,overflow:"hidden",textOverflow:"ellipsis"},title:x.c+" · "+x.ch+" · "+x.stage},x.c),
             bar(x.u/topMax*100,STAGE_COLOR[x.stage]||"var(--azure)"),
-            h("span",{className:"tnum",style:{...lbl,textAlign:"right",fontWeight:700}},x.u.toLocaleString(),h("span",{className:"muted",style:{fontWeight:400}}," "+(tot?Math.round(x.u/tot*100):0)+"%"))))
+            h("span",{className:"tnum",style:{...num,fontWeight:700}},x.u.toLocaleString()),
+            h("span",{className:"tnum muted",style:{...num,fontSize:11.5}},(fcTot?Math.round(x.u/fcTot*100):0)+"%")))
           : h("div",{className:"muted",style:{fontSize:12.5}},"No FCST quantities yet."))));
 }
 function PipelineTab({user,year}){

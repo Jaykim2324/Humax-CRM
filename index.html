@@ -220,7 +220,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v6.7.1 · 2026-12-15"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.7.2 · 2026-12-15"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -996,9 +996,9 @@ function weekModel(year, role, channel){
       const k=w.c+"||"+w.ch; if(!by[k]) by[k]={c:w.c,ch:w.ch,u:0,r:0};
       by[k].u+=w.units; by[k].r+=w.units*unitP(w.c,w.ch,w.product==="mxpro"?"mxpro":"mx7")/1000; });
     const sun=new Date(mon+"T00:00:00"); sun.setDate(sun.getDate()+6);
-    return {rows:Object.values(by).sort((a,b)=>b.u-a.u), label:"WK"+isoWeek(mon)+" · w/e "+pad2(sun.getDate())+" "+MONTHS[sun.getMonth()].slice(0,3), fromEntry:true};
+    return {rows:Object.values(by).sort((a,b)=>b.u-a.u), label:"WK"+isoWeek(mon)+" · w/e "+pad2(sun.getDate())+" "+MONTHS[sun.getMonth()].slice(0,3), short:"WK"+isoWeek(mon), fromEntry:true};
   }
-  return {rows: role==="rep" ? SAMPLE.week.filter(x=>x.ch===channel) : SAMPLE.week, label:"WK48 report (w/e 29 Nov)", fromEntry:false};
+  return {rows: role==="rep" ? SAMPLE.week.filter(x=>x.ch===channel) : SAMPLE.week, label:"WK48 report (w/e 29 Nov)", short:"WK48", fromEntry:false};
 }
 function Dashboard({year,setYear,user}){
   const role=user.role, channel=user.channel;
@@ -1128,7 +1128,7 @@ function Dashboard({year,setYear,user}){
       h(TileAch,{l:scope+" Units"+(withFc?" (Act+FCST)":"")+" · vs "+D.fcLabel, act:acU, tgt:fcU, kind:"u"}),
       h(TileAch,{l:scope+" Revenue"+(withFc?" (Act+FCST)":"")+" · vs "+D.fcLabel, act:acR, tgt:fcR, kind:"r"}),
       h("div",{className:"tile tile-week",style:{background:"#001C3D",borderColor:"#001C3D"}},
-        h("div",{className:"tl",style:{color:"#9fe6dd"}}, h("span",null,"This Week · "+WM.label+" · Actual")),
+        h("div",{className:"tl",style:{color:"#9fe6dd"}}, h("span",null,"This Week · "+(WM.short||WM.label)+" · Actual")),
         h("div",{className:"tv tnum",style:{color:"#fff"}}, weekU),
         h("div",{className:"td",style:{color:"#d7e3f2"}}, gbpK(weekR), h("span",{style:{marginLeft:6,fontSize:11,color:"#9fe6dd"}},"· by segment")))
     ),
@@ -1634,7 +1634,7 @@ function SalesTab({user,year:yearProp,segOnly,month}){
         const L=[].concat(...Object.values(WEEKLY)).filter(w=>w&&w.units>0&&mondayOf(w.we)===mon&&inScope(w));
         const u=L.reduce((a,w)=>a+w.units,0), r=L.reduce((a,w)=>a+w.units*unitP(w.c,w.ch,w.product==="mxpro"?"mxpro":"mx7"),0);
         const nc=new Set(L.map(w=>w.c)).size;
-        const lbl="WK"+isoWeek(mon)+" · "+pad2(new Date(mon+"T00:00:00").getDate())+" "+MONTHS[new Date(mon+"T00:00:00").getMonth()].slice(0,3)+"–"+pad2(sun.getDate())+" "+MONTHS[sun.getMonth()].slice(0,3);
+        const lbl="WK"+isoWeek(mon); // week number only on tiles
         return h("div",{className:"hlc wk"},
           h("div",{className:"hk"},"This week · "+lbl),
           u ? h(React.Fragment,null,

@@ -220,7 +220,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v6.10.0 · 2026-12-15"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.10.1 · 2026-12-15"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -857,6 +857,9 @@ function weeklyUnits(year,c,ch,product,we,b){
   const list=WEEKLY[String(year)]||[];
   return list.reduce((a,r)=> a + ((r.c===c&&r.ch===ch&&r.product===product&&r.we===we&&(b===undefined||(r.b||"")===b))?r.units:0), 0);
 }
+// customers whose weekly cells were edited in this window: they stay in the grid and in the save even
+// when every cell is cleared, so a cleared cell is sent as 0 and deleted from the Sheet
+const WK_TOUCHED=new Set();
 function setWeeklyUnits(year,c,ch,product,we,units,b){
   b=b||"";
   const yr=String(year); if(!WEEKLY[yr]) WEEKLY[yr]=[];
@@ -1457,10 +1460,11 @@ function WeeklyEntry({user,year}){
   const base = custBase(year).map(r=>({c:r.c,ch:r.ch}));
   const wkYear = WEEKLY[String(year)]||[];
   wkYear.forEach(w=>{ if(!base.some(b=>b.c===w.c&&b.ch===w.ch)) base.push({c:w.c,ch:w.ch}); });
+  WK_TOUCHED.forEach(k=>{ const [c,ch]=k.split("||"); if(!base.some(b=>b.c===c&&b.ch===ch)) base.push({c,ch}); });
   // rows shown by default: customers of deals that are Live in the Pipeline, plus anyone with actuals this month
   const liveList = liveSalesCustomers(year);
   const monthHas = r => weeks.some(w=>weeklyUnits(year,r.c,r.ch,"mx7",w.we)||weeklyUnits(year,r.c,r.ch,"mxpro",w.we));
-  const shownBase = base.filter(r=>liveList.some(l=>l.c===r.c&&l.ch===r.ch) || monthHas(r));
+  const shownBase = base.filter(r=>liveList.some(l=>l.c===r.c&&l.ch===r.ch) || monthHas(r) || WK_TOUCHED.has(r.c+"||"+r.ch));
   liveList.forEach(l=>{ if(!shownBase.some(r=>r.c===l.c&&r.ch===l.ch)) shownBase.push({c:l.c,ch:l.ch}); });
   // rows the Manager removed from this entry list (kept in this browser; the Sales customer list is not touched)
   const HID_KEY="hx_weekly_hidden";
@@ -1584,7 +1588,7 @@ function WeeklyEntry({user,year}){
             const cellIn=(w,b)=>{ const v=weeklyUnits(year,r.c,r.ch,pkey,w.we,b);
               return h("input",{type:"number",min:0,value:v||"",placeholder:"0",onFocus:e=>e.target.select(),
                 "aria-label":r.c+(b?" "+b:"")+" "+w.wk,
-                onChange:e=>{ setWeeklyUnits(year,r.c,r.ch,pkey,w.we,e.target.value,b); markUnsaved("weekly",year+"|"+emonth+"|"+pkey); },
+                onChange:e=>{ WK_TOUCHED.add(r.c+"||"+r.ch); setWeeklyUnits(year,r.c,r.ch,pkey,w.we,e.target.value,b); markUnsaved("weekly",year+"|"+emonth+"|"+pkey); },
                 style:{width:58,textAlign:"right",padding:"5px 6px",border:"1px solid var(--line-strong)",
                   borderRadius:6,background:"var(--surface)",color:"var(--ink)",font:"inherit",fontSize:12,fontVariantNumeric:"tabular-nums"}}); };
             const stick={position:"sticky",left:0,background:"var(--surface)",zIndex:1,whiteSpace:"nowrap"};

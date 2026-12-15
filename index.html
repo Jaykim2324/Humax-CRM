@@ -220,7 +220,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v6.10.4 · 2026-12-15"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.11.0 · 2026-12-15"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -3942,6 +3942,20 @@ function wavgCost(key,accts,ch,cust){
   const skus=own.length? own : all.filter(s=>skuKey(s)===key); if(!skus.length) return null;
   const mix=skuMixOf(accts); let w=0,t=0; skus.forEach(s=>{ const q=mix[s]||0; w+=q; t+=q*c(s); });
   return w ? t/w : skus.reduce((a,s)=>a+c(s),0)/skus.length; }
+// the same cost split into product cost (MC, production, freight, CS, other), delivery and Jumptech — £/unit
+function costSplitOf(sku,c,ch){ const P= costSaved() ? (PRICEBOOK.parts||{})[sku] : PNL_COST[sku];
+  if(!P){ const t=costSaved()&&PRICEBOOK.cost[sku]!=null? +PRICEBOOK.cost[sku] : null; return t==null?null:{base:t,deliv:0,jt:0}; }
+  const o=custCostOpt(c,ch), deliv=o.single? singleFee() : (+P.delivery||0), jt=o.jt? (+P.jumptech||0) : 0;
+  const base=COST_PARTS.reduce((a,[k])=> k==="delivery"||k==="jumptech" ? a : a+(+P[k]||0), 0);
+  return {base,deliv,jt}; }
+function wavgCostSplit(key,accts,ch,cust){
+  const cc=cust||(accts[0]&&accts[0][0]), chh=ch||(accts[0]&&accts[0][1]), sp=s=>costSplitOf(s,cc,chh);
+  const all=(costSaved()?Object.keys(PRICEBOOK.cost):Object.keys(PNL_COST)).filter(s=>sp(s)!=null);
+  const own=all.filter(s=>{ const x=(STOCK.sku||[]).find(z=>z.sku===s); return x? x.product===key : skuKey(s)===key; });
+  const skus=own.length? own : all.filter(s=>skuKey(s)===key); if(!skus.length) return null;
+  const mix=skuMixOf(accts); let w=skus.reduce((a,s)=>a+(mix[s]||0),0); const wt=s=> w? (mix[s]||0)/w : 1/skus.length;
+  const o={base:0,deliv:0,jt:0}; skus.forEach(s=>{ const x=sp(s); o.base+=wt(s)*x.base; o.deliv+=wt(s)*x.deliv; o.jt+=wt(s)*x.jt; });
+  return o; }
 let _pmemo={v:-1,p:-1,m:{}};
 function memoP(k,fn){ if(_pmemo.v!==PRICE_VER||_pmemo.p!==PIPE_VER) _pmemo={v:PRICE_VER,p:PIPE_VER,m:{}}; if(!(k in _pmemo.m)) _pmemo.m[k]=fn(); return _pmemo.m[k]; }
 const contractRows=(c,ch)=> currentPrices(r=>r.c===c&&r.ch===ch&&SELLING_KINDS.includes(r.kind)&&r.hw!=null);
@@ -4187,8 +4201,10 @@ function dealPL(c,ch,units,accts){
     o.gross+=u*price; o.reb+=u*price*rp/100;
     if(cst==null){ o.costMissing=true; (o.miss=o.miss||[]).push(k==="mxpro"?"MX Pro":"MX7"); } else o.cost+=u*cst;
     const ir=rows.filter(r=>skuKey(r.sku)===k&&r.inst);
-    if(ir.length){ const ip=wavg(ir,k,accts,r=>r.instPrice)||0, ic=wavg(ir,k,accts,r=>r.instCost)||0; o.inst+=u*(ip-ic); o.instRev+=u*ip; o.instN+=u; } });
-  const lump=rows.filter(r=>r.rebAmt).sort(sortPrice).pop(); if(lump && o.units) o.reb+=lump.rebAmt;
+    let instU=0; if(ir.length){ const ip=wavg(ir,k,accts,r=>r.instPrice)||0, ic=wavg(ir,k,accts,r=>r.instCost)||0; instU=ip-ic; o.inst+=u*(ip-ic); o.instRev+=u*ip; o.instN+=u; }
+    // £ per unit of this product (lump-sum rebates are spread over all units below)
+    (o.byK=o.byK||{})[k]={u,price,rebU:price*rp/100,split:wavgCostSplit(k,accts,ch,c),instU}; });
+  const lump=rows.filter(r=>r.rebAmt).sort(sortPrice).pop(); if(lump && o.units){ o.reb+=lump.rebAmt; Object.values(o.byK||{}).forEach(b=>b.rebU+=lump.rebAmt/o.units); }
   o.net=o.gross-o.reb; o.hwm=o.net-o.cost; o.contrib=o.hwm+o.inst; o.asp=o.units? o.gross/o.units : 0;
   return o; }
 
@@ -4222,6 +4238,7 @@ function ProfitTab({user,view:fv,onCost}){
   const [view0,setView0]=useState("pl"); const view=fv||view0;
   const setView=v=>{ if(fv&&onCost) onCost(v); else setView0(v); };
   const [floor,setFloor]=useState(15);
+  const [perUnit,setPerUnit]=useState(true);
   const [costD,setCostD]=useState(null);
   const inCh=ch=> role==="rep" ? ch===channel : (chF==="all"||ch===chF);
   const fcFrom = +yr<CUR_YEAR ? 12 : +yr>CUR_YEAR ? 0 : CUR_MONTH;
@@ -4237,7 +4254,39 @@ function ProfitTab({user,view:fv,onCost}){
   const td=(v,o)=>h("td",{className:"tnum",style:{textAlign:"right",...(o||{})}},v);
   const maxC=Math.max(1,...L.map(x=>Math.abs(x.pl.contrib)));
 
+  // ---- £ per unit: one row per customer × product ----
+  const UR=[]; L.forEach(x=>Object.entries(x.pl.byK||{}).forEach(([k,b])=>{ if(!b.u) return;
+    const net=b.price-b.rebU, sp=b.split, cost=sp? sp.base+sp.deliv+sp.jt : null, mg=cost==null? null : net-cost;
+    const opt=custCostOpt(x.c,x.ch);
+    UR.push({x,k,prod:k==="mxpro"?"MX Pro":"MX7",u:b.u,price:b.price,rebU:b.rebU,net,sp,mg,rate:mg==null||!net?null:mg/net*100,instU:b.instU,contrib:mg==null?null:mg+b.instU,opt,src:x.pl.src}); }));
+  UR.sort((a,b)=>(a.mg==null?1e9:a.mg)-(b.mg==null?1e9:b.mg));
+  const avgM=key=>{ const R=UR.filter(r=>r.k===key&&r.mg!=null); const u=R.reduce((a,r)=>a+r.u,0); return u? {mg:R.reduce((a,r)=>a+r.mg*r.u,0)/u, net:R.reduce((a,r)=>a+r.net*r.u,0)/u} : null; };
+  const a7=avgM("mx7"), aP=avgM("mxpro"), below=UR.filter(r=>r.rate!=null&&r.rate<floor), low1=UR.find(r=>r.mg!=null);
+  const fU=v=> v==null? "—" : (v<0?"−£":"£")+Math.abs(Math.round(v)).toLocaleString();
+  const unitTable=h("div",{className:"tbl-wrap"},h("table",null,
+    h("thead",null,h("tr",null,th("Customer · product"),th("Price"),th("Units",1),th("Price £/unit",1),th("Rebate £/unit",1),th("Net £/unit",1),
+      th("Product cost £/unit",1),th("Delivery £/unit",1),th("Jumptech £/unit",1),th("Margin £/unit",1),th("Margin rate",1),th("Install £/unit",1),th("Contribution £/unit",1))),
+    h("tbody",null, UR.length? UR.map((r,i)=>{ const low=r.rate!=null&&r.rate<floor;
+      return h("tr",{key:i},
+        h("td",{style:{whiteSpace:"nowrap"}},h("b",null,r.x.c),h("span",{className:"badge",style:{marginLeft:6}},r.prod),h("div",{className:"muted",style:{fontSize:11}},r.x.ch+" · "+r.x.stage)),
+        h("td",null,r.src==="List"? h("span",{className:"badge",title:"No contract or proposal price: list price (estimate)"},"List · est.") : KindBadge(r.src)),
+        td(r.u.toLocaleString()), td(fU(r.price)), td(r.rebU?fU(-r.rebU):"—"), td(fU(r.net),{fontWeight:600}),
+        td(r.sp?fU(r.sp.base):h("span",{className:"muted",style:{fontSize:11.5}},r.prod+" cost?")),
+        td(r.sp?h("span",null,fU(r.sp.deliv),h("div",{className:"muted",style:{fontSize:10.5}},r.opt.single?"Single":"Bulk")):"—"),
+        td(r.sp?h("span",null,r.sp.jt?fU(r.sp.jt):"£0",h("div",{className:"muted",style:{fontSize:10.5}},r.opt.jt?"Yes":"No")):"—"),
+        td(fU(r.mg),{fontWeight:700,color:r.mg!=null&&r.mg<0?"var(--bad)":null}),
+        td(r.rate==null?"—":(Math.round(r.rate*10)/10)+"%",{fontWeight:700,color:r.rate==null?null:low?"var(--bad)":"var(--good)"}),
+        td(r.instU?fU(r.instU):"—"),
+        td(fU(r.contrib),{fontWeight:700})); })
+      : h("tr",null,h("td",{colSpan:13,className:"muted",style:{padding:18,textAlign:"center"}},"No units for "+yr+" in this filter.")))));
+
   const pl=h("div",null,
+    perUnit? h("div",{className:"tiles",style:{marginBottom:14}},
+      tile("MX7 margin / unit",a7?fU(a7.mg):"—",a7?"margin rate "+mPct(a7.mg,a7.net)+"% · unit-weighted":"no MX7 units or cost"),
+      tile("MX Pro margin / unit",aP?fU(aP.mg):"—",aP?"margin rate "+mPct(aP.mg,aP.net)+"% · unit-weighted":"no MX Pro cost entered"),
+      tile("Lowest margin / unit",low1?fU(low1.mg):"—",low1?low1.x.c+" · "+low1.prod:"",low1&&low1.mg<0?"var(--bad)":null),
+      tile("Below "+floor+"% floor",String(below.length),below.length?below.slice(0,3).map(r=>r.x.c).join(", ")+(below.length>3?"…":""):"none",below.length?"var(--bad)":null),
+      tile("Priced at list (estimate)",String(UR.filter(r=>r.src==="List").length),"no contract / proposal price yet")) :
     h("div",{className:"tiles",style:{marginBottom:14}},
       tile("Units",T.units.toLocaleString(),"MX7 + MX Pro"),
       tile("Gross HW revenue",gbpK(T.gross),"at contract / proposal price"),
@@ -4252,11 +4301,15 @@ function ProfitTab({user,view:fv,onCost}){
       "Variable cost is missing for "+(missProd.join(" and ")||"some products")+" — customers buying "+(missProd.length>1?"them":"it")+" show no HW margin. Enter "+(missProd.includes("MX Pro")?"the MX Pro 22kW row ":"it per SKU ")+"on the ",h("a",{onClick:()=>setView("cost"),style:{cursor:"pointer"}},"Variable cost tab"),"."):null,
     h("div",{className:"card",style:{padding:0,overflow:"hidden"}},
       h("div",{style:{padding:"13px 16px",display:"flex",justifyContent:"space-between",gap:10,flexWrap:"wrap"}},
-        h("div",null,h("h3",null,"Customer P&L — "+yr+(useAc?" (Actual to "+MONTHS[fcFrom-1].slice(0,3)+" + FCST)":" (FCST)")),
-          h("div",{className:"csub",style:{margin:0}},"Units from the FCST tab"+(useAc?" with actuals of each deal's customers for past months":"")+". Price: Contract, else latest proposal, else list. Installation margin assumes one install per unit sold.")),
-        h("label",{style:{fontSize:12,display:"flex",alignItems:"center",gap:6}},"Margin floor",
-          h("input",{type:"number",value:floor,onChange:e=>setFloor(+e.target.value||0),style:{...inp,width:60}}),"%")),
-      h("div",{className:"tbl-wrap"},h("table",null,
+        h("div",null,h("h3",null,"Customer P&L — "+yr+(perUnit?" · £ per unit":useAc?" (Actual to "+MONTHS[fcFrom-1].slice(0,3)+" + FCST)":" (FCST)")),
+          h("div",{className:"csub",style:{margin:0}}, perUnit
+            ? "What one unit leaves per customer and product, lowest first. Net = price − rebate. Margin = net − product cost − delivery − Jumptech. Margin rate = margin ÷ net. Price: Contract, else latest proposal, else list."
+            : "Units from the FCST tab"+(useAc?" with actuals of each deal's customers for past months":"")+". Price: Contract, else latest proposal, else list. Installation margin assumes one install per unit sold.")),
+        h("div",{style:{display:"flex",gap:12,alignItems:"center"}},
+          h("div",{className:"seg"},h("button",{className:perUnit?"on":"",onClick:()=>setPerUnit(true)},"£ per unit"),h("button",{className:!perUnit?"on":"",onClick:()=>setPerUnit(false)},"£ total (FCST)")),
+          h("label",{style:{fontSize:12,display:"flex",alignItems:"center",gap:6}},"Margin floor",
+            h("input",{type:"number",value:floor,onChange:e=>setFloor(+e.target.value||0),style:{...inp,width:60}}),"%"))),
+      perUnit? unitTable : h("div",{className:"tbl-wrap"},h("table",null,
         h("thead",null,h("tr",null,th("Customer"),th("Price"),th("Units",1),th("Avg £/unit",1),th("Gross £",1),th("Rebate £",1),th("Net £",1),th("Variable cost £",1),th("HW margin",1),th("Install margin £",1),th("Contribution",1),th(""))),
         h("tbody",null, L.length? L.map(x=>{ const p=x.pl, m=mPct(p.hwm,p.net), low=!p.costMissing&&m<floor;
           return h("tr",{key:x.c+x.ch},

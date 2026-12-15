@@ -220,7 +220,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v6.8.9 · 2026-12-15"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.9.0 · 2026-12-15"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -2946,6 +2946,7 @@ function StockTab({user}){
   useStock(); useWeekly(); usePipe(); useUnsaved();
   const [sub,setSub]=useState("ov");
   const [skuSel,setSkuSel]=useState(null);
+  const [ovFam,setOvFam]=useState("All");
   const [planFam,setPlanFam]=useState("MX7");
   const [draft,setDraft]=useState({});   // edited plan cells, key → qty
   const [saving,setSaving]=useState(false);
@@ -3034,7 +3035,12 @@ function StockTab({user}){
   const Warn=()=>warn.length? h("div",{style:{marginTop:10}}, warn.map((w,i)=>h("div",{key:i,className:"stk-warn"},w))) : null;
 
   /* ---- overview ---- */
+  const SKUS_ALL=SKUS, S_ALL=S;
   const Overview=()=>{
+    // model filter: All, or one family (MX7 / MX Pro) — tiles, SKU table, chart and deliveries follow it
+    const SKUS=ovFam==="All"?SKUS_ALL:SKUS_ALL.filter(s=>famOf(s.sku)===ovFam);
+    const inF=k=>SKUS.some(s=>s.sku===k);
+    const S=S_ALL.map(x=>{ const l={}; Object.entries(x.lines).forEach(([k,v])=>{ if(inF(k)) l[k]=v; }); return Object.assign({},x,{lines:l}); }).filter(x=>Object.keys(x.lines).length);
     const sumA=k=>SKUS.some(s=>M[s.sku][k]!=null)?SKUS.reduce((a,s)=>a+(M[s.sku][k]||0),0):null;
     const sum=k=>SKUS.some(s=>M[s.sku][k][last]!=null)?SKUS.reduce((a,s)=>a+(M[s.sku][k][last]||0),0):null, gb=sumA("asGb"), kr=sumA("asKr"), tr=sum("tr")||0;
     const av=SKUS.reduce((a,s)=>a+M[s.sku].sales.slice(NOW,NOW+8).reduce((x,y)=>x+y,0),0)/8;
@@ -3060,6 +3066,9 @@ function StockTab({user}){
     const safe=[...Array(n)].map((_,k)=>SKUS.reduce((a,s)=>{ const m=M[s.sku], nx=m.sales.slice(from+k+1,from+k+9), src=nx.length?nx:m.sales.slice(-1); return a+src.reduce((x,y)=>x+y,0)/Math.max(1,src.length)*cfg.safety; },0));
     const Wd=640,Hd=220,L=48,B=26, mx=Math.max(1,...tot,...safe)*1.1, mn=Math.min(0,...tot), yy=v=>8+(Hd-B-8)*(1-(v-mn)/(mx-mn)), bw=(Wd-L-10)/n;
     return h("div",null,
+      h("div",{style:{display:"flex",gap:10,alignItems:"center",marginBottom:12}},
+        h("div",{className:"seg"},["All",...STK_FAMS].map(f=>h("button",{key:f,className:ovFam===f?"on":"",onClick:()=>setOvFam(f)},f))),
+        ovFam==="All"?null:h("span",{className:"muted",style:{fontSize:12}},ovFam+" SKUs only")),
       h("div",{className:"hl5",style:{marginBottom:14}}, show.map(i=>h("div",{key:i,className:"hlc"+(i===4&&outs.length?" stk-alert":"")},
         h("div",{className:"hk"},tiles[i][0]),h("div",{className:"hbig tnum",style:{fontSize:26}},tiles[i][1]),h("div",{className:"muted",style:{fontSize:12,marginTop:4}},tiles[i][2])))),
       h("div",{className:"card",style:{marginTop:14}},
@@ -3079,7 +3088,7 @@ function StockTab({user}){
               ? h("tr",{className:"tot",key:"tot"},h("td",null,"Total"),h("td",null,fmt(gb)),h("td",null,cov),h("td"),h("td"))
               : h("tr",{className:"tot",key:"tot"},h("td",null,"Total"),h("td",null,fmt(kr)),h("td",null,fmt(tr)),h("td",null,fmt(gb)),h("td",null,fmt(kr+tr+gb)),h("td",null,cov),h("td")); })())))),
       h("div",{className:"stk-g2"},
-        h("div",{className:"card"}, h("h3",null,"UK stock — next 14 weeks"), h("div",{className:"csub"},"Projected end-of-week UK stock (all SKUs) against the safety-stock line. Hover a bar for the number."),
+        h("div",{className:"card"}, h("h3",null,"UK stock — next 14 weeks"), h("div",{className:"csub"},"Projected end-of-week UK stock ("+(ovFam==="All"?"all SKUs":ovFam)+") against the safety-stock line. Hover a bar for the number."),
           h("svg",{viewBox:"0 0 "+Wd+" "+Hd,width:"100%",role:"img","aria-label":"Projected GB stock by week"},
             [0,.25,.5,.75,1].map((f,k)=>{ const v=mn+(mx-mn)*f; return h("g",{key:"g"+k},h("line",{x1:L,x2:Wd-6,y1:yy(v),y2:yy(v),stroke:"var(--line)"}),h("text",{x:L-6,y:yy(v)+4,fontSize:10,fill:"var(--muted)",textAnchor:"end"},fmt(v))); }),
             tot.map((v,k)=>{ const x=L+k*bw+3; return h("g",{key:k},

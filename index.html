@@ -220,7 +220,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v6.8.8 · 2026-12-15"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.8.9 · 2026-12-15"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -3189,7 +3189,12 @@ function StockTab({user}){
         paste!==null? h("div",{style:{padding:"0 16px 10px"}},
           h("textarea",{className:"stk-paste",value:paste,onChange:e=>setPaste(e.target.value),placeholder:"Copy from the HQ sheet: the WK header row, then the Production / ETD (by Air) / ETD (by Vessel) rows with the product or SKU column (MX7 / MX Pro, or Socket, Cable 5m, Cable 7.5m)."}),
           h("div",{style:{display:"flex",gap:8,marginTop:6}},h("button",{className:"stk-btn",onClick:applyPaste},"Fill the grid"),h("button",{className:"stk-btn sec",onClick:()=>setPaste(null)},"Close"))) : null,
-        h("div",{className:"stk-scroll",ref:el=>{ if(el&&!el.__s){ const th=el.querySelector("th[data-now]"); if(th){ el.scrollLeft=Math.max(0,th.offsetLeft-210-3*62); el.__s=1; } } }},
+        h("div",{className:"stk-scroll",ref:el=>{ if(el&&!el.__s){ el.__s=1;
+          // centre the current week once the table has its final widths
+          const centre=()=>{ const th=el.querySelector("th[data-now]"); if(!th) return;
+            const er=el.getBoundingClientRect(), tr=th.getBoundingClientRect(), stick=el.querySelector("th")?el.querySelector("th").getBoundingClientRect().width:0;
+            el.scrollLeft=Math.max(0, el.scrollLeft + (tr.left-er.left) - stick - (el.clientWidth-stick-tr.width)/2); };
+          requestAnimationFrame(()=>requestAnimationFrame(centre)); setTimeout(centre,300); } }},
           h("table",{className:"stk-grid"},
             h("thead",null,
               h("tr",{className:"stk-mth"},h("th",{className:"stk-l1"}),mc.map((x,k)=>h("th",{key:x.key,colSpan:x.n,className:k>0?"stk-m1":""},x.label))),

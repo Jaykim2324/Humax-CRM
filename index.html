@@ -220,7 +220,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v6.8.1 · 2026-12-15"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.8.2 · 2026-12-15"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -1025,12 +1025,14 @@ function Dashboard({year,setYear,user}){
   // optional: revenue including installation (customers whose price includes installation: units × installation price)
   const [withInst,setWithInst]=useState(false);
   let INS={rev:z12(),cost:z12()};
-  if(withInst){ const rows=D.rows.map(r=>{ const ip=instPC(r.c,r.ch); if(!ip) return r;
-      const acR=MONTHS.map((_,i)=>((r.acR||[])[i]||0)+((r.ac||[])[i]||0)*ip.p), fcR=MONTHS.map((_,i)=>((r.fcR||[])[i]||0)+((r.fc||[])[i]||0)*ip.p);
-      MONTHS.forEach((_,i)=>{ INS.rev[i]+=((r.ac||[])[i]||0)*ip.p; INS.cost[i]+=((r.ac||[])[i]||0)*ip.cost; });
-      return Object.assign({},r,{acR,fcR}); });
+  // installation is added to ACTUAL revenue only (actual units sold); BP and FCST revenue stay hardware-only
+  if(withInst){ const rows=D.rows.map((r,k)=>{ const ip=instPC(r.c,r.ch); if(!ip) return r; const r0=D0.rows[k]||r;
+      const n=MONTHS.map((_,i)=>{ const a=(r0.ac||[])[i]||0, f=(r0.fc||[])[i]||0; return (withFc && i>=fcFrom && f>a)? 0 : a; });
+      const acR=MONTHS.map((_,i)=>((r.acR||[])[i]||0)+n[i]*ip.p);
+      n.forEach((u,i)=>{ INS.rev[i]+=u*ip.p; INS.cost[i]+=u*ip.cost; });
+      return Object.assign({},r,{acR}); });
     const tot=k=>MONTHS.map((_,i)=>rows.reduce((a,r)=>a+((r[k]||[])[i]||0),0));
-    Object.assign(D,{rows,acR:tot("acR"),fcR:tot("fcR")}); }
+    Object.assign(D,{rows,acR:tot("acR")}); }
   const bp=D.bp, fcst=D.fc, ac=D.ac;
   const m=selM;
   // MTD vs YTD figures
@@ -1152,11 +1154,11 @@ function Dashboard({year,setYear,user}){
     // installation in the revenue above (option)
     withInst? (()=>{ const r=isMTD?INS.rev[m]:sum(INS.rev,m), c=isMTD?INS.cost[m]:sum(INS.cost,m);
       return h("div",{className:"card",style:{marginTop:14,padding:"12px 16px",display:"flex",gap:28,flexWrap:"wrap",alignItems:"baseline",borderColor:"var(--azure)"}},
-        h("div",{style:{fontWeight:700}},"Installation · "+scope+" "+acName),
+        h("div",{style:{fontWeight:700}},"Installation · "+scope+" Actual"),
         h("div",null,h("span",{className:"muted",style:{fontSize:12}},"Revenue "),h("b",{className:"tnum"},gbpK(r))),
         h("div",null,h("span",{className:"muted",style:{fontSize:12}},"Installer cost "),h("b",{className:"tnum"},gbpK(c))),
         h("div",null,h("span",{className:"muted",style:{fontSize:12}},"Installation margin "),h("b",{className:"tnum",style:{color:r-c<0?"var(--bad)":"var(--good)"}},gbpK(r-c)),h("span",{className:"muted",style:{fontSize:12}}," ("+(r?Math.round((r-c)/r*1000)/10:0)+"%)")),
-        h("div",{className:"muted",style:{fontSize:11.5,flexBasis:"100%"}},"Included in the revenue figures above. BP has no installation, so revenue vs BP reads higher with this option.")); })() : null,
+        h("div",{className:"muted",style:{fontSize:11.5,flexBasis:"100%"}},"Added to Actual revenue only (units actually sold × installation price). BP and FCST revenue are hardware only and do not change.")); })() : null,
 
     // This-week segment breakdown (opens on tile click)
     showWeek? h("div",{className:"card",style:{marginTop:14,borderColor:"var(--azure)"}},

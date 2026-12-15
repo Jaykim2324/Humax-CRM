@@ -220,7 +220,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v6.9.0 · 2026-12-15"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.9.2 · 2026-12-15"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -1104,6 +1104,68 @@ function Dashboard({year,setYear,user}){
   // actual-trend line points (through current month, this year)
   const lineMax=Math.max(1,...ac.slice(0,m+1));
 
+  // ---- weekly sales by segment (last 8 weeks up to this week) ----
+  const WeeklySeg=()=>{
+    const thisMon=mondayOf(ymd(new Date())), N=8;
+    const wks=[...Array(N)].map((_,k)=>{ const d=new Date(thisMon+"T00:00:00"); d.setDate(d.getDate()-7*(N-1-k)); return ymd(d); });
+    const all=[].concat(...Object.values(WEEKLY)).filter(w=>w&&w.units>0&&(role!=="rep"||w.ch===channel));
+    const segs=CHANNELS.filter(ch=>role!=="rep"||ch===channel);
+    const data=wks.map(mon=>{ const L=all.filter(w=>mondayOf(w.we)===mon); const by={}; let r=0;
+      L.forEach(w=>{ by[w.ch]=(by[w.ch]||0)+w.units; r+=w.units*unitP(w.c,w.ch,w.product==="mxpro"?"mxpro":"mx7"); });
+      const sun=new Date(mon+"T00:00:00"); sun.setDate(sun.getDate()+6);
+      const yy=sun.getFullYear(), mi=sun.getMonth(), nW=weeksOfMonth(yy,mi).length;
+      const fcm = yy===year ? (fcst[mi]||0)/nW : null;
+      return {mon, wk:"WK"+isoWeek(mon), by, u:L.reduce((a,w)=>a+w.units,0), r, fc:fcm}; });
+    const mx=Math.max(1,...data.map(d=>Math.max(d.u,d.fc||0)))*1.15;
+    const W=1000,H=200,pl=34,pr=10,pt=16,pb=26, iw=(W-pl-pr)/N, bw=Math.min(46,iw*0.5), y=v=>pt+(H-pt-pb)*(1-v/mx);
+    const ticks=[0,.5,1].map(f=>Math.round(mx/1.15*f));
+    return h("div",{className:"card",style:{marginTop:14}},
+      h("div",{style:{display:"flex",justifyContent:"space-between",flexWrap:"wrap",gap:8,marginBottom:8}},
+        h("div",null,h("h3",null,"Weekly sales by segment"),h("div",{className:"csub",style:{margin:0}},"Actual units, last 8 weeks"+(role==="rep"?" · "+channel:"")+" · dashed = weekly share of the month "+D.fcLabel)),
+        h("div",{className:"legend"}, segs.map(ch=>h("span",{key:ch},h("i",{style:{background:CH_COLOR[ch]||"var(--indigo)"}}),ch)))),
+      h("svg",{viewBox:"0 0 "+W+" "+H,width:"100%",style:{display:"block"}},
+        ticks.map((t,k)=>h("g",{key:"t"+k},h("line",{x1:pl,x2:W-pr,y1:y(t),y2:y(t),stroke:k?"var(--line)":"var(--line-strong)"}),
+          h("text",{x:pl-6,y:y(t)+3,fontSize:10,textAnchor:"end",fill:"var(--muted)"},t))),
+        data.map((d,k)=>{ const x=pl+iw*k+(iw-bw)/2; let acc=0; const cur=d.mon===thisMon;
+          return h("g",{key:k},
+            cur? h("rect",{x:pl+iw*k,y:pt,width:iw,height:H-pt-pb,fill:"var(--azure)",opacity:.06}):null,
+            segs.map(ch=>{ const v=d.by[ch]||0; if(!v) return null; const y0=y(acc), y1=y(acc+v); acc+=v;
+              return h("rect",{key:ch,x,y:y1,width:bw,height:Math.max(1,y0-y1-1),fill:CH_COLOR[ch]||"var(--indigo)",
+                "data-tip":d.wk+" · "+ch+"\n"+v+" units"}); }),
+            d.fc!=null? h("line",{x1:pl+iw*k+4,x2:pl+iw*(k+1)-4,y1:y(d.fc),y2:y(d.fc),stroke:"var(--ink)",strokeWidth:1.5,strokeDasharray:"6 4",
+              "data-tip":d.wk+" · "+D.fcLabel+" (month ÷ weeks)\n"+Math.round(d.fc)+" units"}):null,
+            h("text",{x:x+bw/2,y:y(d.u)-5,textAnchor:"middle",fontSize:11,fontWeight:700,fill:"var(--ink)"},d.u||""),
+            h("rect",{x:pl+iw*k,y:pt,width:iw,height:H-pt-pb,fill:"transparent","data-tip":d.wk+"\n"+d.u+" units · "+gbpK(d.r)+(d.fc!=null?"\n"+D.fcLabel+" pace "+Math.round(d.fc):"")}),
+            h("text",{x:x+bw/2,y:H-8,textAnchor:"middle",fontSize:10.5,fontWeight:cur?700:400,fill:cur?"var(--azure)":"var(--muted)"},d.wk)); })));
+  };
+
+  // ---- pacing bars: where the period stands vs where it should be today ----
+  const Pacing=()=>{
+    const now=new Date(), cy=now.getFullYear(), cm=now.getMonth();
+    const dayFrac = year<cy||(year===cy&&m<cm) ? 1 : (year>cy||(year===cy&&m>cm)) ? 0 : now.getDate()/new Date(cy,cm+1,0).getDate();
+    // expected share of the period target by today (YTD: earlier months in full + this month's elapsed part)
+    const exp=(arr)=> isMTD ? (arr[m]||0)*dayFrac : (sum(arr,m-1>=0?m-1:-1)||0)+(arr[m]||0)*dayFrac;
+    const rowsP=[
+      ["Units vs BP",acU,bpU,exp(bp),"u"],["Revenue vs BP",acR,bpR,exp(D.bpR),"r"],
+      ["Units vs "+D.fcLabel,acU,fcU,exp(fcst),"u"],["Revenue vs "+D.fcLabel,acR,fcR,exp(D.fcR),"r"]];
+    const f=(v,k)=> k==="r"?gbpK(v):Math.round(v).toLocaleString();
+    return h("div",{className:"card",style:{marginTop:14}},
+      h("div",{style:{display:"flex",justifyContent:"space-between",flexWrap:"wrap",gap:8,marginBottom:10}},
+        h("div",null,h("h3",null,"Pacing — "+scope+(isMTD?" · "+MONTHS[m]:" · Jan–"+MONTHS[m])+" "+year),
+          h("div",{className:"csub",style:{margin:0}},acName+" against target · black line = where it should be today"+(dayFrac<1&&dayFrac>0?" (day "+now.getDate()+" of "+new Date(cy,cm+1,0).getDate()+")":""))),
+        h("div",{className:"legend"},h("span",null,h("i",{style:{background:"var(--good)"}}),"on or ahead of pace"),h("span",null,h("i",{style:{background:"var(--bad)"}}),"behind pace"))),
+      rowsP.map(([lab,a,t,e,k],i)=>{ const sc=Math.max(t,a,1), ok=a>=e, p=t?Math.round(a/t*100):null, pc=v=>Math.min(100,v/sc*100)+"%";
+        return h("div",{key:i,style:{display:"grid",gridTemplateColumns:"150px 1fr 150px 52px",gap:14,alignItems:"center",padding:"8px 0",borderTop:i?"1px solid var(--line)":"none"}},
+          h("div",{style:{fontWeight:600,fontSize:13}},lab),
+          h("div",null,
+            h("div",{style:{position:"relative",height:14,borderRadius:4,background:"var(--surface-2)",border:"1px solid var(--line)"},"data-tip":lab+"\n"+f(a,k)+" of "+f(t,k)+" · pace by today "+f(e,k)},
+              h("div",{style:{position:"absolute",left:0,top:0,bottom:0,width:a?"max(3px,"+pc(a)+")":0,borderRadius:4,background:ok?"var(--good)":"var(--bad)"}}),
+              t&&dayFrac>0&&dayFrac<1? h("div",{style:{position:"absolute",left:pc(e),top:-5,bottom:-5,width:2.5,marginLeft:-1,background:"var(--ink)",borderRadius:1}}):null),
+            h("div",{className:"muted",style:{fontSize:11.5,marginTop:4}}, !t?"no target": ok? "ahead of pace by "+f(a-e,k) : "behind pace by "+f(e-a,k)+" · pace by today "+f(e,k))),
+          h("div",{className:"tnum",style:{fontWeight:700,fontSize:13,textAlign:"right"}},f(a,k)+" / "+f(t,k)),
+          h("div",{className:"tnum",style:{fontWeight:700,fontSize:13,textAlign:"right",color:ok?"var(--good)":"var(--bad)"}},p==null?"—":p+"%")); }));
+  };
+
   return h("div",null,
     // toolbar: year + month + scope
     h("div",{className:"toolbar"},
@@ -1121,22 +1183,6 @@ function Dashboard({year,setYear,user}){
         h("button",{className:!withInst?"on":"",onClick:()=>setWithInst(false)},"HW revenue"),
         h("button",{className:withInst?"on":"",onClick:()=>setWithInst(true)},"+ Installation")),
       h("span",{className:"muted",style:{fontSize:12}}, (isMTD?("Month: "+MONTHS[m]+" "+year):("Year to date through "+MONTHS[m]+" "+year))+(withFc?" · "+acName+(fcFrom<12&&fcFrom<=m?" ("+MONTHS[fcFrom].slice(0,3)+(fcFrom<m?"–"+MONTHS[m].slice(0,3):"")+" on FCST)":""):""))
-    ),
-
-    // big highlight: vs BP / vs FCST
-    h("div",{className:"hl"},
-      h("div",{className:"hlc bp"},
-        h("div",{className:"hk"},"vs Business Plan · "+scope),
-        h("div",{className:"hbig "+(bpU?(pct(acU,bpU)>=100?"up":"dn"):"")}, bpU? pct(acU,bpU)+"%" : "—"),
-        h("div",{className:"hrow"},
-          h(PairCell,{k:"Units",a:acU.toLocaleString(),t:bpU.toLocaleString(),p:bpU?pct(acU,bpU):null}),
-          h(PairCell,{k:"Revenue",a:gbpK(acR),t:gbpK(bpR),p:bpR?pct(acR,bpR):null}))),
-      h("div",{className:"hlc fc"},
-        h("div",{className:"hk"},"vs "+D.fcLabel+" · "+scope),
-        h("div",{className:"hbig "+(fcU?(pct(acU,fcU)>=100?"up":"dn"):"")}, fcU? pct(acU,fcU)+"%" : "—"),
-        h("div",{className:"hrow"},
-          h(PairCell,{k:"Units",a:acU.toLocaleString(),t:fcU.toLocaleString(),p:fcU?pct(acU,fcU):null}),
-          h(PairCell,{k:"Revenue",a:gbpK(acR),t:gbpK(fcR),p:fcR?pct(acR,fcR):null})))
     ),
 
     // tiles — vs Business Plan and vs FCST, each as Units and Revenue (Actual / Target)
@@ -1183,7 +1229,11 @@ function Dashboard({year,setYear,user}){
       : h("div",{className:"muted",style:{padding:"18px",textAlign:"center"}},"No confirmed sales this week in your scope.")
     ):null,
 
-    // two-col: this-week by customer + EV monthly chart
+    // weekly sales by segment: last 8 weeks, stacked by segment, against the weekly share of the month FCST
+    WeeklySeg(),
+    // pacing bars: actual against target, with the point the period should have reached by today
+    Pacing(),
+    // units sold by SKU / segment / customer
     h("div",{className:"card",style:{marginTop:14}},
       h("div",{style:{display:"flex",justifyContent:"space-between",flexWrap:"wrap",gap:8,alignItems:"flex-start",marginBottom:6}},
         h("div",null,

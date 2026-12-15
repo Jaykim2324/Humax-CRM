@@ -1,5 +1,8 @@
 /**
- * Code.gs — Humax Sales Hub · complete Apps Script backend (v6.4.3 — stock SKU product EQ7 / EQ Pro)
+ * Code.gs — Humax Sales Hub · complete Apps Script backend (v6.4.4 — reset stock count history)
+ *
+ * NEW in v6.4.4 — POST stockcountreset (rows): replaces Stock_Counts with the rows sent (the console keeps the
+ *   latest count per location + SKU, i.e. the current opening stock). Needs Stock = edit.
  *
  * NEW in v6.4.3 — Stock_SKU product can be mx7, eq7, mxpro or eqpro (EQ7 and EQ Pro are their own products).
  *
@@ -182,6 +185,7 @@ function doPost(e) {
       case 'stockplan':  res = saveStockPlan_(body.rows || [], me); break;
       case 'stockship':  res = saveStockShip_(body, me); break;
       case 'stockcount': res = saveStockCount_(body, me); break;
+      case 'stockcountreset': res = resetStockCounts_(body.rows || [], me); break;
       case 'stockcfg':   res = saveStockCfg_(body, me); break;
       case 'price':      res = savePrice_(body.rows || [], me); break;
       case 'pricecost':  res = savePriceCost_(body.rows || [], me); break;
@@ -299,7 +303,7 @@ function permission_(me, type, body) {
   if (!me || me.owner) return null;
   if (type === 'sales' || type === 'sku' || type === 'users') return me.manager ? null : 'Only the Manager can do this';
   var need = { weekly: ['sales'], pipeline: ['pipeline', 'fcst'], fcstlock: ['fcst'], bp: ['bp'],
-    stockplan: ['stock'], stockship: ['stock'], stockcount: ['stock'], stockcfg: ['stock'], price: ['price'], pricecost: ['profit'] }[type];
+    stockplan: ['stock'], stockship: ['stock'], stockcount: ['stock'], stockcountreset: ['stock'], stockcfg: ['stock'], price: ['price'], pricecost: ['profit'] }[type];
   if (type === 'fcstsnap') return null;                                   // saveSnap_ decides: create a missing snapshot, or replace with FCST edit rights
   if (type === 'sales' || type === 'sku' || type === 'users') return 'Only the Manager can do this';
   if (!need) return 'Not allowed';
@@ -724,6 +728,16 @@ function saveStockCount_(b, me) {
   sh.getRange(st, 1, rows.length, 1).setNumberFormat('@');
   sh.getRange(st, 1, rows.length, 7).setValues(rows.map(function (r) { return [date, loc, String(r.sku), Number(r.count), Number(r.calc) || 0, by, now]; }));
   return { ok: true, saved: rows.length };
+}
+
+function resetStockCounts_(rows, me) {
+  var by = me ? me.email : 'PIN user', now = new Date();
+  var data = rows.filter(function (r) { return r && r.sku && (r.loc === 'GB' || r.loc === 'KR') && /^\d{4}-\d{2}-\d{2}$/.test(ymd_(r.date)) && !isNaN(Number(r.count)); })
+    .map(function (r) { return [ymd_(r.date), r.loc, String(r.sku), Number(r.count), Number(r.calc) || 0, r.by || by, now]; });
+  var sh = tab_('Stock_Counts', STOCK_COUNT_HDR);
+  if (data.length) sh.getRange(2, 1, data.length, 1).setNumberFormat('@');
+  replaceTab_('Stock_Counts', STOCK_COUNT_HDR, data);
+  return { ok: true, saved: data.length };
 }
 
 function saveStockCfg_(b, me) {

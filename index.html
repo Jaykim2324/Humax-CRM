@@ -220,7 +220,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v6.6.3 · 2026-12-15"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.7.0 · 2026-12-15"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -1200,12 +1200,14 @@ function Dashboard({year,setYear,user}){
               i===m? h("rect",{x:padL+iw*i,y:padT,width:iw,height:plotH,fill:"var(--azure)",opacity:.06,pointerEvents:"none"}):null,
               bar(i,bp[i],"var(--blue-pale)",0,"BP","bp"), bar(i,fcst[i],"var(--blue)",1,D.fcLabel,"fc"), bar(i,ac[i],"var(--sun)",2,"Actual","ac"),
               h("text",{x:cx(i),y:H-padB+14,textAnchor:"middle",fontSize:9.5,
-                fill:i===m?"var(--azure)":"var(--muted)",fontWeight:i===m?700:400}, mm),
-              ac[i]? h("text",{x:cx(i),y:yB(ac[i])-5,textAnchor:"middle",fontSize:8.5,fill:"var(--muted)",pointerEvents:"none"}, ac[i]):null)),
+                fill:i===m?"var(--azure)":"var(--muted)",fontWeight:i===m?700:400}, mm))),
             // Actual trend line + dots
             path? h("path",{d:path,fill:"none",stroke:"var(--indigo)",strokeWidth:2.5,strokeLinejoin:"round",strokeLinecap:"round",pointerEvents:"none"}):null,
             pts.map((p,k)=>h("circle",{key:k,cx:p[0],cy:p[1],r:3.5,fill:"var(--surface)",stroke:"var(--indigo)",strokeWidth:2,
-              "data-tip":MONTHS[k].slice(0,3)+" "+year+" · Actual\n"+Math.round(ac[k]).toLocaleString()+" units · "+gbpK(D.acR[k]||0)})));
+              "data-tip":MONTHS[k].slice(0,3)+" "+year+" · Actual\n"+Math.round(ac[k]).toLocaleString()+" units · "+gbpK(D.acR[k]||0)})),
+            // Actual values: last layer, with a halo, so the FCST / BP bars never hide them
+            MONTHS.map((_,i)=> ac[i]? h("text",{key:"v"+i,x:cx(i),y:Math.max(padT+8,yB(ac[i])-8),textAnchor:"middle",fontSize:10,fontWeight:700,fill:"var(--ink)",
+              stroke:"var(--surface)",strokeWidth:3,paintOrder:"stroke",strokeLinejoin:"round",pointerEvents:"none"}, Math.round(ac[i]).toLocaleString()):null));
         })()
       ),
       h("div",{className:"card"},
@@ -1771,6 +1773,68 @@ const STAGES=["Live","Contract","Awarded","Proposal","RFP","Prospect","Suspect"]
 const FC_STAGES=["Live","Contract","Awarded","Proposal","RFP"]; // Proposal and RFP added Dec 2026
 const STAGE_COLOR={Live:"var(--good)",Contract:"#0f766e",Awarded:"var(--azure)",Proposal:"#2f6fb0",RFP:"#6b5fb5",Prospect:"#6ba3d6",Suspect:"#9aa7b8"};
 const PIPE_YEARS=[2026,2027];
+/* Pipeline overview: stage funnel (customers + FCST units), segment × stage stacked bars, the year's FCST total
+   (committed vs open) and the top 5 customers by FCST. Units follow the product filter. */
+function PipeOverview({scoped,segs,pyear,prodFilter,scopeLabel}){
+  const ks = prodFilter==="MX7"?["mx7"] : prodFilter==="MX Pro"?["mxpro"] : ["mx7","mxpro"];
+  const un=d=> ks.reduce((a,k)=>a+sum((d.m&&d.m[k])||[]),0);
+  const inSeg=scoped.filter(d=>segs.includes(d.ch));
+  const custN=L=> new Set(L.map(d=>d.c)).size;
+  const st=STAGES.map(s=>{ const L=inSeg.filter(d=>d.stage===s); return {s,n:custN(L),u:L.reduce((a,d)=>a+un(d),0)}; });
+  const maxU=Math.max(1,...st.map(x=>x.u)), maxN=Math.max(1,...st.map(x=>x.n));
+  const fc=inSeg.filter(d=>FC_STAGES.includes(d.stage));
+  const tot=fc.reduce((a,d)=>a+un(d),0), t7=fc.reduce((a,d)=>a+sum(d.m.mx7||[]),0), tp=fc.reduce((a,d)=>a+sum(d.m.mxpro||[]),0);
+  const commit=fc.filter(d=>["Live","Contract","Awarded"].includes(d.stage)).reduce((a,d)=>a+un(d),0), open=tot-commit;
+  const byC={}; fc.forEach(d=>{ byC[d.c]=byC[d.c]||{c:d.c,ch:d.ch,stage:d.stage,u:0}; byC[d.c].u+=un(d); });
+  const top=Object.values(byC).sort((a,b)=>b.u-a.u).slice(0,5), topMax=Math.max(1,...top.map(x=>x.u));
+  const years=PIPE_YEARS.map(y=>{ const f=fcByProduct(y); return {y,u:ks.reduce((a,k)=>a+sum(f[k]||[]),0)}; });
+  const bar=(w,col,h_=10)=>h("div",{style:{height:h_,borderRadius:3,background:"var(--surface-2)",flex:1,minWidth:60}},h("div",{style:{width:Math.max(w>0?1.5:0,w)+"%",height:h_,borderRadius:3,background:col}}));
+  const lbl={fontSize:12.5,whiteSpace:"nowrap"};
+  return h("div",{className:"card",style:{marginBottom:14}},
+    h("div",{style:{display:"flex",justifyContent:"space-between",gap:10,flexWrap:"wrap",alignItems:"baseline"}},
+      h("h3",null,"Pipeline overview — "+pyear),
+      h("div",{className:"csub",style:{margin:0}},scopeLabel+" · "+(prodFilter==="All"?"MX7 + MX Pro":prodFilter)+" units · Live, Contract, Awarded, Proposal and RFP go to FCST")),
+    h("div",{style:{display:"grid",gridTemplateColumns:"minmax(320px,1.25fr) minmax(280px,1fr)",gap:22,marginTop:12}},
+      // left: funnel + segment mix
+      h("div",null,
+        h("div",{className:"flbl"},"By stage — customers and "+pyear+" FCST units"),
+        st.map(x=>{ const inFc=FC_STAGES.includes(x.s);
+          return h("div",{key:x.s,style:{display:"grid",gridTemplateColumns:"86px 1fr 128px",gap:10,alignItems:"center",margin:"7px 0",opacity:x.n?1:.45},
+              title:x.s+": "+x.n+" customers · "+x.u.toLocaleString()+" units"},
+            h("div",{style:{...lbl,fontWeight:600,color:STAGE_COLOR[x.s]||"var(--ink)"}},x.s),
+            bar(inFc?x.u/maxU*100:x.n/maxN*100, inFc?(STAGE_COLOR[x.s]||"var(--azure)"):"var(--line-strong)",14),
+            h("div",{className:"tnum",style:{...lbl,textAlign:"right"}},h("b",null,x.n)," cust",inFc?h("span",{className:"muted"}," · "+x.u.toLocaleString()+" u"):null)); }),
+        h("div",{className:"flbl",style:{marginTop:16}},"By segment — customers per stage"),
+        segs.filter(sg=>inSeg.some(d=>d.ch===sg)).map(sg=>{ const L=inSeg.filter(d=>d.ch===sg), n=custN(L);
+          return h("div",{key:sg,style:{display:"grid",gridTemplateColumns:"120px 1fr 34px",gap:10,alignItems:"center",margin:"7px 0"}},
+            h("div",{style:lbl},sg),
+            h("div",{style:{display:"flex",height:16,borderRadius:4,overflow:"hidden",background:"var(--surface-2)"}},
+              STAGES.map(s=>{ const c=custN(L.filter(d=>d.stage===s)); return c? h("div",{key:s,title:sg+" · "+s+": "+c,
+                style:{width:(c/n*100)+"%",background:STAGE_COLOR[s]||"#9aa7b8",color:"#fff",fontSize:10,fontWeight:700,textAlign:"center",lineHeight:"16px",overflow:"hidden"}},c) : null; })),
+            h("div",{className:"tnum",style:{...lbl,textAlign:"right",fontWeight:700}},n)); }),
+        h("div",{style:{display:"flex",flexWrap:"wrap",gap:"4px 12px",marginTop:8,fontSize:11}},
+          STAGES.map(s=>h("span",{key:s,className:"muted"},h("span",{style:{display:"inline-block",width:9,height:9,borderRadius:2,background:STAGE_COLOR[s]||"#9aa7b8",marginRight:4}}),s)))),
+      // right: FCST totals + top 5
+      h("div",null,
+        h("div",{className:"flbl"},pyear+" FCST (Live → RFP)"),
+        h("div",{style:{display:"flex",alignItems:"baseline",gap:8}},h("div",{className:"tnum",style:{fontSize:30,fontWeight:800}},tot.toLocaleString()),h("span",{className:"muted"},"units")),
+        h("div",{className:"muted",style:{fontSize:12.5,marginBottom:8}},"MX7 "+t7.toLocaleString()+" · MX Pro "+tp.toLocaleString()),
+        h("div",{style:{display:"flex",height:12,borderRadius:4,overflow:"hidden",background:"var(--surface-2)"}},
+          h("div",{style:{width:(tot?commit/tot*100:0)+"%",background:"var(--good)"},title:"Committed (Live / Contract / Awarded)"}),
+          h("div",{style:{width:(tot?open/tot*100:0)+"%",background:"#7a8ca5"},title:"Open (Proposal / RFP)"})),
+        h("div",{style:{display:"flex",justifyContent:"space-between",fontSize:12,marginTop:4}},
+          h("span",null,h("b",{style:{color:"var(--good)"}},commit.toLocaleString())," committed (Live · Contract · Awarded)"),
+          h("span",null,h("b",null,open.toLocaleString())," open (Proposal · RFP)")),
+        h("div",{className:"flbl",style:{marginTop:14}},"FCST by year"),
+        h("div",{style:{display:"flex",gap:16,flexWrap:"wrap"}},years.map(x=>h("div",{key:x.y},h("span",{className:"muted",style:{fontSize:12}},x.y+" "),h("b",{className:"tnum"},x.u.toLocaleString()),h("span",{className:"muted",style:{fontSize:12}}," units")))),
+        h("div",{className:"flbl",style:{marginTop:14}},"Top 5 customers by "+pyear+" FCST"),
+        top.length? top.map((x,i)=>h("div",{key:x.c,style:{display:"grid",gridTemplateColumns:"18px minmax(90px,170px) 1fr 70px",gap:8,alignItems:"center",margin:"6px 0"}},
+            h("span",{className:"muted",style:{fontSize:12}},i+1),
+            h("span",{style:{...lbl,overflow:"hidden",textOverflow:"ellipsis"},title:x.c+" · "+x.ch+" · "+x.stage},x.c),
+            bar(x.u/topMax*100,STAGE_COLOR[x.stage]||"var(--azure)"),
+            h("span",{className:"tnum",style:{...lbl,textAlign:"right",fontWeight:700}},x.u.toLocaleString(),h("span",{className:"muted",style:{fontWeight:400}}," "+(tot?Math.round(x.u/tot*100):0)+"%"))))
+          : h("div",{className:"muted",style:{fontSize:12.5}},"No FCST quantities yet."))));
+}
 function PipelineTab({user,year}){
   const role=user.role, channel=user.channel;
   // opens on the year the FCST tab works on (in December that is already next year)
@@ -1895,29 +1959,7 @@ function PipelineTab({user,year}){
       )
     ):null,
 
-    h("div",{className:"card",style:{padding:0,overflow:"hidden",marginBottom:14}},
-      h("div",{style:{padding:"13px 16px"}},
-        h("h3",null,"Pipeline by stage — segment × stage"),
-        h("div",{className:"csub",style:{margin:0}}, scopeLabel+" · "+pyear+" · number of customers at each stage · Live, Contract, Awarded, Proposal and RFP go to FCST")),
-      h("div",{className:"tbl-wrap"},
-        h("table",null,
-          h("thead",null,h("tr",null,
-            h("th",null,"Segment"),
-            STAGES.map(s=>h("th",{key:s,style:{textAlign:"right",color:STAGE_COLOR[s]}}, s)),
-            h("th",{style:{textAlign:"right"}},"Customers"))),
-          h("tbody",null,
-            segs.map(seg=>h("tr",{key:seg},
-              h("td",null, seg),
-              STAGES.map(s=>{ const v=cell(seg,s); const fc=FC_STAGES.includes(s);
-                return h("td",{key:s,className:"tnum",style:{textAlign:"right",fontWeight:fc&&v?600:400,
-                  color:v? (fc?"var(--ink)":"var(--muted)") : "var(--faint)"}}, v||"–"); }),
-              h("td",{className:"tnum",style:{textAlign:"right",fontWeight:700}}, rowTot(seg)||"–"))),
-            h("tr",{className:"tot"},
-              h("td",null,"Total"),
-              STAGES.map(s=>h("td",{key:s,className:"tnum",style:{textAlign:"right"}}, colTot(s)||"–")),
-              h("td",{className:"tnum",style:{textAlign:"right"}}, grand))
-          )))
-    ),
+    h(PipeOverview,{scoped,segs,pyear,prodFilter,scopeLabel}),
 
     h("div",{className:"card",style:{padding:0,overflow:"hidden"}},
       h("div",{style:{padding:"13px 16px"}},
@@ -1982,7 +2024,7 @@ function FcstTab({user,year}){
   const [fyear,setFyear]=useState(PIPE_YEARS.includes(CUR_YEAR)?CUR_YEAR:PIPE_YEARS[0]); // current year by default
   const [chFilter,setChFilter]=useState(role==="rep"?channel:"all");
   const [unit,setUnit]=useState("units");
-  const [prod,setProd]=useState("MX7");
+  const [prod,setProd]=useState("All"); // All products by default (view); pick MX7 / MX Pro to enter
   const [,bump]=useState(0);
   const uns=useUnsaved();
   const nmKey=NEXT_M.yr+"-"+pad2(NEXT_M.mi+1);
@@ -2908,6 +2950,13 @@ function StockTab({user}){
     const r=await saveToSheet("stockship",pay);
     if(r.ok||r.kept){ if(status==="Planned") delete STOCK.ship[b.key]; else STOCK.ship[b.key]={ref:pay.ref,eta:pay.eta,status}; bumpStock(); setBook(null); }
     if(!r.ok) alert(failMsg(r,"Shipment "+b.key)); };
+  // reset: keep only the latest count per location + SKU (that is the opening stock the plan starts from)
+  const resetCounts=async()=>{ const last={}; STOCK.counts.slice().sort((a,b)=>a.date.localeCompare(b.date)).forEach(c=>{ last[c.loc+"|"+c.sku]=c; });
+    const keep=Object.values(last);
+    if(!confirm("Reset the stock count history?\n\n"+STOCK.counts.length+" count lines → "+keep.length+" (the latest count per location and SKU is kept, so stock does not change).\nThe removed lines cannot be brought back from the console.")) return;
+    const r=await pushChecked("stockcountreset",{rows:keep});
+    if(r.ok){ STOCK.counts=keep.map(c=>Object.assign({},c)); bumpStock(); alert("Count history reset — "+keep.length+" current counts kept."); }
+    else alert("Not reset: "+(r.error||"unknown")+(String(r.error||"").includes("unknown")?" — paste Code.gs v6.4.4 and deploy a new version.":"")); };
   const saveCount=async()=>{ const cdate=cnt.date||ymd(sunOfMon(W.weeks[NOW-1]));
     const rows=SKUS.filter(s=>cnt.vals[s.sku]!==undefined&&cnt.vals[s.sku]!=="").map(s=>{ const ci=W.idx(new Date(cdate+"T00:00:00"));
       const c= ci>=0&&ci<STK_NW ? (cnt.loc==="GB"?M[s.sku].gb[ci]:M[s.sku].kr[ci]) : 0; return {sku:s.sku,count:+cnt.vals[s.sku],calc:c}; });
@@ -2955,12 +3004,16 @@ function StockTab({user}){
       const ks=Object.keys(o).sort((a,b)=>(FAM_ORDER.indexOf(a)+99*(FAM_ORDER.indexOf(a)<0))-(FAM_ORDER.indexOf(b)+99*(FAM_ORDER.indexOf(b)<0)));
       return ks.length? h("div",{className:"stk-fam",style:{marginTop:6,display:"flex",flexWrap:"wrap",gap:"2px 10px",fontSize:12.5}},
         ks.map(f=>h("span",{key:f},h("span",{className:"muted"},f+" "),h("b",{className:"tnum",style:{color:"var(--ink)"}},fmt(o[f]))))) : null; };
-    const tiles=[["GB warehouse",fmt(gb),h(React.Fragment,null,gb==null?"no stock count yet":(av?(gb/av).toFixed(1):"—")+" weeks of cover",byFam(m=>m.asGb))],
+    const allTot=(gb||0)+(kr||0)+(tr||0);
+    const nxLine= nx? h("div",{style:{fontSize:11.5,marginTop:6,color:"var(--muted)"}},"Next delivery: ",h("b",{style:{color:"var(--ink)"}},wkLblY(wkAt(nx.del))),
+        " · "+(nx.mode==="Sea"?"vessel ":"air ")+(nx.ref||"(not booked)")+" · "+fmt(Object.values(nx.lines).reduce((a,b)=>a+b,0))+" units")
+      : h("div",{style:{fontSize:11.5,marginTop:6,color:"var(--muted)"}},"Next delivery: nothing planned");
+    const tiles=[["Total stock",fmt(allTot),h(React.Fragment,null,"KR + in transit + GB",byFam(m=>(m.asKr||0)+(m.tr[last]||0)+(m.asGb||0)))],
+      ["GB warehouse",fmt(gb),h(React.Fragment,null,gb==null?"no stock count yet":(av?(gb/av).toFixed(1):"—")+" weeks of cover",byFam(m=>m.asGb))],
       ["KR factory",fmt(kr),h(React.Fragment,null,kr==null?"no KR count yet":"produced, not yet shipped",byFam(m=>m.asKr))],
-      ["In transit",fmt(tr),h(React.Fragment,null,"ETD done, not yet in our warehouse",tr?byFam(m=>m.tr[last]):null)],
-      ["Next delivery",nx?wkLblY(wkAt(nx.del)):"—",nx?(nx.mode==="Sea"?"Vessel ":"Air ")+(nx.ref||"(not booked)")+" · "+fmt(Object.values(nx.lines).reduce((a,b)=>a+b,0))+" units":"nothing planned"],
+      ["In transit",fmt(tr),h(React.Fragment,null,"ETD done, not yet in our warehouse",tr?byFam(m=>m.tr[last]):null,nxLine)],
       ["SKUs at risk",String(risk.length),outs.length?outs.length+" run out: "+outs.map(s=>s.sku).join(", "):"below "+cfg.safety+"-week safety stock"]];
-    const show=limited?[0,3,4]:[0,1,2,3,4];
+    const show=limited?[1,4]:[0,1,2,3,4];
     const nxt4=k=>SKUS.reduce((a,s)=>a+M[s.sku][k].slice(NOW,NOW+4).reduce((x,y)=>x+y,0),0);
     // chart
     const from=last, n=Math.min(14,STK_NW-from), tot=[...Array(n)].map((_,k)=>SKUS.reduce((a,s)=>a+M[s.sku].gb[from+k],0));
@@ -3126,7 +3179,9 @@ function StockTab({user}){
               h("td",null,h("input",{className:"stk-cell",inputMode:"numeric",value:v===undefined?"":v,onChange:e=>setCnt(Object.assign({},cnt,{vals:Object.assign({},cnt.vals,{[s.sku]:e.target.value.replace(/[^\d]/g,"")})}))})),
               h("td",{className:v!==undefined&&v!==""&&c!=null&&+v<c?"stk-neg":""}, v!==undefined&&v!==""&&c!=null ? ((+v-c>0?"+":"")+(+v-c)) : "—")); })))),
         h("div",{style:{marginTop:10}},h("button",{className:"go",style:{width:"auto",padding:"8px 16px",fontSize:12.5},onClick:saveCount},"Save count"))),
-      h("div",{className:"card"},h("h3",null,"Count history"),
+      h("div",{className:"card"},
+        h("div",{style:{display:"flex",justifyContent:"space-between",alignItems:"center",gap:10}},h("h3",null,"Count history"),
+          edit&&STOCK.counts.length? h("button",{className:"stk-btn sec",onClick:resetCounts,title:"Clears the history; keeps the latest count per location and SKU (the current opening stock)"},"Reset history") : null),
         hist.length? h("div",{className:"tbl-wrap"},h("table",null,h("thead",null,h("tr",null,["Date","Where","SKU","Calculated","Counted","Adjustment","By"].map(c=>h("th",{key:c},c)))),
           h("tbody",null,hist.map((c,i)=>h("tr",{key:i},h("td",null,c.date),h("td",null,c.loc),h("td",null,c.sku),h("td",null,fmt(c.calc)),h("td",null,fmt(c.count)),
             h("td",{className:c.count<c.calc?"stk-neg":""},(c.count-c.calc>0?"+":"")+(c.count-c.calc)),h("td",{className:"muted"},c.by||"")))))) : h("div",{className:"muted"},"No counts yet. Enter the first GB and KR counts — they become the opening stock.")));
@@ -3364,7 +3419,7 @@ function InsightTab({user}){
   usePipe(); useBpv(); useWeekly();
   const role=user.role, channel=user.channel;
   const years=[...new Set(PIPE_YEARS.concat(BP_YEARS))].sort();
-  const [yr,setYr]=useState(years.indexOf(Math.max(CUR_YEAR,2027))>=0 ? Math.max(CUR_YEAR,2027) : CUR_YEAR);
+  const [yr,setYr]=useState(years.indexOf(CUR_YEAR)>=0 ? CUR_YEAR : years[0]); // current year by default
   const lastAct = yr<CUR_YEAR ? 11 : yr===CUR_YEAR ? CUR_MONTH : -1;      // last month that can hold actuals
   const defAsOf = yr<CUR_YEAR ? 11 : yr===CUR_YEAR ? Math.max(0,CUR_MONTH-1) : -1; // last complete month
   const [asOf,setAsOf]=useState(defAsOf);
@@ -3648,9 +3703,11 @@ function normPriceRow(r){ return {id:String(r.id||uid()), c:String(r.c||""), ch:
   validTo:String(r.validTo||"").slice(0,10), terms:String(r.terms||""), link:String(r.link||""), note:String(r.note||""), by:String(r.by||""), at:String(r.at||"")}; }
 function applyPrice(p){ if(!p||typeof p!=="object") return;
   if(Array.isArray(p.rows)) PRICEBOOK.rows=p.rows.map(normPriceRow).filter(r=>r.c&&r.sku);
-  if(Array.isArray(p.cost)){ PRICEBOOK.cost={}; PRICEBOOK.parts={}; PRICEBOOK.seg={};
+  if(Array.isArray(p.cost)){ PRICEBOOK.cost={}; PRICEBOOK.parts={}; PRICEBOOK.cust={}; PRICEBOOK.single=null;
     p.cost.forEach(x=>{ if(!x||!x.sku) return; const sk=String(x.sku);
-      if(sk.startsWith("segment:")){ if(x.parts) PRICEBOOK.seg[sk.slice(8)]=Object.assign({},x.parts); return; }
+      if(sk==="setting:single"){ if(x.parts&&x.parts.delivery!=null) PRICEBOOK.single=+x.parts.delivery; return; }
+      if(sk.startsWith("customer:")){ if(x.parts) PRICEBOOK.cust[sk.slice(9)]={single:+x.parts.delivery===1,jt:+x.parts.jumptech===1}; return; }
+      if(sk.startsWith("segment:")) return; // older per-segment rows (replaced by per-customer choices)
       if(x.parts){ PRICEBOOK.parts[sk]=Object.assign({},x.parts); PRICEBOOK.cost[sk]=COST_PARTS.reduce((a,[k])=>a+(+x.parts[k]||0),0); }
       else if(+x.cost) PRICEBOOK.cost[sk]=+x.cost; }); }
   bumpPrice(); }
@@ -3673,23 +3730,25 @@ function skuMixOf(accts){ const m={}; Object.values(SKU_BY_YEAR).forEach(L=>(L||
 function wavg(rows,key,accts,f){ const L=rows.filter(r=>skuKey(r.sku)===key && f(r)!=null); if(!L.length) return null;
   const mix=skuMixOf(accts); let w=0,t=0; L.forEach(r=>{ const q=mix[r.sku]||0; w+=q; t+=q*f(r); });
   return w ? t/w : L.reduce((a,r)=>a+f(r),0)/L.length; }
-/* Variable cost per unit = SKU parts; a segment may replace delivery (single drop instead of pallet) and Jumptech. */
+/* Variable cost per unit = SKU parts. Per customer: delivery Bulk (pallet, the SKU's delivery) or Single (one fee for
+   every unit), and Jumptech yes / no (the SKU's Jumptech fee). */
 const COST_PARTS=[["mc","MC (material)"],["production","Production"],["ocean","Ocean freight"],["inland","Inland logistics"],["delivery","Delivery (pallet)"],["cs","CS / warranty"],["jumptech","Jumptech"],["other","Other"]];
 // PnL_Humax_2026_HUK_2026-12 · 0. Assumptions (MC 2026 Q4 at GBP/USD 1.34, CS = 5% of MC)
-const PNL_COST={"MX7 Socket":{mc:172.43,production:37.59,ocean:5.28,inland:0,delivery:1.89,cs:8.62,jumptech:0,other:0},
-  "MX7 5m":{mc:180.01,production:37.59,ocean:7.93,inland:0,delivery:2.83,cs:9.00,jumptech:0,other:0},
-  "MX7 7.5m":{mc:188.88,production:37.59,ocean:7.93,inland:0,delivery:2.83,cs:9.44,jumptech:0,other:0}};
-const PNL_SEG={Automotive:{delivery:6.49,jumptech:12},eCommerce:{delivery:6.49,jumptech:12}};
+const PNL_COST={"MX7 Socket":{mc:172.43,production:37.59,ocean:5.28,inland:0,delivery:1.89,cs:8.62,jumptech:12,other:0},
+  "MX7 5m":{mc:180.01,production:37.59,ocean:7.93,inland:0,delivery:2.83,cs:9.00,jumptech:12,other:0},
+  "MX7 7.5m":{mc:188.88,production:37.59,ocean:7.93,inland:0,delivery:2.83,cs:9.44,jumptech:12,other:0}};
+const PNL_SINGLE=6.49; // single delivery £/unit (PnL)
+// PnL default by segment: Automotive / eCommerce = single delivery + Jumptech; Retail / Installer = bulk, no Jumptech
+const custCostOpt=(c,ch)=> (PRICEBOOK.cust||{})[c+"||"+ch] || {single:ch==="Automotive"||ch==="eCommerce", jt:ch==="Automotive"||ch==="eCommerce"};
+const singleFee=()=> PRICEBOOK.single!=null ? PRICEBOOK.single : PNL_SINGLE;
 // nothing saved yet → the PnL figures (so the P&L shows margins straight away; Variable cost tab says so)
 const costSaved=()=> Object.keys(PRICEBOOK.parts||{}).length>0 || Object.keys(PRICEBOOK.cost||{}).length>0;
-function costOf(sku,ch){ if(!costSaved()){ const P=PNL_COST[sku]; if(!P) return null; const S=PNL_SEG[ch]||{};
-    return COST_PARTS.reduce((a,[k])=>a+((k==="delivery"||k==="jumptech")&&S[k]!=null?S[k]:(P[k]||0)),0); }
-  const P=(PRICEBOOK.parts||{})[sku];
-  if(!P) return PRICEBOOK.cost[sku]!=null? PRICEBOOK.cost[sku] : null;
-  const S=(PRICEBOOK.seg||{})[ch]||{}, v=(k)=> (S[k]!=null&&S[k]!=="" && (k==="delivery"||k==="jumptech")) ? +S[k] : (+P[k]||0);
-  return COST_PARTS.reduce((a,[k])=>a+v(k),0); }
-function wavgCost(key,accts,ch){ const skus=(costSaved()?Object.keys(PRICEBOOK.cost):Object.keys(PNL_COST)).filter(s=>skuKey(s)===key); if(!skus.length) return null;
-  const c=s=>costOf(s,ch||(accts[0]&&accts[0][1])); const mix=skuMixOf(accts); let w=0,t=0; skus.forEach(s=>{ const q=mix[s]||0; w+=q; t+=q*c(s); });
+function costOf(sku,c,ch){ const P= costSaved() ? (PRICEBOOK.parts||{})[sku] : PNL_COST[sku];
+  if(!P) return costSaved()&&PRICEBOOK.cost[sku]!=null? PRICEBOOK.cost[sku] : null;
+  const o=custCostOpt(c,ch);
+  return COST_PARTS.reduce((a,[k])=> a + (k==="delivery" ? (o.single? singleFee() : (+P.delivery||0)) : k==="jumptech" ? (o.jt? (+P.jumptech||0) : 0) : (+P[k]||0)), 0); }
+function wavgCost(key,accts,ch,cust){ const skus=(costSaved()?Object.keys(PRICEBOOK.cost):Object.keys(PNL_COST)).filter(s=>skuKey(s)===key); if(!skus.length) return null;
+  const c=s=>costOf(s,cust||(accts[0]&&accts[0][0]),ch||(accts[0]&&accts[0][1])); const mix=skuMixOf(accts); let w=0,t=0; skus.forEach(s=>{ const q=mix[s]||0; w+=q; t+=q*c(s); });
   return w ? t/w : skus.reduce((a,s)=>a+c(s),0)/skus.length; }
 let _pmemo={v:-1,p:-1,m:{}};
 function memoP(k,fn){ if(_pmemo.v!==PRICE_VER||_pmemo.p!==PIPE_VER) _pmemo={v:PRICE_VER,p:PIPE_VER,m:{}}; if(!(k in _pmemo.m)) _pmemo.m[k]=fn(); return _pmemo.m[k]; }
@@ -3900,7 +3959,7 @@ function dealPL(c,ch,units,accts){
   const o={src,u7:units.mx7||0,up:units.mxpro||0,gross:0,reb:0,cost:0,costMissing:false,inst:0,instRev:0,instN:0};
   o.units=o.u7+o.up;
   ["mx7","mxpro"].forEach(k=>{ const u=units[k]||0; if(!u) return;
-    const p=wavg(rows,k,accts,r=>r.hw), price=p==null?PRICE[k]:p, rp=wavg(rows,k,accts,r=>r.rebPct)||0, cst=wavgCost(k,accts,ch);
+    const p=wavg(rows,k,accts,r=>r.hw), price=p==null?PRICE[k]:p, rp=wavg(rows,k,accts,r=>r.rebPct)||0, cst=wavgCost(k,accts,ch,c);
     o.gross+=u*price; o.reb+=u*price*rp/100;
     if(cst==null) o.costMissing=true; else o.cost+=u*cst;
     const ir=rows.filter(r=>skuKey(r.sku)===k&&r.inst);
@@ -3985,38 +4044,54 @@ function ProfitTab({user,view:fv,onCost}){
   const skus=skuList();
   const editCost=can("profit");
   const savedAny=Object.keys(PRICEBOOK.parts||{}).length>0||Object.keys(PRICEBOOK.cost).length>0;
-  // draft: {sku:{part:value}} and {segment:{delivery,jumptech}}; prefilled from the PnL when nothing is saved yet
-  const initCD=()=>{ const sk={}, sg={};
+  // Live customers (Live / Contract deals, and customers priced Live) — delivery and Jumptech chosen per customer
+  const liveCust=(()=>{ const m=new Map(); allDeals().filter(d=>d.stage==="Live"||d.stage==="Contract").forEach(d=>m.set(d.c+"||"+d.ch,{c:d.c,ch:d.ch}));
+    PRICEBOOK.rows.filter(r=>SELLING_KINDS.includes(r.kind)).forEach(r=>m.set(r.c+"||"+r.ch,{c:r.c,ch:r.ch}));
+    return [...m.values()].sort((a,b)=>a.ch.localeCompare(b.ch)||a.c.localeCompare(b.c)); })();
+  // draft: {sku:{part:value}}, {cust:{key:{single,jt}}}, single fee; prefilled from the PnL when nothing is saved yet
+  const initCD=()=>{ const sk={}, sg={}, cu={};
     skus.forEach(s=>{ const P=(PRICEBOOK.parts||{})[s]; sk[s]={}; COST_PARTS.forEach(([k])=>{ sk[s][k]= P&&P[k]!=null ? P[k] : (!savedAny&&PNL_COST[s]? PNL_COST[s][k] : (k==="mc"&&!P&&PRICEBOOK.cost[s]!=null? PRICEBOOK.cost[s] : "")); }); });
-    CHANNELS.forEach(c=>{ const S=(PRICEBOOK.seg||{})[c]; sg[c]={delivery: S&&S.delivery!=null?S.delivery:(!savedAny&&PNL_SEG[c]?PNL_SEG[c].delivery:""), jumptech: S&&S.jumptech!=null?S.jumptech:(!savedAny&&PNL_SEG[c]?PNL_SEG[c].jumptech:"")}; });
-    return {sku:sk,seg:sg,prefilled:!savedAny}; };
+    liveCust.forEach(x=>{ cu[x.c+"||"+x.ch]=Object.assign({},custCostOpt(x.c,x.ch)); });
+    return {sku:sk,cust:cu,single:singleFee(),prefilled:!savedAny}; };
   const cd=costD||initCD();
   const tot=s=>COST_PARTS.reduce((a,[k])=>a+(+cd.sku[s][k]||0),0), has=s=>COST_PARTS.some(([k])=>cd.sku[s][k]!==""&&cd.sku[s][k]!=null);
   const setPart=(s,k,v)=>{ const n=JSON.parse(JSON.stringify(cd)); n.sku[s][k]=v; n.prefilled=cd.prefilled; setCostD(n); markUnsaved("price","cost"); };
-  const setSeg=(c,k,v)=>{ const n=JSON.parse(JSON.stringify(cd)); n.seg[c][k]=v; setCostD(n); markUnsaved("price","cost"); };
+  const setCust=(key,k,v)=>{ const n=JSON.parse(JSON.stringify(cd)); n.cust[key]=Object.assign({},n.cust[key]||{}, {[k]:v}); setCostD(n); markUnsaved("price","cost"); };
+  const setSingle=v=>{ const n=JSON.parse(JSON.stringify(cd)); n.single=v; setCostD(n); markUnsaved("price","cost"); };
   const saveCost=async()=>{
     const rows=skus.filter(has).map(s=>({sku:s,cost:Math.round(tot(s)*100)/100,parts:Object.fromEntries(COST_PARTS.map(([k])=>[k,cd.sku[s][k]===""?null:+cd.sku[s][k]]))}))
-      .concat(CHANNELS.filter(c=>cd.seg[c].delivery!==""||cd.seg[c].jumptech!=="").map(c=>({sku:"segment:"+c,cost:0,parts:{delivery:cd.seg[c].delivery===""?null:+cd.seg[c].delivery,jumptech:cd.seg[c].jumptech===""?null:+cd.seg[c].jumptech}})));
+      .concat([{sku:"setting:single",cost:0,parts:{delivery:cd.single===""?PNL_SINGLE:+cd.single}}])
+      .concat(Object.entries(cd.cust||{}).map(([k,o])=>({sku:"customer:"+k,cost:0,parts:{delivery:o.single?1:0,jumptech:o.jt?1:0}})));
     const r=await saveToSheet("pricecost",{rows});
     if(r.ok||r.kept){ applyPrice({cost:rows}); setCostD(null); clearUnsaved("price","cost"); }
     if(r.ok) alert("Variable cost saved."); else alert(failMsg(r,"Variable cost")); };
   const ci=(v,on)=> editCost? h("input",{type:"number",step:"0.01",value:v,onChange:on,style:{...inp,width:74,textAlign:"right",padding:"4px 6px"}}) : (v===""?"—":fmtP(v));
   const costView=h("div",null,
     h("div",{className:"card",style:{padding:0,overflow:"hidden",marginBottom:14}},
-      h("div",{style:{padding:"13px 16px"}},h("h3",null,"Variable cost per unit — by SKU (£, pallet delivery)"),
-        h("div",{className:"csub",style:{margin:0}},"Every cost that moves with each unit sold. Customer P&L uses the total, with the segment's delivery / Jumptech below where set."+(cd.prefilled?" Prefilled from PnL_Humax_2026_HUK_2026-12 (0. Assumptions: MC 2026 Q4, CS = 5% of MC) — check and Save.":""))),
+      h("div",{style:{padding:"13px 16px"}},h("h3",null,"Variable cost per unit — by SKU (£)"),
+        h("div",{className:"csub",style:{margin:0}},"Every cost that moves with each unit sold. Delivery = bulk (pallet) rate; Jumptech = the fee when a customer uses it — both chosen per Live customer below. Total = all parts (bulk, with Jumptech)."+(cd.prefilled?" Prefilled from PnL_Humax_2026_HUK_2026-12 (0. Assumptions: MC 2026 Q4, CS = 5% of MC) — check and Save.":""))),
       h("div",{className:"tbl-wrap",style:{border:"none",borderRadius:0}},h("table",null,
         h("thead",null,h("tr",null,h("th",{style:{textAlign:"left"}},"SKU"),...COST_PARTS.map(([k,n])=>h("th",{key:k},n)),th("Total",1),th("List £",1),th("CM at list",1))),
         h("tbody",null,skus.map(s=>{ const lp=listPriceOf(s), t=tot(s);
           return h("tr",{key:s},h("td",{style:{textAlign:"left",whiteSpace:"nowrap"}},s),
             ...COST_PARTS.map(([k])=>h("td",{key:k},ci(cd.sku[s][k],e=>setPart(s,k,e.target.value)))),
             td(has(s)?h("b",null,fmtP(Math.round(t*100)/100)):"—"),td(fmtP(lp)),td(has(s)&&lp? pct(lp-t,lp)+"%" : "—")); }))))),
-    h("div",{className:"card",style:{maxWidth:620}},
-      h("h3",null,"By segment — replaces the SKU value"),
-      h("div",{className:"csub"},"Single delivery instead of pallet, and the Jumptech fee, where a segment differs (PnL: Automotive / eCommerce £6.49 single delivery + £12 Jumptech). Empty = use the SKU value."),
-      h("table",null,h("thead",null,h("tr",null,h("th",{style:{textAlign:"left"}},"Segment"),th("Delivery £/unit",1),th("Jumptech £/unit",1))),
-        h("tbody",null,CHANNELS.map(c=>h("tr",{key:c},h("td",{style:{textAlign:"left"}},c),
-          h("td",null,ci(cd.seg[c].delivery,e=>setSeg(c,"delivery",e.target.value))),h("td",null,ci(cd.seg[c].jumptech,e=>setSeg(c,"jumptech",e.target.value)))))))),
+    h("div",{className:"card"},
+      h("div",{style:{display:"flex",justifyContent:"space-between",gap:10,flexWrap:"wrap",alignItems:"flex-start"}},
+        h("div",null,h("h3",null,"Live customers — delivery and Jumptech"),
+          h("div",{className:"csub",style:{margin:0}},"Bulk = pallet delivery (the SKU's Delivery above) · Single = one fee per unit · Jumptech = the SKU's Jumptech fee. PnL default: Automotive / eCommerce single + Jumptech, Retail / Installer bulk.")),
+        h("label",{style:{fontSize:12.5,display:"flex",gap:6,alignItems:"center"}},"Single delivery £/unit",ci(cd.single,e=>setSingle(e.target.value)))),
+      h("div",{className:"tbl-wrap",style:{marginTop:10}},h("table",null,
+        h("thead",null,h("tr",null,h("th",{style:{textAlign:"left"}},"Customer"),h("th",{style:{textAlign:"left"}},"Segment"),h("th",{style:{textAlign:"left"}},"Delivery"),h("th",{style:{textAlign:"left"}},"Jumptech"),
+          ...["MX7 Socket","MX7 5m","MX7 7.5m"].map(x=>h("th",{key:x,style:{textAlign:"right"}},x.replace("MX7 ","")+" £/unit")))),
+        h("tbody",null, liveCust.map(x=>{ const key=x.c+"||"+x.ch, o=(cd.cust||{})[key]||custCostOpt(x.c,x.ch);
+          const vc=sku=>{ const P=cd.sku[sku]; if(!P||!COST_PARTS.some(([k])=>P[k]!==""&&P[k]!=null)) return null;
+            return COST_PARTS.reduce((a,[k])=>a+(k==="delivery"?(o.single?(+cd.single||0):(+P.delivery||0)):k==="jumptech"?(o.jt?(+P.jumptech||0):0):(+P[k]||0)),0); };
+          const sel=(k,val,opts)=> editCost? h("select",{value:val?"1":"0","aria-label":k+" "+x.c,onChange:e=>setCust(key,k,e.target.value==="1"),style:{...inp,padding:"4px 6px"}},opts.map(([v,n])=>h("option",{key:v,value:v},n))) : (val?opts.find(o=>o[0]==="1")[1]:opts.find(o=>o[0]==="0")[1]);
+          return h("tr",{key},h("td",{style:{textAlign:"left",fontWeight:600}},x.c),h("td",{style:{textAlign:"left"},className:"muted"},x.ch),
+            h("td",{style:{textAlign:"left"}},sel("single",o.single,[["0","Bulk (pallet)"],["1","Single"]])),
+            h("td",{style:{textAlign:"left"}},sel("jt",o.jt,[["1","Yes"],["0","No"]])),
+            ...["MX7 Socket","MX7 5m","MX7 7.5m"].map(sku=>{ const v=vc(sku); return td(v==null?"—":fmtP(Math.round(v*100)/100)); })); }))))),
     editCost? h("div",{style:{marginTop:12,display:"flex",gap:10}},
       h("button",{className:"go",style:{width:"auto",padding:"9px 18px",fontSize:12.5,opacity:(costD||cd.prefilled)?1:.5},onClick:(costD||cd.prefilled)?saveCost:undefined},"Save variable cost"),
       costD? h("button",{className:"btn",onClick:()=>{ setCostD(null); clearUnsaved("price","cost"); }},"Discard"):null) : null);
@@ -4053,9 +4128,9 @@ const NAV=[
   {id:"sales",ic:"≣",name:"Sales"},
   {id:"fcst",ic:"◔",name:"FCST"},
   {id:"pipeline",ic:"⇗",name:"Pipeline"},
-  {id:"bp",ic:"◉",name:"Business plan (KPI)"},
   {id:"stock",ic:"▤",name:"Stock"},
   {id:"profit",ic:"◒",name:"Profit center"},
+  {id:"bp",ic:"◉",name:"Business plan (KPI)"},
   {grp:"Performance"},
   {id:"perf",ic:"◈",name:"Performance report"},
   {grp:"Settings"},

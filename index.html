@@ -220,7 +220,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v6.6.1 · 2026-12-15"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.6.2 · 2026-12-15"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -1564,7 +1564,7 @@ function SalesTab({user,year:yearProp,segOnly,month}){
   const segCard=h("div",{className:"card",style:{padding:0,overflow:"hidden"}},
       h("div",{style:{padding:"13px 16px"}},
         h("h3",null,"Monthly BP / FCST / Actual by segment"),
-        h("div",{className:"csub",style:{margin:0}},"Each segment shows three lines — Business Plan (active version), "+(fromDm?"Forecast":"Forecast from the FCST tab (Live / Contract / Awarded; next month fixed after the first weekend)")+", Actual, and Actual + FCST (past months Actual, "+(fcFrom<12?MONTHS[Math.min(fcFrom,11)].slice(0,3)+" on FCST":"all Actual")+"). Units / Revenue £ switch at the top. "+MONTHS[m]+" highlighted.")),
+        h("div",{className:"csub",style:{margin:0}},"Each segment shows three lines — Business Plan (active version), "+(fromDm?"Forecast":"Forecast from the FCST tab (Live / Contract / Awarded / Proposal / RFP; next month fixed after the first weekend)")+", Actual, and Actual + FCST (past months Actual, "+(fcFrom<12?MONTHS[Math.min(fcFrom,11)].slice(0,3)+" on FCST":"all Actual")+"). Units / Revenue £ switch at the top. "+MONTHS[m]+" highlighted.")),
       h("div",{className:"tbl-wrap"},
         h("table",null,
           h("thead",null,h("tr",null,
@@ -1766,9 +1766,9 @@ function BranchTable({user,year}){
 }
 
 /* ============================== PIPELINE (stage only) ============================== */
-// Stages, highest first. Only Live / Contract / Awarded deals go to the FCST tab.
+// Stages, highest first. Only Live / Contract / Awarded / Proposal / RFP deals go to the FCST tab.
 const STAGES=["Live","Contract","Awarded","Proposal","RFP","Prospect","Suspect"];
-const FC_STAGES=["Live","Contract","Awarded"];
+const FC_STAGES=["Live","Contract","Awarded","Proposal","RFP"]; // Proposal and RFP added Dec 2026
 const STAGE_COLOR={Live:"var(--good)",Contract:"#0f766e",Awarded:"var(--azure)",Proposal:"#2f6fb0",RFP:"#6b5fb5",Prospect:"#6ba3d6",Suspect:"#9aa7b8"};
 const PIPE_YEARS=[2026,2027];
 function PipelineTab({user,year}){
@@ -1898,7 +1898,7 @@ function PipelineTab({user,year}){
     h("div",{className:"card",style:{padding:0,overflow:"hidden",marginBottom:14}},
       h("div",{style:{padding:"13px 16px"}},
         h("h3",null,"Pipeline by stage — segment × stage"),
-        h("div",{className:"csub",style:{margin:0}}, scopeLabel+" · "+pyear+" · number of customers at each stage · Live, Contract and Awarded go to FCST")),
+        h("div",{className:"csub",style:{margin:0}}, scopeLabel+" · "+pyear+" · number of customers at each stage · Live, Contract, Awarded, Proposal and RFP go to FCST")),
       h("div",{className:"tbl-wrap"},
         h("table",null,
           h("thead",null,h("tr",null,
@@ -1967,7 +1967,7 @@ function PipelineTab({user,year}){
 }
 
 /* ============================== FCST (annual entry, next month fixed) ============================== */
-// Only Live / Contract / Awarded deals. Quantities are entered month by month for the year.
+// Only Live / Contract / Awarded / Proposal / RFP deals. Quantities are entered month by month for the year.
 // Next month (M+1) must be fixed by the end of the current month's first weekend; after that
 // it locks. The current month and earlier were fixed in earlier months and stay read-only.
 // A Manager can reopen next month.
@@ -2054,7 +2054,7 @@ function FcstTab({user,year}){
             ? "The first weekend of "+MONTHS[CUR_MONTH]+" has passed, so "+nmLabel+" is locked. Later months stay open."
             : nmStatus==="fixing" && FIX_PASSED
               ? nmLabel+" has been reopened by the Manager for everyone. It locks again when the Manager presses Re-lock."
-              : daysLeft+" day"+(daysLeft===1?"":"s")+" left. Enter "+nmLabel+" for every Live, Contract and Awarded deal before the end of "+dl+". After that only the Manager can change it.")),
+              : daysLeft+" day"+(daysLeft===1?"":"s")+" left. Enter "+nmLabel+" for every Live, Contract, Awarded, Proposal and RFP deal before the end of "+dl+". After that only the Manager can change it.")),
       can("fcst") && role!=="rep" && FIX_PASSED
         ? h("button",{className:"go",style:{width:"auto",padding:"9px 16px",fontSize:12.5},
             onClick:toggleReopen}, unlocked?"Re-lock "+MONTHS[NEXT_M.mi]:"Reopen "+MONTHS[NEXT_M.mi])
@@ -2073,7 +2073,7 @@ function FcstTab({user,year}){
       h("div",{className:"seg"},
         h("button",{className:unit==="units"?"on":"",onClick:()=>setUnit("units")},"Units"),
         h("button",{className:unit==="value"?"on":"",onClick:()=>setUnit("value")},"Revenue £")),
-      h("span",{className:"muted",style:{fontSize:12}}, rows.length+" Live / Contract / Awarded deals · "+prod),
+      h("span",{className:"muted",style:{fontSize:12}}, rows.length+" Live / Contract / Awarded / Proposal / RFP deals · "+prod),
       prod==="All" && can("fcst")? h("span",{className:"badge",style:{background:"var(--warn-bg)",color:"var(--warn)",borderColor:"var(--warn)"}},"View only — pick MX7 or MX Pro to enter quantities"):null,
       !can("fcst")? h("span",{className:"badge",style:{marginLeft:"auto"}},"View only") :
       h("div",{style:{marginLeft:"auto",display:"flex",gap:10,alignItems:"center"}},
@@ -2120,7 +2120,7 @@ function FcstTab({user,year}){
       h("div",{style:{padding:"13px 16px"}},
         h("h3",null,fyear+" forecast — annual quantity by month"),
         h("div",{className:"csub",style:{margin:0}},
-          "Live, Contract and Awarded deals from the Pipeline tab ("+prod+"). "+
+          "Live, Contract, Awarded, Proposal and RFP deals from the Pipeline tab ("+prod+"). "+
           (!can("fcst")? "View only — numbers can't be changed here." : editable? "Fixed months are read-only; open months can be changed any time." : "Showing MX7 + MX Pro combined — pick MX7 or MX Pro to edit."))),
       h("div",{className:"tbl-wrap"},
         h("table",null,
@@ -2411,7 +2411,7 @@ function PerfTab({user,year:yearProp}){
   const ytdTo=(arr,to)=>{ let s=0; for(let i=0;i<=to;i++) s+=arr[i]||0; return s; };
 
   // the selected rep's monthly BP/FCST/Actual (product-filtered)
-  // FCST: 2026 = DM by customer; 2027+ = FCST tab (Live / Contract / Awarded deals), as on Dashboard and Sales
+  // FCST: 2026 = DM by customer; 2027+ = FCST tab (Live / Contract / Awarded / Proposal / RFP deals), as on Dashboard and Sales
   const fromDm=FC_FROM_DM(year);
   const z=()=>Array(12).fill(0);
   const allRows=custFor(year).map(r=>({...r, fc: fromDm ? r.fc : z()}));
@@ -3598,7 +3598,7 @@ function InsightTab({user}){
             h("span",null,h("i",{style:{background:"var(--ink)"}}),"BP")),
           h("div",{style:{maxWidth:640}},coverage.svg)), coverage.read)),
     h("div",{className:"muted",style:{fontSize:11.5,lineHeight:1.6}},
-      "Same data as the Dashboard: actuals from weekly entry, BP = active plan version, FCST = "+(fcName==="FCST"?"FCST tab (Live / Contract / Awarded)":"monthly forecast by customer")+". ",
+      "Same data as the Dashboard: actuals from weekly entry, BP = active plan version, FCST = "+(fcName==="FCST"?"FCST tab (Live / Contract / Awarded / Proposal / RFP)":"monthly forecast by customer")+". ",
       "Revenue values MX7 at £"+PRICE.mx7+" and MX Pro at £"+PRICE.mxpro+". Forecast accuracy uses the FCST snapshot taken when each month is fixed (first weekend of the month before).")
   );
 }
@@ -3910,7 +3910,7 @@ function ProfitTab({user,view:fv,onCost}){
   const inCh=ch=> role==="rep" ? ch===channel : (chF==="all"||ch===chF);
   const fcFrom = +yr<CUR_YEAR ? 12 : +yr>CUR_YEAR ? 0 : CUR_MONTH;
   const useAc = basis==="acfc" && fcFrom>0;
-  // units per deal: FCST (Live / Contract / Awarded), with actuals of its customers for past months
+  // units per deal: FCST (Live / Contract / Awarded / Proposal / RFP), with actuals of its customers for past months
   const cust=useAc? custFor(yr) : [];
   const used=new Set(), lines=[];
   pipeFor(yr).filter(d=>FC_STAGES.includes(d.stage) && inCh(d.ch)).forEach(d=>{
@@ -4054,7 +4054,7 @@ const TITLES={
   dashboard:["Dashboard","Year 2026/2027 · this week & MTD first"],
   insight:["Insight","Where the year lands · where the gap is · can we trust the forecast and the pipeline"],
   sales:["Sales","Monthly BP / FCST / Actual by customer"],
-  fcst:["FCST","Live / Contract / Awarded · annual by month · next month fixed after first weekend"],
+  fcst:["FCST","Live / Contract / Awarded / Proposal / RFP · annual by month · next month fixed after first weekend"],
   pipeline:["Pipeline","Stage by deal — Suspect to Live"],
   bp:["Business plan (KPI)","2027 plan by segment — versioned"],
   price:["Price","Final proposal and contract price per customer and SKU · rebates · installation"],

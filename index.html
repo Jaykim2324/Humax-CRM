@@ -220,7 +220,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v6.7.5 · 2026-12-15"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.7.6 · 2026-12-15"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -2638,42 +2638,6 @@ function PerfTab({user,year:yearProp}){
     ),
 
     // customer / segment detail for the chosen period
-    h("div",{className:"card",style:{padding:0,overflow:"hidden",marginBottom:14}},
-      h("div",{style:{padding:"13px 16px"}},
-        h("h3",null,"Customer detail — "+periodLabel),
-        h("div",{className:"csub",style:{margin:0}}, detail.length+" customers in "+chLabel+" · sorted by Actual · revenue last")),
-      h("div",{className:"tbl-wrap"},
-        h("table",null,
-          h("thead",null,h("tr",null,
-            h("th",null,"Customer / branch"),
-            h("th",{style:{textAlign:"right"}},"BP"),
-            h("th",{style:{textAlign:"right"}},"FCST"),
-            h("th",{style:{textAlign:"right"}},"Actual"),
-            h("th",{style:{textAlign:"right"}},"vs BP"),
-            h("th",{style:{textAlign:"right"}},"vs FCST"),
-            h("th",{style:{textAlign:"right"}},"Revenue"))),
-          h("tbody",null,
-            detail.map((r,i)=>h("tr",{key:i},
-              h("td",null, r.c),
-              h("td",{className:"tnum",style:{textAlign:"right",color:"var(--muted)"}}, Math.round(r.bp).toLocaleString()),
-              h("td",{className:"tnum",style:{textAlign:"right",color:"var(--blue)"}}, Math.round(r.fc).toLocaleString()),
-              h("td",{className:"tnum",style:{textAlign:"right",fontWeight:600}}, Math.round(r.ac).toLocaleString()),
-              h("td",{className:"tnum",style:{textAlign:"right",fontWeight:600,color:pct(r.ac,r.bp)>=100?"var(--good)":"var(--bad)"}}, pct(r.ac,r.bp)+"%"),
-              h("td",{className:"tnum",style:{textAlign:"right",color:pct(r.ac,r.fc)>=100?"var(--good)":"var(--bad)"}}, pct(r.ac,r.fc)+"%"),
-              h("td",{className:"tnum",style:{textAlign:"right"}}, gbpK(r.ac*price)))),
-            (function(){ const tB=hBp /* plan total for the scope (customer BP may not sum to it) */,tF=detail.reduce((a,r)=>a+r.fc,0),tA=detail.reduce((a,r)=>a+r.ac,0);
-              return h("tr",{className:"tot"},
-                h("td",null,"Total"),
-                h("td",{className:"tnum",style:{textAlign:"right"}}, Math.round(tB).toLocaleString()),
-                h("td",{className:"tnum",style:{textAlign:"right"}}, Math.round(tF).toLocaleString()),
-                h("td",{className:"tnum",style:{textAlign:"right"}}, Math.round(tA).toLocaleString()),
-                h("td",{className:"tnum",style:{textAlign:"right"}}, pct(tA,tB)+"%"),
-                h("td",{className:"tnum",style:{textAlign:"right"}}, pct(tA,tF)+"%"),
-                h("td",{className:"tnum",style:{textAlign:"right"}}, gbpK(tA*price))); })()
-          )))
-    ),
-
-    // full 12-month breakdown + download
     // monthly Actual by customer + download
     (()=>{ const acU=r=>pv(r,"ac").map(v=>v||0);
       const acV=r=>{ if(unit!=="value") return acU(r);
@@ -2708,6 +2672,42 @@ function PerfTab({user,year:yearProp}){
                 : h("tr",null,h("td",{colSpan:15,className:"muted",style:{padding:18,textAlign:"center"}},"No actual sales in "+year+" for this filter.")),
               L.length? h("tr",{className:"tot"},h("td",null,"Total"),h("td"),MONTHS.map((_,i)=>h("td",{key:i,className:"tnum",style:{textAlign:"right"}},i>LM?"–":f(tot[i]))),
                 h("td",{className:"tnum",style:{textAlign:"right"}},f(sum(tot)))) : null)))); })(),
+
+    // full 12-month breakdown + download
+    h("div",{className:"card",style:{padding:0,overflow:"hidden",marginBottom:14}},
+      h("div",{style:{padding:"13px 16px"}},
+        h("h3",null,"Customer detail — "+periodLabel),
+        h("div",{className:"csub",style:{margin:0}}, detail.length+" customers in "+chLabel+" · sorted by Actual · revenue last")),
+      h("div",{className:"tbl-wrap"},
+        h("table",null,
+          h("thead",null,h("tr",null,
+            h("th",null,"Customer / branch"),
+            h("th",{style:{textAlign:"right"}},"BP"),
+            h("th",{style:{textAlign:"right"}},"FCST"),
+            h("th",{style:{textAlign:"right"}},"Actual"),
+            h("th",{style:{textAlign:"right"}},"vs BP"),
+            h("th",{style:{textAlign:"right"}},"vs FCST"),
+            h("th",{style:{textAlign:"right"}},"Revenue"))),
+          h("tbody",null,
+            detail.map((r,i)=>h("tr",{key:i},
+              h("td",null, r.c),
+              h("td",{className:"tnum",style:{textAlign:"right",color:"var(--muted)"}}, Math.round(r.bp).toLocaleString()),
+              h("td",{className:"tnum",style:{textAlign:"right",color:"var(--blue)"}}, Math.round(r.fc).toLocaleString()),
+              h("td",{className:"tnum",style:{textAlign:"right",fontWeight:600}}, Math.round(r.ac).toLocaleString()),
+              h("td",{className:"tnum",style:{textAlign:"right",fontWeight:600,color:pct(r.ac,r.bp)>=100?"var(--good)":"var(--bad)"}}, pct(r.ac,r.bp)+"%"),
+              h("td",{className:"tnum",style:{textAlign:"right",color:pct(r.ac,r.fc)>=100?"var(--good)":"var(--bad)"}}, pct(r.ac,r.fc)+"%"),
+              h("td",{className:"tnum",style:{textAlign:"right"}}, gbpK(r.ac*price)))),
+            (function(){ const tB=hBp /* plan total for the scope (customer BP may not sum to it) */,tF=detail.reduce((a,r)=>a+r.fc,0),tA=detail.reduce((a,r)=>a+r.ac,0);
+              return h("tr",{className:"tot"},
+                h("td",null,"Total"),
+                h("td",{className:"tnum",style:{textAlign:"right"}}, Math.round(tB).toLocaleString()),
+                h("td",{className:"tnum",style:{textAlign:"right"}}, Math.round(tF).toLocaleString()),
+                h("td",{className:"tnum",style:{textAlign:"right"}}, Math.round(tA).toLocaleString()),
+                h("td",{className:"tnum",style:{textAlign:"right"}}, pct(tA,tB)+"%"),
+                h("td",{className:"tnum",style:{textAlign:"right"}}, pct(tA,tF)+"%"),
+                h("td",{className:"tnum",style:{textAlign:"right"}}, gbpK(tA*price))); })()
+          )))
+    ),
     h("div",{style:{marginTop:14}}, h(SalesTab,{key:"seg"+year,user,year,segOnly:true,month:isMonth?m:LM})),
     h("div",{className:"muted",style:{fontSize:11.5,marginTop:12,lineHeight:1.6}},
       "Pick a Sales rep, then a period: YTD shows the year-to-date performance; a month shows that month's summary. "+

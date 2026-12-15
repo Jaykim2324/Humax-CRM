@@ -220,7 +220,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v6.7.9 · 2026-12-15"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.8.0 · 2026-12-15"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -3785,6 +3785,7 @@ function PriceTab({user,view:fv}){
   const [q,setQ]=useState("");
   const [form,setForm]=useState(null);
   const [skuPick,setSkuPick]=useState({}); // deal key → SKU shown in the Price book (default Socket)
+  const [instYr,setInstYr]=useState(CUR_YEAR);
   const today=ymd(new Date());
   const inCh=ch=> role==="rep" ? ch===channel : (chF==="all"||ch===chF);
   const dl=allDeals(), known=new Set(dl.map(d=>d.c+"||"+d.ch));
@@ -3819,8 +3820,8 @@ function PriceTab({user,view:fv}){
       validTo:"", terms:b.terms||"", link:b.link||"", note:""}); };
   const commit=()=>{ const [c,ch]=form.deal.split("||");
     const ent=Object.entries(form.hw).filter(([,v])=>v!==""&&v!=null&&!isNaN(+v));
-    if(!ent.length){ alert("Enter an HW price for at least one SKU."); return; }
-    if(form.inst && (form.instPrice===""||form.instCost==="")){ if(!confirm("Installation is ticked but the customer price or the installer cost is empty. Add anyway?")) return; }
+    if(!ent.length){ alert("Enter an HW price for at least one SKU."); return false; }
+    if(form.inst && (form.instPrice===""||form.instCost==="")){ if(!confirm("Installation is ticked but the customer price or the installer cost is empty. Save anyway?")) return false; }
     const by=(ME&&(ME.email||ME.name))||user.name||"", at=new Date().toISOString();
     // a SKU whose price and terms did not change is not written again (no duplicate history lines)
     const rpOf=sku=>{ const v=(form.rp||{})[sku]; return v===""||v==null?null:+v; };
@@ -3829,9 +3830,12 @@ function PriceTab({user,view:fv}){
       && (r.installer||"")===(form.installer||"") && (r.terms||"")===(form.terms||"") && (r.link||"")===(form.link||"") && !form.note;
     const cur0=currentPrices(r=>r.c===c&&r.ch===ch);
     const todo=ent.filter(([sku,v])=>!same(cur0.find(r=>r.sku===sku),v,sku));
-    if(!todo.length){ alert("Nothing changed."); return; }
+    if(!todo.length){ alert("Nothing changed — the prices and terms are the same as now."); return false; }
     todo.forEach(([sku,v])=>PRICEBOOK.rows.push(normPriceRow({...form, id:uid(), c, ch, sku, hw:+v, rebPct:rpOf(sku), by, at})));
-    markUnsaved("price","rows"); bumpPrice(); setForm(null); };
+    markUnsaved("price","rows"); bumpPrice(); setForm(null); return true; };
+  // popup "Save to Sheet": add the entry and write the Price book straight away
+  const commitSave=async()=>{ if(commit()) await save(); };
+  useEffect(()=>{ if(!form) return; const k=e=>{ if(e.key==="Escape") setForm(null); }; window.addEventListener("keydown",k); return ()=>window.removeEventListener("keydown",k); },[!!form]);
   const delRow=r=>{ if(!confirm("Delete this price line?\n\n"+r.c+" · "+r.sku+" · "+r.kind+" "+fmtP(r.hw)+" ("+r.date+")")) return;
     const i=PRICEBOOK.rows.indexOf(r); if(i>=0) PRICEBOOK.rows.splice(i,1); markUnsaved("price","rows"); bumpPrice(); };
   const F=(k,v)=>setForm(f=>({...f,[k]:v}));
@@ -3839,10 +3843,12 @@ function PriceTab({user,view:fv}){
   const num=(k,ph)=>h("input",{type:"number",step:"0.01",value:form[k],placeholder:ph||"",onChange:e=>F(k,e.target.value),style:{...inp,width:"100%"}});
   const txt=(k,ph,type)=>h("input",{type:type||"text",value:form[k],placeholder:ph||"",onChange:e=>F(k,e.target.value),style:{...inp,width:"100%"}});
 
-  const editor = form && h("div",{className:"card",style:{marginBottom:14,borderColor:"var(--azure)"}},
+  const editor = form && h("div",{role:"dialog","aria-modal":"true","aria-label":"Price entry",onMouseDown:e=>{ if(e.target===e.currentTarget) setForm(null); },
+      style:{position:"fixed",inset:0,background:"rgba(0,20,45,.45)",zIndex:200,display:"flex",alignItems:"flex-start",justifyContent:"center",padding:"5vh 16px",overflowY:"auto"}},
+    h("div",{className:"card",style:{width:"min(900px,100%)",margin:0,borderColor:"var(--azure)",boxShadow:"0 18px 50px rgba(0,0,0,.25)"}},
     h("div",{style:{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8}},
-      h("h3",null,"New price entry — "+form.deal.split("||")[0]),
-      h("a",{onClick:()=>setForm(null),style:{fontSize:12,cursor:"pointer"}},"Cancel")),
+      h("h3",null,"Price — "+form.deal.split("||")[0]),
+      h("button",{onClick:()=>setForm(null),"aria-label":"Close",style:{border:"none",background:"transparent",fontSize:20,cursor:"pointer",color:"var(--muted)"}},"×")),
     h("div",{className:"csub"},"Saved as a new line; earlier prices stay in History. Enter a price only for the SKUs this entry covers."),
     h("div",{style:{display:"flex",flexWrap:"wrap",gap:12,marginBottom:12}},
       fld("Price status",h("select",{value:form.kind,onChange:e=>F("kind",e.target.value),style:{...inp,width:"100%"}},PRICE_KINDS.map(k=>h("option",{key:k,value:k},k)))),
@@ -3874,7 +3880,9 @@ function PriceTab({user,view:fv}){
       fld("Contract / proposal link",txt("link","https://…"),"2 1 260px"),
       fld("Note",txt("note",""),"2 1 260px")),
     h("datalist",{id:"pr-installers"},[...new Set(PRICEBOOK.rows.map(r=>r.installer).filter(Boolean))].map(n=>h("option",{key:n,value:n}))),
-    h("button",{className:"go",style:{width:"auto",padding:"9px 20px",fontSize:13},onClick:commit},"Add price"));
+    h("div",{style:{display:"flex",gap:10,justifyContent:"flex-end",marginTop:6}},
+      h("button",{className:"btn",onClick:()=>setForm(null)},"Cancel"),
+      h("button",{className:"go",style:{width:"auto",padding:"9px 20px",fontSize:13},onClick:commitSave},"Save to Sheet"))));
 
   const th=(t,r)=>h("th",{style:r?{textAlign:"right"}:null},t);
   const book=h("div",{className:"card",style:{padding:0,overflow:"hidden"}},
@@ -3908,7 +3916,17 @@ function PriceTab({user,view:fv}){
 
   const instRows=cur.filter(r=>r.inst && inCh(r.ch));
   const installers={}; instRows.forEach(r=>{ const k=r.installer||"(not named)"; (installers[k]=installers[k]||[]).push(r); });
+  const IL=profitLines(instYr,"acfc",inCh).filter(x=>x.pl.instN>0);
+  const IT=IL.reduce((t,x)=>({n:t.n+x.pl.instN,rev:t.rev+x.pl.instRev,m:t.m+x.pl.inst}),{n:0,rev:0,m:0});
+  const itile=(l,v,sub,col)=>h("div",{className:"tile"},h("div",{className:"tl"},l),h("div",{className:"tv tnum",style:col?{color:col}:null},v),sub?h("div",{className:"td"},sub):null);
   const instView=h("div",null,
+    h("div",{style:{display:"flex",justifyContent:"space-between",alignItems:"center",gap:10,marginBottom:10,flexWrap:"wrap"}},
+      h("div",{className:"muted",style:{fontSize:12.5}},"Installation "+instYr+(instYr===CUR_YEAR?" · Actual to "+MONTHS[Math.max(0,CUR_MONTH-1)].slice(0,3)+" + FCST":" · FCST")+" · one install per unit sold to customers with installation"),
+      h("div",{className:"seg"},PIPE_YEARS.map(y=>h("button",{key:y,className:instYr===y?"on":"",onClick:()=>setInstYr(y)},String(y))))),
+    h("div",{className:"tiles",style:{marginBottom:14}},
+      itile("Installation revenue",gbpK(IT.rev),IT.n.toLocaleString()+" installs · "+IL.length+" customers"),
+      itile("Installer cost",gbpK(IT.rev-IT.m),"paid to installers"),
+      itile("Installation margin",gbpK(IT.m),(IT.rev?Math.round(IT.m/IT.rev*1000)/10:0)+"% of installation revenue",IT.m<0?"var(--bad)":null)),
     h("div",{className:"card",style:{padding:0,overflow:"hidden",marginBottom:14}},
       h("div",{style:{padding:"13px 16px"}},h("h3",null,"Contracts and proposals with installation"),
         h("div",{className:"csub",style:{margin:0}},"Per install: what the customer pays, what we pay the installer. Installation revenue is kept apart from HW revenue (to be tracked by job later).")),
@@ -3950,7 +3968,7 @@ function PriceTab({user,view:fv}){
       !edit? h("span",{className:"badge",style:{marginLeft:"auto"}},"View only") :
       h("div",{style:{marginLeft:"auto",display:"flex",gap:10,alignItems:"center"}},
         dirty? h("span",{className:"badge",style:{background:"var(--warn-bg)",color:"var(--warn)",borderColor:"var(--warn)"}},"Unsaved price changes"):null,
-        h("button",{className:"go",style:{width:"auto",padding:"9px 18px",fontSize:12.5,opacity:dirty?1:.5,cursor:dirty?"pointer":"default"},onClick:dirty?save:undefined},"Save to Sheet"))),
+        h("button",{className:"go",style:{width:"auto",padding:"9px 18px",fontSize:12.5,opacity:dirty?1:.5,cursor:dirty?"pointer":"default"},onClick:dirty?save:()=>alert("No unsaved price changes.")},"Save to Sheet"))),
     (noContract.length||nExpired||stageGap.length) && view==="book" ? h("div",{className:"card",style:{marginBottom:14,borderColor:"var(--warn)",padding:"10px 14px",fontSize:12.5}},
       stageGap.length? h("div",null,h("b",null,"Price status ahead of the Pipeline stage: "),stageGap.map(d=>d.c+" (price "+curOf(d).filter(r=>SELLING_KINDS.includes(r.kind)).map(r=>r.kind)[0]+", stage "+d.stage+")").join(", ")," — revenue already uses this price; update the stage or the price status."):null,
       noContract.length? h("div",null,h("b",null,noContract.length+" Live deal"+(noContract.length>1?"s":"")+" without a Live or Contract price: "),noContract.map(d=>d.c).join(", ")," — revenue uses the list price until one is entered."):null,
@@ -3979,17 +3997,9 @@ function dealPL(c,ch,units,accts){
   o.net=o.gross-o.reb; o.hwm=o.net-o.cost; o.contrib=o.hwm+o.inst; o.asp=o.units? o.gross/o.units : 0;
   return o; }
 
-function ProfitTab({user,view:fv,onCost}){
-  usePrice(); usePipe(); useWeekly(); const uns=useUnsaved();
-  const role=user.role, channel=user.channel;
-  const [yr,setYr]=useState(PIPE_YEARS.includes(NEXT_M.yr)?NEXT_M.yr:CUR_YEAR);
-  const [basis,setBasis]=useState("acfc");
-  const [chF,setChF]=useState(role==="rep"?channel:"all");
-  const [view0,setView0]=useState("pl"); const view=fv||view0;
-  const setView=v=>{ if(fv&&onCost) onCost(v); else setView0(v); };
-  const [floor,setFloor]=useState(15);
-  const [costD,setCostD]=useState(null);
-  const inCh=ch=> role==="rep" ? ch===channel : (chF==="all"||ch===chF);
+/* Customer P&L lines for a year: each FCST deal (Live / Awarded / Proposal / RFP) with its units — actuals of its
+   customers for past months when basis = "acfc" — plus customers with sales that belong to no FCST deal. */
+function profitLines(yr,basis,inCh){
   const fcFrom = +yr<CUR_YEAR ? 12 : +yr>CUR_YEAR ? 0 : CUR_MONTH;
   const useAc = basis==="acfc" && fcFrom>0;
   // units per deal: FCST (Live / Awarded / Proposal / RFP), with actuals of its customers for past months
@@ -4007,6 +4017,21 @@ function ProfitTab({user,view:fv,onCost}){
   // customers with sales this year that belong to no FCST deal
   cust.filter(r=>inCh(r.ch)&&!used.has(r.c+"||"+r.ch)).forEach(r=>{ const s=acProd(r), u7=sum(s.mx7.slice(0,fcFrom)), up=sum(s.mxpro.slice(0,fcFrom));
     if(u7+up>0) lines.push({c:r.c,ch:r.ch,stage:"(sales only)",pl:dealPL(r.c,r.ch,{mx7:u7,mxpro:up},[[r.c,r.ch]])}); });
+  return lines; }
+function ProfitTab({user,view:fv,onCost}){
+  usePrice(); usePipe(); useWeekly(); const uns=useUnsaved();
+  const role=user.role, channel=user.channel;
+  const [yr,setYr]=useState(PIPE_YEARS.includes(NEXT_M.yr)?NEXT_M.yr:CUR_YEAR);
+  const [basis,setBasis]=useState("acfc");
+  const [chF,setChF]=useState(role==="rep"?channel:"all");
+  const [view0,setView0]=useState("pl"); const view=fv||view0;
+  const setView=v=>{ if(fv&&onCost) onCost(v); else setView0(v); };
+  const [floor,setFloor]=useState(15);
+  const [costD,setCostD]=useState(null);
+  const inCh=ch=> role==="rep" ? ch===channel : (chF==="all"||ch===chF);
+  const fcFrom = +yr<CUR_YEAR ? 12 : +yr>CUR_YEAR ? 0 : CUR_MONTH;
+  const useAc = basis==="acfc" && fcFrom>0;
+  const lines=profitLines(yr,basis,inCh);
   const L=lines.filter(x=>x.pl.units>0).sort((a,b)=>b.pl.contrib-a.pl.contrib);
   const T=L.reduce((t,x)=>{ ["units","gross","reb","net","cost","hwm","inst","instRev","contrib"].forEach(k=>t[k]+=x.pl[k]); return t; },{units:0,gross:0,reb:0,net:0,cost:0,hwm:0,inst:0,instRev:0,contrib:0});
   const costMissing=L.some(x=>x.pl.costMissing);

@@ -220,7 +220,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v6.9.2 · 2026-12-15"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.9.3 · 2026-12-15"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -1024,6 +1024,7 @@ function Dashboard({year,setYear,user}){
   const acName = withFc ? "Actual + FCST" : "Actual";
   // optional: revenue including installation (customers whose price includes installation: units × installation price)
   const [withInst,setWithInst]=useState(false);
+  const [wsM,setWsM]=useState("last8");
   let INS={rev:z12(),cost:z12()};
   // installation is added to ACTUAL revenue only (actual units sold); BP and FCST revenue stay hardware-only
   if(withInst){ const rows=D.rows.map((r,k)=>{ const ip=instPC(r.c,r.ch); if(!ip) return r; const r0=D0.rows[k]||r;
@@ -1104,29 +1105,37 @@ function Dashboard({year,setYear,user}){
   // actual-trend line points (through current month, this year)
   const lineMax=Math.max(1,...ac.slice(0,m+1));
 
-  // ---- weekly sales by segment (last 8 weeks up to this week) ----
+  // ---- weekly sales by segment (last 8 weeks up to this week, or the weeks of one month) ----
   const WeeklySeg=()=>{
-    const thisMon=mondayOf(ymd(new Date())), N=8;
-    const wks=[...Array(N)].map((_,k)=>{ const d=new Date(thisMon+"T00:00:00"); d.setDate(d.getDate()-7*(N-1-k)); return ymd(d); });
+    const thisMon=mondayOf(ymd(new Date()));
     const all=[].concat(...Object.values(WEEKLY)).filter(w=>w&&w.units>0&&(role!=="rep"||w.ch===channel));
     const segs=CHANNELS.filter(ch=>role!=="rep"||ch===channel);
-    const data=wks.map(mon=>{ const L=all.filter(w=>mondayOf(w.we)===mon); const by={}; let r=0;
-      L.forEach(w=>{ by[w.ch]=(by[w.ch]||0)+w.units; r+=w.units*unitP(w.c,w.ch,w.product==="mxpro"?"mxpro":"mx7"); });
-      const sun=new Date(mon+"T00:00:00"); sun.setDate(sun.getDate()+6);
-      const yy=sun.getFullYear(), mi=sun.getMonth(), nW=weeksOfMonth(yy,mi).length;
-      const fcm = yy===year ? (fcst[mi]||0)/nW : null;
-      return {mon, wk:"WK"+isoWeek(mon), by, u:L.reduce((a,w)=>a+w.units,0), r, fc:fcm}; });
+    const agg=(L)=>{ const by={}; let r=0; L.forEach(w=>{ by[w.ch]=(by[w.ch]||0)+w.units; r+=w.units*unitP(w.c,w.ch,w.product==="mxpro"?"mxpro":"mx7"); });
+      return {by, r, u:L.reduce((a,w)=>a+w.units,0)}; };
+    let data;
+    if(wsM==="last8"){ const wks=[...Array(8)].map((_,k)=>{ const d=new Date(thisMon+"T00:00:00"); d.setDate(d.getDate()-7*(7-k)); return ymd(d); });
+      data=wks.map(mon=>{ const sun=new Date(mon+"T00:00:00"); sun.setDate(sun.getDate()+6);
+        const yy=sun.getFullYear(), mi=sun.getMonth(), nW=weeksOfMonth(yy,mi).length;
+        return Object.assign({mon, cur:mon===thisMon, wk:"WK"+isoWeek(mon), fc: yy===year ? (fcst[mi]||0)/nW : null}, agg(all.filter(w=>mondayOf(w.we)===mon))); }); }
+    else { const mi=+wsM, W2=weeksOfMonth(year,mi);
+      data=W2.map(w=>Object.assign({mon:w.start, cur:w.start===thisMon, wk:w.wk+(w.partial?" (p)":""), fc:(fcst[mi]||0)/W2.length},
+        agg(all.filter(x=>x.we>=w.start && x.we<=w.we && x.we.slice(0,7)===w.we.slice(0,7))))); }
+    const N=data.length;
     const mx=Math.max(1,...data.map(d=>Math.max(d.u,d.fc||0)))*1.15;
     const W=1000,H=200,pl=34,pr=10,pt=16,pb=26, iw=(W-pl-pr)/N, bw=Math.min(46,iw*0.5), y=v=>pt+(H-pt-pb)*(1-v/mx);
     const ticks=[0,.5,1].map(f=>Math.round(mx/1.15*f));
     return h("div",{className:"card",style:{marginTop:14}},
       h("div",{style:{display:"flex",justifyContent:"space-between",flexWrap:"wrap",gap:8,marginBottom:8}},
-        h("div",null,h("h3",null,"Weekly sales by segment"),h("div",{className:"csub",style:{margin:0}},"Actual units, last 8 weeks"+(role==="rep"?" · "+channel:"")+" · dashed = weekly share of the month "+D.fcLabel)),
-        h("div",{className:"legend"}, segs.map(ch=>h("span",{key:ch},h("i",{style:{background:CH_COLOR[ch]||"var(--indigo)"}}),ch)))),
+        h("div",null,h("h3",null,"Weekly sales by segment"),h("div",{className:"csub",style:{margin:0}},"Actual units, "+(wsM==="last8"?"last 8 weeks":MONTHS[+wsM]+" "+year)+(role==="rep"?" · "+channel:"")+" · dashed = weekly share of the month "+D.fcLabel)),
+        h("div",{style:{display:"flex",gap:12,alignItems:"center",flexWrap:"wrap"}},
+          h("div",{className:"legend"}, segs.map(ch=>h("span",{key:ch},h("i",{style:{background:CH_COLOR[ch]||"var(--indigo)"}}),ch))),
+          h("select",{value:wsM,onChange:e=>setWsM(e.target.value),"aria-label":"Weeks to show"},
+            h("option",{value:"last8"},"Last 8 weeks"),
+            MONTHS.map((mm,i)=>h("option",{key:i,value:String(i)},mm+" "+year))))),
       h("svg",{viewBox:"0 0 "+W+" "+H,width:"100%",style:{display:"block"}},
         ticks.map((t,k)=>h("g",{key:"t"+k},h("line",{x1:pl,x2:W-pr,y1:y(t),y2:y(t),stroke:k?"var(--line)":"var(--line-strong)"}),
           h("text",{x:pl-6,y:y(t)+3,fontSize:10,textAnchor:"end",fill:"var(--muted)"},t))),
-        data.map((d,k)=>{ const x=pl+iw*k+(iw-bw)/2; let acc=0; const cur=d.mon===thisMon;
+        data.map((d,k)=>{ const x=pl+iw*k+(iw-bw)/2; let acc=0; const cur=d.cur;
           return h("g",{key:k},
             cur? h("rect",{x:pl+iw*k,y:pt,width:iw,height:H-pt-pb,fill:"var(--azure)",opacity:.06}):null,
             segs.map(ch=>{ const v=d.by[ch]||0; if(!v) return null; const y0=y(acc), y1=y(acc+v); acc+=v;
@@ -1136,7 +1145,8 @@ function Dashboard({year,setYear,user}){
               "data-tip":d.wk+" · "+D.fcLabel+" (month ÷ weeks)\n"+Math.round(d.fc)+" units"}):null,
             h("text",{x:x+bw/2,y:y(d.u)-5,textAnchor:"middle",fontSize:11,fontWeight:700,fill:"var(--ink)"},d.u||""),
             h("rect",{x:pl+iw*k,y:pt,width:iw,height:H-pt-pb,fill:"transparent","data-tip":d.wk+"\n"+d.u+" units · "+gbpK(d.r)+(d.fc!=null?"\n"+D.fcLabel+" pace "+Math.round(d.fc):"")}),
-            h("text",{x:x+bw/2,y:H-8,textAnchor:"middle",fontSize:10.5,fontWeight:cur?700:400,fill:cur?"var(--azure)":"var(--muted)"},d.wk)); })));
+            h("text",{x:x+bw/2,y:H-8,textAnchor:"middle",fontSize:10.5,fontWeight:cur?700:400,fill:cur?"var(--azure)":"var(--muted)"},d.wk)); })),
+      h("div",{className:"muted",style:{fontSize:11.5,marginTop:4}},"Total "+data.reduce((a,d)=>a+d.u,0).toLocaleString()+" units · "+gbpK(data.reduce((a,d)=>a+d.r,0))+(data.some(d=>d.fc!=null)?" · "+D.fcLabel+" "+Math.round(data.reduce((a,d)=>a+(d.fc||0),0)).toLocaleString():"")));
   };
 
   // ---- pacing bars: where the period stands vs where it should be today ----

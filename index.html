@@ -220,7 +220,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v6.5.3 · 2026-12-14"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.5.4 · 2026-12-15"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -3240,6 +3240,39 @@ function AccessTab({user}){
 }
 
 /* ============================== SETTINGS ============================== */
+/* Average HW price from Profit center (Live / Contract prices, the ones revenue uses): per model and per segment × model.
+   Simple = every priced customer counts once; Weighted = by each customer's units sold this year. */
+function AvgPriceCard(){
+  usePrice(); usePipe(); useWeekly();
+  const [w,setW]=useState("simple");
+  const cols=[["MX7 Socket","sku"],["MX7 5m","sku"],["MX7 7.5m","sku"],["MX7","mx7"],["MX Pro","mxpro"]];
+  // one entry per priced customer (deal or sales customer): segment, its Live/Contract rows, units sold this year
+  const seen=new Map(); PRICEBOOK.rows.forEach(r=>{ if(SELLING_KINDS.includes(r.kind)) seen.set(r.c+"||"+r.ch,{c:r.c,ch:r.ch}); });
+  const cust=custFor(CUR_YEAR);
+  const L=[...seen.values()].map(x=>{ const acc=accountsOf(x.c,x.ch), rows=contractRows(x.c,x.ch);
+    const u=k=>cust.filter(r=>acc.some(([c,ch])=>c===r.c&&ch===r.ch)).reduce((a,r)=>{ const s=acProd(r); return a+sum(s[k]); },0);
+    const mix=skuMixOf(acc);
+    return Object.assign(x,{rows,u7:u("mx7"),up:u("mxpro"),mix}); });
+  const val=(x,col,kind)=>{ if(kind==="sku"){ const r=x.rows.find(r=>r.sku===col); return r&&r.hw!=null? r.hw : null; }
+    if(!x.rows.some(r=>skuKey(r.sku)===kind)) return null; return wavg(x.rows,kind,accountsOf(x.c,x.ch),r=>r.hw); };
+  const wt=(x,col,kind)=> w==="simple" ? 1 : kind==="sku" ? (x.mix[col]||0) : kind==="mxpro" ? x.up : x.u7;
+  const avg=(seg,col,kind)=>{ let t=0,n=0,cnt=0; L.filter(x=>!seg||x.ch===seg).forEach(x=>{ const v=val(x,col,kind); if(v==null) return; cnt++; const q=wt(x,col,kind); t+=v*q; n+=q; });
+    return {v: n? t/n : null, cnt}; };
+  const segs=CHANNELS.filter(sg=>L.some(x=>x.ch===sg));
+  const cell=(o)=>h("td",{className:"tnum",style:{textAlign:"right"}}, o.v==null? h("span",{className:"muted"},"—") : h("span",null,"£"+o.v.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2}),h("span",{className:"muted",style:{fontSize:11,marginLeft:4}},"("+o.cnt+")")));
+  return h("div",{className:"card",style:{marginBottom:14}},
+    h("div",{style:{display:"flex",justifyContent:"space-between",alignItems:"flex-start",gap:10,flexWrap:"wrap"}},
+      h("div",null,h("h3",null,"Average HW price — by model and segment"),
+        h("div",{className:"csub",style:{margin:0}},"From Profit center Live / Contract prices (the ones revenue uses), £ per unit ex VAT, before rebate. (n) = customers priced. MX7 = each customer's own SKU mix. Customers without a price use the fallback MX7 £"+PRICE.mx7+" / MX Pro £"+PRICE.mxpro+".")),
+      h("div",{className:"seg"},h("button",{className:w==="simple"?"on":"",onClick:()=>setW("simple")},"Simple average"),h("button",{className:w==="units"?"on":"",onClick:()=>setW("units"),title:"Weighted by each customer's "+CUR_YEAR+" units sold"},"Weighted by "+CUR_YEAR+" units"))),
+    L.length? h("table",{style:{marginTop:12}},
+      h("thead",null,h("tr",null,h("th",{style:{textAlign:"left"}},"Segment"),cols.map(([c])=>h("th",{key:c,style:{textAlign:"right"}},c)))),
+      h("tbody",null,
+        segs.map(sg=>h("tr",{key:sg},h("td",{style:{textAlign:"left"}},h("span",{style:{display:"inline-block",width:8,height:8,borderRadius:"50%",background:CH_COLOR[sg]||"var(--indigo)",marginRight:7}}),sg),
+          cols.map(([c,k])=>h(React.Fragment,{key:c},cell(avg(sg,c,k)))))),
+        h("tr",{className:"tot"},h("td",{style:{textAlign:"left"}},"All segments"),cols.map(([c,k])=>h(React.Fragment,{key:c},cell(avg(null,c,k)))))))
+      : h("div",{className:"muted",style:{marginTop:10}},"No Live / Contract prices yet — add them in Profit center → Price book."));
+}
 function SettingsTab({user}){
   const role=user.role;
   const ro = !user.manager; // only the Manager edits settings
@@ -3263,9 +3296,7 @@ function SettingsTab({user}){
       h("div",{className:"wav"},"⚙"), h("div",null,
         h("div",{className:"wt"},"Settings"),
         h("div",{className:"ws"},"These are set by the Manager. You can view the current values."))):null,
-    h("div",{className:"card",style:{marginBottom:14}},
-      h("h3",null,"Prices"),
-      h("div",{className:"csub",style:{margin:0}},"Customer prices (proposal, contract, Live) and variable cost are kept in Profit center. Revenue uses a customer's Live / Contract price; customers without one use the list fallback (MX7 £"+PRICE.mx7+", MX Pro £"+PRICE.mxpro+").")),
+    h(AvgPriceCard),
     h("div",{className:"card",style:{marginBottom:14}},
       h("h3",null,"Currency"),
       h("div",{className:"csub"},"Reporting currency is GBP. FX only applies when consolidating EU entities later."),

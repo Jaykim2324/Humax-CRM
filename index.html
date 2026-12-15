@@ -220,7 +220,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v6.7.7 · 2026-12-15"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.7.8 · 2026-12-15"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -616,8 +616,9 @@ function acRevRow(r){
 // A deal row: {c,ch,stage,isNew, m:{mx7:[12],mxpro:[12]}}. The same customer may appear in
 // more than one year's list (with that year's monthly quantities).
 // Old stage names map to the new list: FCST → Awarded; anything unknown → Suspect.
-const NEW_STAGES=["Live","Contract","Awarded","Proposal","RFP","Prospect","Suspect"];
-function normStage(st){ if(st==="FCST") return "Awarded"; return NEW_STAGES.includes(st)?st:"Suspect"; }
+const NEW_STAGES=["Live","Awarded","Proposal","RFP","Prospect","Suspect"];
+// "Contract" was removed as a stage (Dec 2026): older rows with it count as Awarded
+function normStage(st){ if(st==="FCST"||st==="Contract") return "Awarded"; return NEW_STAGES.includes(st)?st:"Suspect"; }
 const PIPE_BY_YEAR = {};
 let RENAMES={}; // deal renames {"old||segment":"new"} (Config deal_renames) — see renameTo()
 // Pipeline seed from HUK_Deal_Pipeline_Simulation.xlsx (Deal Pipeline + 2027 FCST sheets, Dec 2026).
@@ -734,7 +735,7 @@ function applyPipe2027(){
     PIPE_YEARS.forEach(y=>keep.forEach(k=>removedFor(y).delete(k))); // a kept deal is never left on the removed list
     L.filter(d=>!keep.has(d.c+"||"+d.ch)).forEach(d=>{ PIPE_YEARS.forEach(y=>removedFor(y).add(d.c+"||"+d.ch)); });
     const next=PIPE_2027_EV.map(x=>{ const ex=L.find(d=>d.c===x.c&&d.ch===x.ch);
-      return Object.assign(ex||{isNew:false},{c:x.c,ch:x.ch,stage:x.stage,prod:x.prod,m:{mx7:x.mx7.slice(),mxpro:x.mxpro.slice()}}); });
+      return Object.assign(ex||{isNew:false},{c:x.c,ch:x.ch,stage:normStage(x.stage),prod:x.prod,m:{mx7:x.mx7.slice(),mxpro:x.mxpro.slice()}}); });
     PIPE_BY_YEAR["2027"]=next;
     PIPE_YEARS.forEach(y=>markUnsaved("pipeline",y)); bumpPipe(); }catch(e){ console.warn("pipe 2027",e); } }
 function applyFcLikely(){
@@ -1568,7 +1569,7 @@ function SalesTab({user,year:yearProp,segOnly,month}){
   const segCard=h("div",{className:"card",style:{padding:0,overflow:"hidden"}},
       h("div",{style:{padding:"13px 16px"}},
         h("h3",null,"Monthly BP / FCST / Actual by segment"),
-        h("div",{className:"csub",style:{margin:0}},"Each segment shows three lines — Business Plan (active version), "+(fromDm?"Forecast":"Forecast from the FCST tab (Live / Contract / Awarded / Proposal / RFP; next month fixed after the first weekend)")+", Actual, and Actual + FCST (past months Actual, "+(fcFrom<12?MONTHS[Math.min(fcFrom,11)].slice(0,3)+" on FCST":"all Actual")+"). Units / Revenue £ switch at the top. "+MONTHS[m]+" highlighted.")),
+        h("div",{className:"csub",style:{margin:0}},"Each segment shows three lines — Business Plan (active version), "+(fromDm?"Forecast":"Forecast from the FCST tab (Live / Awarded / Proposal / RFP; next month fixed after the first weekend)")+", Actual, and Actual + FCST (past months Actual, "+(fcFrom<12?MONTHS[Math.min(fcFrom,11)].slice(0,3)+" on FCST":"all Actual")+"). Units / Revenue £ switch at the top. "+MONTHS[m]+" highlighted.")),
       h("div",{className:"tbl-wrap"},
         h("table",null,
           h("thead",null,h("tr",null,
@@ -1770,9 +1771,9 @@ function BranchTable({user,year}){
 }
 
 /* ============================== PIPELINE (stage only) ============================== */
-// Stages, highest first. Only Live / Contract / Awarded / Proposal / RFP deals go to the FCST tab.
-const STAGES=["Live","Contract","Awarded","Proposal","RFP","Prospect","Suspect"];
-const FC_STAGES=["Live","Contract","Awarded","Proposal","RFP"]; // Proposal and RFP added Dec 2026
+// Stages, highest first. Only Live / Awarded / Proposal / RFP deals go to the FCST tab.
+const STAGES=["Live","Awarded","Proposal","RFP","Prospect","Suspect"]; // Contract removed Dec 2026 (→ Awarded)
+const FC_STAGES=["Live","Awarded","Proposal","RFP"]; // Proposal and RFP added Dec 2026
 const STAGE_COLOR={Live:"var(--good)",Contract:"#0f766e",Awarded:"var(--azure)",Proposal:"#2f6fb0",RFP:"#6b5fb5",Prospect:"#6ba3d6",Suspect:"#9aa7b8"};
 const PIPE_YEARS=[2026,2027];
 /* Pipeline overview — four equal panels: Live FCST · by stage · by segment · top 5 customers by FCST.
@@ -1937,7 +1938,7 @@ function PipelineTab({user,year}){
 
     showAdd && can("pipeline")? h("div",{className:"card",style:{marginBottom:14,borderColor:"var(--azure)"}},
       h("h3",{style:{marginBottom:4}},"Add a new customer to the pipeline"),
-      h("div",{className:"csub"},"Pick a stage. When it reaches Awarded, Contract or Live it appears in the FCST tab, where quantities are entered."),
+      h("div",{className:"csub"},"Pick a stage. From RFP onwards (RFP, Proposal, Awarded, Live) it appears in the FCST tab, where quantities are entered."),
       h("div",{style:{display:"flex",flexWrap:"wrap",gap:12,alignItems:"flex-end"}},
         h("div",{style:{flex:"2 1 220px"}},
           h("div",{className:"flbl"},"Customer / branch name"),
@@ -1969,7 +1970,7 @@ function PipelineTab({user,year}){
       h("div",{style:{padding:"13px 16px"}},
         h("h3",null,"Deals and stages"),
         h("div",{className:"csub",style:{margin:0}},
-          (stageFilter==="all"?"All stages":stageFilter)+" · "+deals.length+" deals. Change a deal's stage here, or × to delete a line (then Save); quantities are entered in the FCST tab once a deal is Awarded, Contract or Live.")),
+          (stageFilter==="all"?"All stages":stageFilter)+" · "+deals.length+" deals. Change a deal's stage here, or × to delete a line (then Save); quantities are entered in the FCST tab once a deal is RFP, Proposal, Awarded or Live.")),
       h("div",{className:"tbl-wrap"},
         h("table",null,
           h("thead",null,h("tr",null,
@@ -2010,12 +2011,12 @@ function PipelineTab({user,year}){
     ),
     h("div",{className:"muted",style:{fontSize:11.5,marginTop:12,lineHeight:1.6}},
       "Product (MX7 / MX Pro / both) decides which FCST product view the deal is listed under. Pipeline tracks stage: Suspect → Prospect → RFP → Proposal → Awarded → Contract → Live. "+
-      "Deals at Awarded, Contract or Live are listed in the FCST tab, where their quantities are entered and next month is fixed.")
+      "Deals at RFP, Proposal, Awarded or Live are listed in the FCST tab, where their quantities are entered and next month is fixed.")
   );
 }
 
 /* ============================== FCST (annual entry, next month fixed) ============================== */
-// Only Live / Contract / Awarded / Proposal / RFP deals. Quantities are entered month by month for the year.
+// Only Live / Awarded / Proposal / RFP deals. Quantities are entered month by month for the year.
 // Next month (M+1) must be fixed by the end of the current month's first weekend; after that
 // it locks. The current month and earlier were fixed in earlier months and stay read-only.
 // A Manager can reopen next month.
@@ -2102,7 +2103,7 @@ function FcstTab({user,year}){
             ? "The first weekend of "+MONTHS[CUR_MONTH]+" has passed, so "+nmLabel+" is locked. Later months stay open."
             : nmStatus==="fixing" && FIX_PASSED
               ? nmLabel+" has been reopened by the Manager for everyone. It locks again when the Manager presses Re-lock."
-              : daysLeft+" day"+(daysLeft===1?"":"s")+" left. Enter "+nmLabel+" for every Live, Contract, Awarded, Proposal and RFP deal before the end of "+dl+". After that only the Manager can change it.")),
+              : daysLeft+" day"+(daysLeft===1?"":"s")+" left. Enter "+nmLabel+" for every Live, Awarded, Proposal and RFP deal before the end of "+dl+". After that only the Manager can change it.")),
       can("fcst") && role!=="rep" && FIX_PASSED
         ? h("button",{className:"go",style:{width:"auto",padding:"9px 16px",fontSize:12.5},
             onClick:toggleReopen}, unlocked?"Re-lock "+MONTHS[NEXT_M.mi]:"Reopen "+MONTHS[NEXT_M.mi])
@@ -2121,7 +2122,7 @@ function FcstTab({user,year}){
       h("div",{className:"seg"},
         h("button",{className:unit==="units"?"on":"",onClick:()=>setUnit("units")},"Units"),
         h("button",{className:unit==="value"?"on":"",onClick:()=>setUnit("value")},"Revenue £")),
-      h("span",{className:"muted",style:{fontSize:12}}, rows.length+" Live / Contract / Awarded / Proposal / RFP deals · "+prod),
+      h("span",{className:"muted",style:{fontSize:12}}, rows.length+" Live / Awarded / Proposal / RFP deals · "+prod),
       prod==="All" && can("fcst")? h("span",{className:"badge",style:{background:"var(--warn-bg)",color:"var(--warn)",borderColor:"var(--warn)"}},"View only — pick MX7 or MX Pro to enter quantities"):null,
       !can("fcst")? h("span",{className:"badge",style:{marginLeft:"auto"}},"View only") :
       h("div",{style:{marginLeft:"auto",display:"flex",gap:10,alignItems:"center"}},
@@ -2168,7 +2169,7 @@ function FcstTab({user,year}){
       h("div",{style:{padding:"13px 16px"}},
         h("h3",null,fyear+" forecast — annual quantity by month"),
         h("div",{className:"csub",style:{margin:0}},
-          "Live, Contract, Awarded, Proposal and RFP deals from the Pipeline tab ("+prod+"). "+
+          "Live, Awarded, Proposal and RFP deals from the Pipeline tab ("+prod+"). "+
           (!can("fcst")? "View only — numbers can't be changed here." : editable? "Fixed months are read-only; open months can be changed any time." : "Showing MX7 + MX Pro combined — pick MX7 or MX Pro to edit."))),
       h("div",{className:"tbl-wrap"},
         h("table",null,
@@ -2193,7 +2194,7 @@ function FcstTab({user,year}){
                            borderRadius:5,background:"var(--surface)",color:"var(--ink)",font:"inherit",fontSize:11.5,fontWeight:st==="fixing"?700:500,fontVariantNumeric:"tabular-nums"}})); }),
               h("td",{className:"tnum",style:{textAlign:"right",fontWeight:700}}, fmt(sum(pm(d.m,prod))))
             )) : h("tr",null,h("td",{colSpan:MONTHS.length+3,style:{padding:"18px",textAlign:"center",color:"var(--muted)"}},
-              "No Live, Contract or Awarded deals in "+fyear+" for this channel — move a deal to one of these stages in the Pipeline tab.")),
+              "No Live, Awarded, Proposal or RFP deals in "+fyear+" for this channel — move a deal to one of these stages in the Pipeline tab.")),
             rows.length? h("tr",{className:"tot"},
               h("td",{style:{position:"sticky",left:0,background:"var(--sun)",zIndex:1}},"Total"),
               h("td",null,""),
@@ -2459,7 +2460,7 @@ function PerfTab({user,year:yearProp}){
   const ytdTo=(arr,to)=>{ let s=0; for(let i=0;i<=to;i++) s+=arr[i]||0; return s; };
 
   // the selected rep's monthly BP/FCST/Actual (product-filtered)
-  // FCST: 2026 = DM by customer; 2027+ = FCST tab (Live / Contract / Awarded / Proposal / RFP deals), as on Dashboard and Sales
+  // FCST: 2026 = DM by customer; 2027+ = FCST tab (Live / Awarded / Proposal / RFP deals), as on Dashboard and Sales
   const fromDm=FC_FROM_DM(year);
   const z=()=>Array(12).fill(0);
   const allRows=custFor(year).map(r=>({...r, fc: fromDm ? r.fc : z()}));
@@ -3586,7 +3587,7 @@ function InsightTab({user}){
 
   // ---------- 6. Pipeline coverage: the next three months (rolling) and the whole year
   const coverage=(()=>{
-    const order=[["Live","#12805c"],["Contract","#0f766e"],["Awarded","#00B1A1"],["Proposal","#2f6fb0"],["RFP","#6b5fb5"],["Prospect","#9aa7b8"],["Suspect","#c3ccd8"]];
+    const order=[["Live","#12805c"],["Awarded","#00B1A1"],["Proposal","#2f6fb0"],["RFP","#6b5fb5"],["Prospect","#9aa7b8"],["Suspect","#c3ccd8"]];
     // forward-looking: from next month when looking at this year (or a past one), from January for a future year
     const startY = (yr<=CUR_YEAR) ? CUR_YEAR : yr, startM = (yr<=CUR_YEAR) ? CUR_MONTH+1 : 0;
     const months=[0,1,2].map(j=>{ const t=startM+j; return {y:startY+Math.floor(t/12), mi:t%12}; });
@@ -3609,9 +3610,9 @@ function InsightTab({user}){
           p.bp? T(x0+bw+16,y(p.bp)+4,"BP "+fu(p.bp),{fontWeight:700,fill:"var(--ink)",fontSize:10.5}):null,
           T(x0+bw/2,y(tot)-6,p.bp?(tot/p.bp).toFixed(1)+"× BP":fu(tot)+" units",{textAnchor:"middle",fontWeight:700,fill:"var(--ink)",fontSize:11}),
           T(x0+bw/2,H-10,p.l,{textAnchor:"middle",fontSize:10.5})); }));
-    const fy=P2[1], committed=fy.st.slice(0,3).reduce((s,o)=>s+o[1],0), all=fy.st.reduce((s,o)=>s+o[1],0);
+    const fy=P2[1], committed=fy.st.slice(0,2).reduce((s,o)=>s+o[1],0), all=fy.st.reduce((s,o)=>s+o[1],0);
     const q=P2[0], qAll=q.st.reduce((s,o)=>s+o[1],0);
-    return {svg, legend:order, read:h("span",null,"Committed (Live + Contract + Awarded) covers ",h("b",null,P(committed,fy.bp)+"%")," of the ",fyY," BP; the whole pipeline is ",
+    return {svg, legend:order, read:h("span",null,"Committed (Live + Awarded) covers ",h("b",null,P(committed,fy.bp)+"%")," of the ",fyY," BP; the whole pipeline is ",
       h("b",null,fy.bp?(all/fy.bp).toFixed(1)+"×":"—")," BP. Next 3 months: ",h("b",{className:q.bp&&qAll/q.bp<3?"dn":"up"},q.bp?(qAll/q.bp).toFixed(1)+"×":"—"),
       " (rule of thumb ≈ 3× for the coming quarter).")};
   })();
@@ -3659,7 +3660,7 @@ function InsightTab({user}){
             h("span",null,h("i",{style:{background:"var(--ink)"}}),"BP")),
           h("div",{style:{maxWidth:640}},coverage.svg)), coverage.read)),
     h("div",{className:"muted",style:{fontSize:11.5,lineHeight:1.6}},
-      "Same data as the Dashboard: actuals from weekly entry, BP = active plan version, FCST = "+(fcName==="FCST"?"FCST tab (Live / Contract / Awarded / Proposal / RFP)":"monthly forecast by customer")+". ",
+      "Same data as the Dashboard: actuals from weekly entry, BP = active plan version, FCST = "+(fcName==="FCST"?"FCST tab (Live / Awarded / Proposal / RFP)":"monthly forecast by customer")+". ",
       "Revenue values MX7 at £"+PRICE.mx7+" and MX Pro at £"+PRICE.mxpro+". Forecast accuracy uses the FCST snapshot taken when each month is fixed (first weekend of the month before).")
   );
 }
@@ -3695,7 +3696,7 @@ function importPnl(){
     if(localStorage.getItem("hx_pnl2612_saved")) return;
     PNL_2612.forEach(r=>PRICEBOOK.rows.push(normPriceRow(Object.assign({},r,{by:"PnL import",at:"2026-12-14T12:00:00Z"}))));
     markUnsaved("price","rows"); bumpPrice(); }catch(e){} }
-const PRICE_STAGES=["Live","Contract","Awarded","Proposal","RFP"];
+const PRICE_STAGES=["Live","Awarded","Proposal","RFP"];
 const PRICEBOOK={rows:[],cost:{}}; // cost: sku → landed £/unit
 let PRICE_VER=0; const priceSubs=new Set();
 function bumpPrice(){ PRICE_VER++; priceSubs.forEach(f=>f(PRICE_VER)); }
@@ -3796,9 +3797,10 @@ function PriceTab({user,view:fv}){
   const cur=currentPrices();
   const curOf=d=>cur.filter(r=>r.c===d.c&&r.ch===d.ch).sort((a,b)=>(listPriceOf(a.sku)||0)-(listPriceOf(b.sku)||0)||a.sku.localeCompare(b.sku)); // Socket, 5m, 7.5m
   const hasContract=d=>PRICEBOOK.rows.some(r=>r.c===d.c&&r.ch===d.ch&&SELLING_KINDS.includes(r.kind));
-  const noContract=deals.filter(d=>(d.stage==="Live"||d.stage==="Contract") && !hasContract(d));
+  const noContract=deals.filter(d=>d.stage==="Live" && !hasContract(d));
   // price says Live / Contract but the Pipeline stage is earlier (e.g. Awarded) — one of the two is out of date
-  const stageGap=deals.filter(d=>!d.noDeal && !["Live","Contract"].includes(d.stage) && curOf(d).some(r=>SELLING_KINDS.includes(r.kind)));
+  // a Live price needs a Live stage; a Contract price fits Live or Awarded (signed, not selling yet)
+  const stageGap=deals.filter(d=>!d.noDeal && curOf(d).some(r=>(r.kind==="Live"&&d.stage!=="Live")||(r.kind==="Contract"&&!["Live","Awarded"].includes(d.stage))));
   const expired=r=> r.validTo && r.validTo<today && r.kind!=="Contract";
   const nExpired=deals.reduce((a,d)=>a+curOf(d).filter(expired).length,0);
   const dirty=uns.price.has("rows");
@@ -3812,7 +3814,7 @@ function PriceTab({user,view:fv}){
     // every SKU of the deal with its current price, whichever SKU is shown in the row
     const hw={}, rp={}; dealSkus(d).forEach(s=>{ const r=L.find(x=>x.sku===s); hw[s]= r&&r.hw!=null?r.hw:""; rp[s]= r&&r.rebPct!=null?r.rebPct:""; });
     L.forEach(r=>{ if(!(r.sku in hw)){ hw[r.sku]=r.hw!=null?r.hw:""; rp[r.sku]=r.rebPct!=null?r.rebPct:""; } });
-    setForm({deal:d.c+"||"+d.ch, stage:d.stage, hw, rp, kind: base?base.kind : d.stage==="Live"?"Live":d.stage==="Contract"?"Contract":d.stage==="Awarded"?"Awarded":"Final proposal",
+    setForm({deal:d.c+"||"+d.ch, stage:d.stage, hw, rp, kind: base?base.kind : d.stage==="Live"?"Live":d.stage==="Awarded"?"Awarded":"Final proposal",
       date:today, rebPct:b.rebPct??"", rebAmt:b.rebAmt??"", rebNote:b.rebNote||"", inst:!!b.inst, installer:b.installer||"", instPrice:b.instPrice??"", instCost:b.instCost??"",
       validTo:"", terms:b.terms||"", link:b.link||"", note:""}); };
   const commit=()=>{ const [c,ch]=form.deal.split("||");
@@ -3884,7 +3886,7 @@ function PriceTab({user,view:fv}){
       h("tbody",null, deals.length? deals.map(d=>{ const L=curOf(d);
         const head=(i)=> i===0 ? [h("td",{key:"c",style:{whiteSpace:"normal",fontWeight:600,minWidth:150,maxWidth:230,textAlign:"left"}},d.c,
             h("div",{className:"muted",style:{fontSize:11,fontWeight:400}},d.ch+" · "+d.prod+(d.noDeal?" · not in Pipeline":"")),
-            (d.stage==="Live"||d.stage==="Contract")&&!hasContract(d)? h("div",{style:{fontSize:11,color:"var(--warn)",fontWeight:400}},"no Live / contract price"):null),
+            d.stage==="Live"&&!hasContract(d)? h("div",{style:{fontSize:11,color:"var(--warn)",fontWeight:400}},"no Live / contract price"):null),
           h("td",{key:"s",style:{whiteSpace:"nowrap",textAlign:"left"}},h("span",{style:{display:"inline-block",width:8,height:8,borderRadius:"50%",background:STAGE_COLOR[d.stage]||"#9aa7b8",marginRight:6}}),d.stage)]
           : [h("td",{key:"c"}),h("td",{key:"s"})];
         if(!L.length) return h("tr",{key:d.c+d.ch},...head(0),h("td",{colSpan:6,className:"muted",style:{fontSize:12}},"No price yet"),
@@ -3943,7 +3945,7 @@ function PriceTab({user,view:fv}){
     h("div",{className:"toolbar"},
       fv? null : h("div",{className:"seg"},[["book","Price book"],["inst","Installation"],["hist","History"]].map(([k,n])=>h("button",{key:k,className:view===k?"on":"",onClick:()=>setView(k)},n))),
       role!=="rep"? h("select",{value:chF,onChange:e=>setChF(e.target.value)},h("option",{value:"all"},"All segments"),CHANNELS.map(c=>h("option",{key:c,value:c},c))) : null,
-      view==="book"? h("select",{value:stF,onChange:e=>setStF(e.target.value)},h("option",{value:"quoted"},"Live · Contract · Awarded · Proposal · RFP"),h("option",{value:"all"},"All stages"),STAGES.map(s=>h("option",{key:s,value:s},s))) : null,
+      view==="book"? h("select",{value:stF,onChange:e=>setStF(e.target.value)},h("option",{value:"quoted"},"Live · Awarded · Proposal · RFP"),h("option",{value:"all"},"All stages"),STAGES.map(s=>h("option",{key:s,value:s},s))) : null,
       h("input",{type:"search",value:q,placeholder:"Search customer",onChange:e=>setQ(e.target.value),style:{...inp,width:170}}),
       !edit? h("span",{className:"badge",style:{marginLeft:"auto"}},"View only") :
       h("div",{style:{marginLeft:"auto",display:"flex",gap:10,alignItems:"center"}},
@@ -3951,7 +3953,7 @@ function PriceTab({user,view:fv}){
         h("button",{className:"go",style:{width:"auto",padding:"9px 18px",fontSize:12.5,opacity:dirty?1:.5,cursor:dirty?"pointer":"default"},onClick:dirty?save:undefined},"Save to Sheet"))),
     (noContract.length||nExpired||stageGap.length) && view==="book" ? h("div",{className:"card",style:{marginBottom:14,borderColor:"var(--warn)",padding:"10px 14px",fontSize:12.5}},
       stageGap.length? h("div",null,h("b",null,"Price status ahead of the Pipeline stage: "),stageGap.map(d=>d.c+" (price "+curOf(d).filter(r=>SELLING_KINDS.includes(r.kind)).map(r=>r.kind)[0]+", stage "+d.stage+")").join(", ")," — revenue already uses this price; update the stage or the price status."):null,
-      noContract.length? h("div",null,h("b",null,noContract.length+" Live / Contract deal"+(noContract.length>1?"s":"")+" without a Live or Contract price: "),noContract.map(d=>d.c).join(", ")," — revenue uses the list price until one is entered."):null,
+      noContract.length? h("div",null,h("b",null,noContract.length+" Live deal"+(noContract.length>1?"s":"")+" without a Live or Contract price: "),noContract.map(d=>d.c).join(", ")," — revenue uses the list price until one is entered."):null,
       nExpired? h("div",null,h("b",null,nExpired+" proposal price"+(nExpired>1?"s":"")+" past the valid-until date.")):null) : null,
     editor,
     view==="book"?book : view==="inst"?instView : histView);
@@ -3990,7 +3992,7 @@ function ProfitTab({user,view:fv,onCost}){
   const inCh=ch=> role==="rep" ? ch===channel : (chF==="all"||ch===chF);
   const fcFrom = +yr<CUR_YEAR ? 12 : +yr>CUR_YEAR ? 0 : CUR_MONTH;
   const useAc = basis==="acfc" && fcFrom>0;
-  // units per deal: FCST (Live / Contract / Awarded / Proposal / RFP), with actuals of its customers for past months
+  // units per deal: FCST (Live / Awarded / Proposal / RFP), with actuals of its customers for past months
   const cust=useAc? custFor(yr) : [];
   const used=new Set(), lines=[];
   pipeFor(yr).filter(d=>FC_STAGES.includes(d.stage) && inCh(d.ch)).forEach(d=>{
@@ -4152,7 +4154,7 @@ const TITLES={
   dashboard:["Dashboard","Year 2026/2027 · this week & MTD first"],
   insight:["Insight","Where the year lands · where the gap is · can we trust the forecast and the pipeline"],
   sales:["Sales","Monthly BP / FCST / Actual by customer"],
-  fcst:["FCST","Live / Contract / Awarded / Proposal / RFP · annual by month · next month fixed after first weekend"],
+  fcst:["FCST","Live / Awarded / Proposal / RFP · annual by month · next month fixed after first weekend"],
   pipeline:["Pipeline","Stage by deal — Suspect to Live"],
   bp:["Business plan (KPI)","2027 plan by segment — versioned"],
   price:["Price","Final proposal and contract price per customer and SKU · rebates · installation"],

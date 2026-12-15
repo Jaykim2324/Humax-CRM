@@ -1,5 +1,8 @@
 /**
- * Code.gs — Humax Sales Hub · complete Apps Script backend (v6.4.5 — rename a deal)
+ * Code.gs — Humax Sales Hub · complete Apps Script backend (v6.4.6 — stage log)
+ *
+ * NEW in v6.4.6 — POST stagelog (list): Config key stage_log = JSON list of stage moves saved from the Pipeline
+ *   ({d, c, ch, from, to, u}). The Dashboard uses it for "This month's momentum". Needs Pipeline = edit.
  *
  * NEW in v6.4.5 — POST renames (map): Config key deal_renames = {"old name||segment": "new name"}. The console renames
  *   the deal everywhere (Pipeline, FCST, prices) and keeps it linked to the same sales customers. Needs Pipeline = edit.
@@ -191,6 +194,7 @@ function doPost(e) {
       case 'stockcountreset': res = resetStockCounts_(body.rows || [], me); break;
       case 'stockcfg':   res = saveStockCfg_(body, me); break;
       case 'renames':    res = saveRenames_(body.map || {}); break;
+      case 'stagelog':   res = saveStageLog_(body.list || []); break;
       case 'price':      res = savePrice_(body.rows || [], me); break;
       case 'pricecost':  res = savePriceCost_(body.rows || [], me); break;
       default:         return json_({ ok: false, error: 'unknown type: ' + type });
@@ -307,7 +311,7 @@ function permission_(me, type, body) {
   if (!me || me.owner) return null;
   if (type === 'sales' || type === 'sku' || type === 'users') return me.manager ? null : 'Only the Manager can do this';
   var need = { weekly: ['sales'], pipeline: ['pipeline', 'fcst'], fcstlock: ['fcst'], bp: ['bp'],
-    stockplan: ['stock'], stockship: ['stock'], stockcount: ['stock'], stockcountreset: ['stock'], stockcfg: ['stock'], renames: ['pipeline'], price: ['price'], pricecost: ['profit'] }[type];
+    stockplan: ['stock'], stockship: ['stock'], stockcount: ['stock'], stockcountreset: ['stock'], stockcfg: ['stock'], renames: ['pipeline'], stagelog: ['pipeline'], price: ['price'], pricecost: ['profit'] }[type];
   if (type === 'fcstsnap') return null;                                   // saveSnap_ decides: create a missing snapshot, or replace with FCST edit rights
   if (type === 'sales' || type === 'sku' || type === 'users') return 'Only the Manager can do this';
   if (!need) return 'Not allowed';
@@ -752,6 +756,19 @@ function saveRenames_(map) {
   var i = keys.indexOf('deal_renames'), json = JSON.stringify(clean);
   if (i >= 0) { sh.getRange(i + 2, 2).setNumberFormat('@').setValue(json); } else { sh.appendRow(['deal_renames', json]); sh.getRange(sh.getLastRow(), 2).setNumberFormat('@'); }
   return { ok: true, saved: Object.keys(clean).length };
+}
+
+function saveStageLog_(list) {
+  var clean = (Array.isArray(list) ? list : []).filter(function (x) { return x && x.c && x.d; }).slice(-600).map(function (x) {
+    return { d: String(x.d).slice(0, 10), c: String(x.c), ch: String(x.ch || ''), from: String(x.from || ''), to: String(x.to || ''), u: x.u || {} };
+  });
+  var json = JSON.stringify(clean);
+  while (json.length > 48000 && clean.length) { clean.shift(); json = JSON.stringify(clean); } // one Sheet cell holds 50,000 characters
+  var sh = tab_('Config', ['key', 'value']), last = sh.getLastRow();
+  var keys = last > 1 ? sh.getRange(2, 1, last - 1, 1).getDisplayValues().map(function (r) { return r[0]; }) : [];
+  var i = keys.indexOf('stage_log');
+  if (i >= 0) { sh.getRange(i + 2, 2).setNumberFormat('@').setValue(json); } else { sh.appendRow(['stage_log', json]); sh.getRange(sh.getLastRow(), 2).setNumberFormat('@'); }
+  return { ok: true, saved: clean.length };
 }
 
 function saveStockCfg_(b, me) {

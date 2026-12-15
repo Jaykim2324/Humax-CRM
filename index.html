@@ -220,7 +220,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v6.8.5 · 2026-12-15"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.8.7 · 2026-12-15"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -1427,6 +1427,17 @@ function WeeklyEntry({user,year}){
     else alert(failMsg(failed[0].res, failed.map(f=>f.lbl).join(", "))+(done.length?"\n\nSaved OK: "+done.join(", "):""));
   };
 
+  // revenue of the entered weeks (HW contract price × units; all customers in the segment filter, both products)
+  const inSeg=r=> efilter==="all" || r.ch===efilter;
+  const revW=(key,we)=> wkYear.filter(w=>w.we===we && w.product===key && inSeg(w)).reduce((a,w)=>a+(+w.units||0)*unitP(w.c,w.ch,key),0);
+  const REV={mx7:weeks.map(w=>revW("mx7",w.we)), mxpro:weeks.map(w=>revW("mxpro",w.we))};
+  REV.tot=weeks.map((_,k)=>REV.mx7[k]+REV.mxpro[k]);
+  const fK=v=>v? gbpK(v) : "–", sumA=a=>a.reduce((x,y)=>x+y,0);
+  const revLine=(lab,arr,strong)=>h("tr",{key:"rev"+lab,className:strong?"grp":null},
+    h("td",{style:{position:"sticky",left:0,background:strong?"var(--surface-2)":"var(--surface)",zIndex:1,fontWeight:strong?700:500,whiteSpace:"nowrap",paddingLeft:strong?12:28}},lab),
+    h("td",null,""),
+    arr.map((v,k)=>h("td",{key:k,className:"tnum",style:{textAlign:"center",fontWeight:strong?700:400}},fK(v))),
+    h("td",{className:"tnum",style:{textAlign:"right",fontWeight:700}},fK(sumA(arr))));
   return h("div",{className:"card",style:{marginBottom:16,borderColor:"var(--azure)"}},
     h("div",{style:{padding:"13px 16px",display:"flex",flexWrap:"wrap",gap:10,alignItems:"center"}},
       h("div",null,
@@ -1496,7 +1507,12 @@ function WeeklyEntry({user,year}){
             h("td",null,""),
             weeks.map((w,k)=>h("td",{key:k,className:"tnum",style:{textAlign:"center"}},
               custs.reduce((a,r)=>a+weeklyUnits(year,r.c,r.ch,pkey,w.we),0)||"–")),
-            h("td",{className:"tnum",style:{textAlign:"right"}}, monthTotal||"–"))
+            h("td",{className:"tnum",style:{textAlign:"right"}}, monthTotal||"–")),
+          h("tr",{key:"revh"},
+            h("td",{colSpan:2,style:{position:"sticky",left:0,background:"var(--surface)",zIndex:1,paddingTop:16,fontWeight:700,fontSize:12.5,borderBottom:"2px solid var(--ink)"}},"Weekly revenue (HW)"+(efilter==="all"?"":" · "+efilter)),
+            weeks.map((w,k)=>h("td",{key:k,style:{textAlign:"center",paddingTop:16,fontSize:11,fontWeight:700,color:"var(--muted)",borderBottom:"2px solid var(--ink)"}},w.wk)),
+            h("td",{style:{textAlign:"right",paddingTop:16,fontSize:11,fontWeight:700,color:"var(--muted)",borderBottom:"2px solid var(--ink)"}},"MTD")),
+          revLine("Total",REV.tot,true), revLine("MX7",REV.mx7), revLine("MX Pro",REV.mxpro)
         ))),
     h("div",{style:{padding:"10px 16px",display:"flex",gap:10,alignItems:"center",flexWrap:"wrap",borderTop:"1px solid var(--line)"}},
       h("span",{style:{fontSize:12,color:"var(--muted)"}},"Add customer:"),
@@ -1505,13 +1521,8 @@ function WeeklyEntry({user,year}){
         onKeyDown:e=>{if(e.key==="Enter")addCust();},
         style:{padding:"7px 10px",border:"1px solid var(--line-strong)",borderRadius:7,background:"var(--surface)",color:"var(--ink)",font:"inherit",width:180}}),
       h("select",{value:nc.ch,onChange:e=>setNc({...nc,ch:e.target.value})}, CHANNELS.map(c=>h("option",{key:c,value:c},c))),
-      h("button",{className:"go",style:{width:"auto",padding:"7px 14px",fontSize:12},onClick:addCust},"Add")),
-    hidden.length? h("div",{style:{padding:"8px 16px 12px",display:"flex",gap:8,alignItems:"center",flexWrap:"wrap",fontSize:12}},
-      h("span",{style:{color:"var(--muted)"}},"Removed rows:"),
-      hidden.map(k=>{ const [c,ch]=k.split("||");
-        return h("span",{key:k,className:"badge",style:{display:"inline-flex",alignItems:"center",gap:6}}, c+" · "+ch,
-          h("button",{onClick:()=>saveHidden(hidden.filter(x=>x!==k)),style:{border:"none",background:"none",color:"var(--azure)",cursor:"pointer",font:"inherit",fontWeight:600,padding:0}},"Restore")); }))
-    : null
+      h("button",{className:"go",style:{width:"auto",padding:"7px 14px",fontSize:12},onClick:addCust},"Add"))
+
   );
 }
 

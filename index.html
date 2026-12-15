@@ -220,7 +220,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v6.8.0 · 2026-12-15"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.8.1 · 2026-12-15"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -1012,7 +1012,8 @@ function Dashboard({year,setYear,user}){
   const withFc = view==="acfc";
   const fcFrom = +year<CUR_YEAR ? 12 : +year>CUR_YEAR ? 0 : CUR_MONTH;
   const D0=dashModel(year, role, channel);
-  const D = !withFc ? D0 : (function(){
+  const z12=()=>Array(12).fill(0);
+  const D = !withFc ? Object.assign({},D0) : (function(){
     const rows=D0.rows.map(r=>{ const ac=[],acR=[];
       MONTHS.forEach((_,i)=>{ const a=(r.ac||[])[i]||0, f=(r.fc||[])[i]||0, useF= i>=fcFrom && f>a;
         ac.push(useF?f:a); acR.push(useF?((r.fcR||[])[i]||0):((r.acR||[])[i]||0)); });
@@ -1021,6 +1022,15 @@ function Dashboard({year,setYear,user}){
     return Object.assign({},D0,{rows, ac:tot("ac"), acR:tot("acR")});
   })();
   const acName = withFc ? "Actual + FCST" : "Actual";
+  // optional: revenue including installation (customers whose price includes installation: units × installation price)
+  const [withInst,setWithInst]=useState(false);
+  let INS={rev:z12(),cost:z12()};
+  if(withInst){ const rows=D.rows.map(r=>{ const ip=instPC(r.c,r.ch); if(!ip) return r;
+      const acR=MONTHS.map((_,i)=>((r.acR||[])[i]||0)+((r.ac||[])[i]||0)*ip.p), fcR=MONTHS.map((_,i)=>((r.fcR||[])[i]||0)+((r.fc||[])[i]||0)*ip.p);
+      MONTHS.forEach((_,i)=>{ INS.rev[i]+=((r.ac||[])[i]||0)*ip.p; INS.cost[i]+=((r.ac||[])[i]||0)*ip.cost; });
+      return Object.assign({},r,{acR,fcR}); });
+    const tot=k=>MONTHS.map((_,i)=>rows.reduce((a,r)=>a+((r[k]||[])[i]||0),0));
+    Object.assign(D,{rows,acR:tot("acR"),fcR:tot("fcR")}); }
   const bp=D.bp, fcst=D.fc, ac=D.ac;
   const m=selM;
   // MTD vs YTD figures
@@ -1105,6 +1115,9 @@ function Dashboard({year,setYear,user}){
       h("div",{className:"seg",title:"Actual + FCST: past months Actual, "+(fcFrom<12?MONTHS[Math.min(fcFrom,11)].slice(0,3)+" on the larger of Actual and FCST":"all Actual")},
         h("button",{className:!withFc?"on":"",onClick:()=>setView("ac")},"Actual"),
         h("button",{className:withFc?"on":"",onClick:()=>setView("acfc")},"Actual + FCST")),
+      h("div",{className:"seg",title:"Revenue of customers whose price includes installation: units × installation price (Profit center)"},
+        h("button",{className:!withInst?"on":"",onClick:()=>setWithInst(false)},"HW revenue"),
+        h("button",{className:withInst?"on":"",onClick:()=>setWithInst(true)},"+ Installation")),
       h("span",{className:"muted",style:{fontSize:12}}, (isMTD?("Month: "+MONTHS[m]+" "+year):("Year to date through "+MONTHS[m]+" "+year))+(withFc?" · "+acName+(fcFrom<12&&fcFrom<=m?" ("+MONTHS[fcFrom].slice(0,3)+(fcFrom<m?"–"+MONTHS[m].slice(0,3):"")+" on FCST)":""):""))
     ),
 
@@ -1135,6 +1148,15 @@ function Dashboard({year,setYear,user}){
         h("div",{className:"tv tnum",style:{color:"#fff"}}, weekU),
         h("div",{className:"td",style:{color:"#d7e3f2"}}, gbpK(weekR), h("span",{style:{marginLeft:6,fontSize:11,color:"#9fe6dd"}},"· by segment")))
     ),
+
+    // installation in the revenue above (option)
+    withInst? (()=>{ const r=isMTD?INS.rev[m]:sum(INS.rev,m), c=isMTD?INS.cost[m]:sum(INS.cost,m);
+      return h("div",{className:"card",style:{marginTop:14,padding:"12px 16px",display:"flex",gap:28,flexWrap:"wrap",alignItems:"baseline",borderColor:"var(--azure)"}},
+        h("div",{style:{fontWeight:700}},"Installation · "+scope+" "+acName),
+        h("div",null,h("span",{className:"muted",style:{fontSize:12}},"Revenue "),h("b",{className:"tnum"},gbpK(r))),
+        h("div",null,h("span",{className:"muted",style:{fontSize:12}},"Installer cost "),h("b",{className:"tnum"},gbpK(c))),
+        h("div",null,h("span",{className:"muted",style:{fontSize:12}},"Installation margin "),h("b",{className:"tnum",style:{color:r-c<0?"var(--bad)":"var(--good)"}},gbpK(r-c)),h("span",{className:"muted",style:{fontSize:12}}," ("+(r?Math.round((r-c)/r*1000)/10:0)+"%)")),
+        h("div",{className:"muted",style:{fontSize:11.5,flexBasis:"100%"}},"Included in the revenue figures above. BP has no installation, so revenue vs BP reads higher with this option.")); })() : null,
 
     // This-week segment breakdown (opens on tile click)
     showWeek? h("div",{className:"card",style:{marginTop:14,borderColor:"var(--azure)"}},
@@ -3768,6 +3790,15 @@ function unitP(c,ch,key){ return memoP("c|"+c+"|"+ch+"|"+key,()=>{
   Object.values(PIPE_BY_YEAR).forEach(L=>(L||[]).forEach(d=>{ if(accountsOf(d.c,d.ch).some(([a,b])=>a===c&&b===ch) && !cand.some(([x,y])=>x===d.c&&y===d.ch)) cand.push([d.c,d.ch]); }));
   for(const [dc,dch] of cand){ const v=wavg(contractRows(dc,dch),key,[[c,ch]],r=>r.hw); if(v!=null) return v; }
   return PRICE[key]; }); }
+// installation £ per unit for a sales customer or deal: customer price and installer cost (rows with installation;
+// Live / Contract first, else the latest price); null when the customer has no installation
+function instPC(c,ch){ return memoP("i|"+c+"|"+ch,()=>{
+  const cand=[[c,ch]];
+  Object.values(PIPE_BY_YEAR).forEach(L=>(L||[]).forEach(d=>{ if(accountsOf(d.c,d.ch).some(([a,b])=>a===c&&b===ch) && !cand.some(([x,y])=>x===d.c&&y===d.ch)) cand.push([d.c,d.ch]); }));
+  for(const [dc,dch] of cand){ const cur=currentPrices(r=>r.c===dc&&r.ch===dch&&r.inst&&r.instPrice!=null);
+    const L=cur.filter(r=>SELLING_KINDS.includes(r.kind)).length? cur.filter(r=>SELLING_KINDS.includes(r.kind)) : cur;
+    if(L.length) return {p:L.reduce((a,r)=>a+(+r.instPrice||0),0)/L.length, cost:L.reduce((a,r)=>a+(+r.instCost||0),0)/L.length}; }
+  return null; }); }
 // every deal once (the latest year's stage wins)
 function allDeals(){ const m=new Map(); PIPE_YEARS.forEach(y=>pipeFor(y).forEach(d=>m.set(d.c+"||"+d.ch,{c:d.c,ch:d.ch,stage:d.stage,prod:dealProd(d)}))); return [...m.values()]; }
 // SKUs priced per deal: MX7 and / or MX Pro family (EQ7 / EQ Pro are legacy and not priced here)
@@ -3914,7 +3945,8 @@ function PriceTab({user,view:fv}){
               edit&&i===0? h("button",{className:"btn",onClick:()=>openNew(d),style:{fontSize:12,padding:"3px 8px",marginLeft:4},title:"New price entry for "+d.c+" (several SKUs)","aria-label":"Add price "+d.c},"+") : null)); }); })
         : h("tr",null,h("td",{colSpan:9,className:"muted",style:{padding:18,textAlign:"center"}},"No deals in this filter."))))));
 
-  const instRows=cur.filter(r=>r.inst && inCh(r.ch));
+  // one installation price per customer (same for every SKU): the latest line with installation
+  const instRows=(()=>{ const m=new Map(); cur.filter(r=>r.inst && inCh(r.ch)).sort(sortPrice).forEach(r=>m.set(r.c+"||"+r.ch,r)); return [...m.values()].sort((a,b)=>a.c.localeCompare(b.c)); })();
   const installers={}; instRows.forEach(r=>{ const k=r.installer||"(not named)"; (installers[k]=installers[k]||[]).push(r); });
   const IL=profitLines(instYr,"acfc",inCh).filter(x=>x.pl.instN>0);
   const IT=IL.reduce((t,x)=>({n:t.n+x.pl.instN,rev:t.rev+x.pl.instRev,m:t.m+x.pl.inst}),{n:0,rev:0,m:0});
@@ -3931,9 +3963,9 @@ function PriceTab({user,view:fv}){
       h("div",{style:{padding:"13px 16px"}},h("h3",null,"Contracts and proposals with installation"),
         h("div",{className:"csub",style:{margin:0}},"Per install: what the customer pays, what we pay the installer. Installation revenue is kept apart from HW revenue (to be tracked by job later).")),
       h("div",{className:"tbl-wrap"},h("table",null,
-        h("thead",null,h("tr",null,th("Customer"),th("SKU"),th("Status"),th("Installer"),th("Customer £/install",1),th("Installer £/install",1),th("Margin £",1),th("Margin %",1))),
-        h("tbody",null, instRows.length? instRows.map(r=>h("tr",{key:r.id},
-          h("td",null,r.c),h("td",null,r.sku),h("td",null,KindBadge(r.kind)),h("td",null,r.installer||"—"),
+        h("thead",null,h("tr",null,h("th",{style:{textAlign:"left"}},"Customer"),h("th",{style:{textAlign:"left"}},"Segment"),th("Status"),h("th",{style:{textAlign:"left"}},"Installer"),th("Customer £/install",1),th("Installer £/install",1),th("Margin £",1),th("Margin %",1))),
+        h("tbody",null, instRows.length? instRows.map(r=>h("tr",{key:r.c+r.ch},
+          h("td",{style:{textAlign:"left",fontWeight:600}},r.c),h("td",{style:{textAlign:"left"},className:"muted"},r.ch),h("td",null,KindBadge(r.kind)),h("td",{style:{textAlign:"left"}},r.installer||"—"),
           h("td",{className:"tnum",style:{textAlign:"right"}},fmtP(r.instPrice)),h("td",{className:"tnum",style:{textAlign:"right"}},fmtP(r.instCost)),
           h("td",{className:"tnum",style:{textAlign:"right",fontWeight:700}},fmtP((r.instPrice||0)-(r.instCost||0))),
           h("td",{className:"tnum",style:{textAlign:"right"}}, r.instPrice? pct((r.instPrice||0)-(r.instCost||0),r.instPrice)+"%" : "—")))

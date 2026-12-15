@@ -220,7 +220,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v6.7.8 · 2026-12-15"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.7.9 · 2026-12-15"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -999,9 +999,9 @@ function weekModel(year, role, channel){
       const k=w.c+"||"+w.ch; if(!by[k]) by[k]={c:w.c,ch:w.ch,u:0,r:0};
       by[k].u+=w.units; by[k].r+=w.units*unitP(w.c,w.ch,w.product==="mxpro"?"mxpro":"mx7")/1000; });
     const sun=new Date(mon+"T00:00:00"); sun.setDate(sun.getDate()+6);
-    return {rows:Object.values(by).sort((a,b)=>b.u-a.u), label:"WK"+isoWeek(mon)+" · w/e "+pad2(sun.getDate())+" "+MONTHS[sun.getMonth()].slice(0,3), short:"WK"+isoWeek(mon), fromEntry:true};
+    return {rows:Object.values(by).sort((a,b)=>b.u-a.u), label:"WK"+isoWeek(mon), short:"WK"+isoWeek(mon), fromEntry:true}; // week number only (no dates)
   }
-  return {rows: role==="rep" ? SAMPLE.week.filter(x=>x.ch===channel) : SAMPLE.week, label:"WK48 report (w/e 29 Nov)", short:"WK48", fromEntry:false};
+  return {rows: role==="rep" ? SAMPLE.week.filter(x=>x.ch===channel) : SAMPLE.week, label:"WK48 report", short:"WK48", fromEntry:false};
 }
 function Dashboard({year,setYear,user}){
   const role=user.role, channel=user.channel;
@@ -1427,7 +1427,7 @@ function WeeklyEntry({user,year}){
           h("th",null,"Segment"),
           weeks.map((w,k)=>h("th",{key:k,style:{textAlign:"center",minWidth:82,whiteSpace:"nowrap"}},
             h("div",{style:{fontWeight:700}}, w.wk, w.partial?h("span",{style:{fontWeight:500}}," (p)"):null),
-            h("div",{style:{fontSize:9,fontWeight:500,color:"var(--muted)",textTransform:"none",letterSpacing:0}}, w.range))),
+            null)),
           h("th",{style:{textAlign:"right"}},"Month"))),
         h("tbody",null,
           custs.length? custs.map((r,ri)=>{
@@ -3031,7 +3031,7 @@ function StockTab({user}){
         h("div",{className:"hk"},tiles[i][0]),h("div",{className:"hbig tnum",style:{fontSize:26}},tiles[i][1]),h("div",{className:"muted",style:{fontSize:12,marginTop:4}},tiles[i][2])))),
       h("div",{className:"card",style:{marginTop:14}},
         h("h3",null,"Stock by SKU"),
-        h("div",{className:"csub"},"As of Sun "+dShort(sunOfMon(W.weeks[last]))+" (end of "+wkLblY(W.weeks[last])+")"+((()=>{ const d=SKUS.map(s=>M[s.sku].asCnt).filter(Boolean).sort().pop(); return d?" · counts entered this week (to "+dShort(new Date(d+"T00:00:00"))+") included":""; })())+" · forecast from "+wkLblY(W.weeks[NOW])+" · safety stock "+cfg.safety+" weeks"),
+        h("div",{className:"csub"},"As of the end of "+wkLblY(W.weeks[last])+((()=>{ const d=SKUS.map(s=>M[s.sku].asCnt).filter(Boolean).sort().pop(); return d?" · counts entered this week included":""; })())+" · forecast from "+wkLblY(W.weeks[NOW])+" · safety stock "+cfg.safety+" weeks"),
         limited?null:h("div",{className:"stk-flow"}, [["Production next 4 wks",nxt4("prod")],["KR factory",kr],["ETD next 4 wks",nxt4("air")+nxt4("sea")],["In transit",tr],["GB warehouse",gb],["Sales next 4 wks (FCST)",nxt4("sales")]]
           .map((x,i,a)=>h(React.Fragment,{key:i}, h("div",{className:"stk-st"},h("span",{className:"muted",style:{fontSize:11.5}},x[0]),h("b",{className:"tnum"},fmt(x[1]))), i<a.length-1?h("div",{className:"stk-ar"},"→"):null))),
         h("div",{className:"tbl-wrap"}, h("table",null,
@@ -3061,7 +3061,7 @@ function StockTab({user}){
             h("span",{style:{color:"var(--bad)"}},"- - - safety stock ("+cfg.safety+" weeks of forecast)"))),
         h("div",{className:"card"}, h("h3",null,"Next deliveries to our warehouse"), h("div",{className:"csub"},"Delivery = ETA at the UK port + "+LT.port+" wk"),
           up.length? h("div",{className:"tbl-wrap"},h("table",null,h("thead",null,h("tr",null,["Delivery","Shipment","Units","Status"].map(c=>h("th",{key:c},c)))),
-            h("tbody",null, up.map(x=>h("tr",{key:x.key},h("td",null,wkLblY(wkAt(x.del)),h("div",{className:"muted",style:{fontSize:11}},"w/e "+dShort(sunOfMon(wkAt(x.del))))),
+            h("tbody",null, up.map(x=>h("tr",{key:x.key},h("td",null,wkLblY(wkAt(x.del))),
               h("td",{style:{textAlign:"left",whiteSpace:"normal"}},mode(x.mode)," ",x.ref||h("span",{className:"muted"},"not booked"),h("span",{className:"muted"}," · ETD "+wkLblY(x.etdMon)+" · ETA "+wkLblY(wkAt(x.eta))),
                 h("div",{className:"muted",style:{fontSize:11.5}},lines(x.lines))),
               h("td",null,fmt(Object.values(x.lines).reduce((a,b)=>a+b,0))),h("td",null,stChip(x.status)))))))
@@ -3079,7 +3079,7 @@ function StockTab({user}){
         h("div",null,h("h3",null,"Weekly plan — "+sel),h("div",{className:"csub",style:{marginBottom:0}},"Past weeks are actuals; this week is shaded; later weeks use the plan and the FCST.")),
         h("select",{className:"stk-sel",value:sel,onChange:e=>setSkuSel(e.target.value)}, SKUS.map(s=>h("option",{key:s.sku},s.sku)))),
       h("div",{className:"tbl-wrap",style:{marginTop:10}}, h("table",{className:"stk-t"},
-        h("thead",null,h("tr",null,h("th",null,sel), idx.map(i=>h("th",{key:i,className:cls(i)},wkLblY(W.weeks[i]),h("div",{style:{fontWeight:400,fontSize:10.5}},"w/e "+dShort(sunOfMon(W.weeks[i]))))))),
+        h("thead",null,h("tr",null,h("th",null,sel), idx.map(i=>h("th",{key:i,className:cls(i)},wkLblY(W.weeks[i]))))),
         h("tbody",null,
           limited?null:[grp("KR factory"),row("Production",m.prod),row("ETD — Vessel",m.sea),row("ETD — Air",m.air),row("KR stock (end of week)",m.kr,(v,i)=>cell(v,i,v<0?"stk-neg":"")),
             grp("In transit"),row("At sea / in the air / at the port",m.tr),row("ETA UK port",m.eta,(v,i)=>cell(v,i,v?"stk-"+m.etaSt[i]:""))],
@@ -3100,7 +3100,7 @@ function StockTab({user}){
       h("thead",null,h("tr",null,["ETD","Mode","Vessel / flight","ETA UK port","Delivery","SKU lines","Units","Status",""].map((c,i)=>h("th",{key:i},c)))),
       h("tbody",null, S.map(x=>{ const b=book&&book.key===x.key;
         return h("tr",{key:x.key},
-          h("td",null,wkLblY(x.etdMon),h("div",{className:"muted",style:{fontSize:11}},"w/e "+dShort(sunOfMon(x.etdMon)))),
+          h("td",null,wkLblY(x.etdMon)),
           h("td",null,mode(x.mode)),
           h("td",{style:{textAlign:"left"}}, b? h("input",{className:"stk-in",style:{width:130},value:book.ref,placeholder:"Vessel / flight",onChange:e=>setBook(Object.assign({},book,{ref:e.target.value}))}) : (x.ref||h("span",{className:"muted"},"—"))),
           h("td",null, b? h("input",{className:"stk-in",type:"date",style:{width:140},value:book.eta,onChange:e=>setBook(Object.assign({},book,{eta:e.target.value}))})
@@ -3160,9 +3160,9 @@ function StockTab({user}){
           h("table",{className:"stk-grid"},
             h("thead",null,
               h("tr",{className:"stk-mth"},h("th",{className:"stk-l1"}),mc.map((x,k)=>h("th",{key:x.key,colSpan:x.n,className:k>0?"stk-m1":""},x.label))),
-              h("tr",null,h("th",{className:"stk-l1"},f),W.weeks.map((mon,i)=>h("th",{key:i,className:C(i),"data-now":i===NOW?1:undefined},wkLbl(mon),h("div",{style:{fontWeight:400,fontSize:10}},dShort(sunOfMon(mon))))))),
+              h("tr",null,h("th",{className:"stk-l1"},f),W.weeks.map((mon,i)=>h("th",{key:i,className:C(i),"data-now":i===NOW?1:undefined},wkLbl(mon))))),
             h("tbody",null,body))),
-        h("div",{className:"muted",style:{fontSize:12,padding:"8px 16px 0"}},"Bold ETA / Delivery = booked · grey italic = planned (lead-time estimate) · green = delivered · red = below zero · amber = below safety stock · dates = week ending (Sunday)")));
+        h("div",{className:"muted",style:{fontSize:12,padding:"8px 16px 0"}},"Bold ETA / Delivery = booked · grey italic = planned (lead-time estimate) · green = delivered · red = below zero · amber = below safety stock")));
   };
 
   /* ---- stock count ---- */
@@ -3176,7 +3176,7 @@ function StockTab({user}){
           h("select",{className:"stk-sel",value:cnt.loc,onChange:e=>setCnt(Object.assign({},cnt,{loc:e.target.value}))},h("option",{value:"GB"},"GB warehouse"),h("option",{value:"KR"},"KR factory")),
           h("label",{className:"muted",style:{fontSize:12.5}},"Stock at the end of ",
             h("select",{className:"stk-sel",value:cdate,onChange:e=>setCnt(Object.assign({},cnt,{date:e.target.value,vals:{}})),"aria-label":"Count week"},
-              W.weeks.slice(0,NOW+1).map((mon,i)=>{ const d=ymd(sunOfMon(mon)); return h("option",{key:d,value:d},wkLblY(mon)+" · Sun "+dShort(sunOfMon(mon))+(i===NOW?" (this week)":"")); }).reverse())),
+              W.weeks.slice(0,NOW+1).map((mon,i)=>{ const d=ymd(sunOfMon(mon)); return h("option",{key:d,value:d},wkLblY(mon)+(i===NOW?" (this week)":"")); }).reverse())),
           (()=>{ const L=STOCK.counts.filter(c=>c.date===cdate&&c.loc===cnt.loc); return L.length? h("span",{className:"badge"},"Saved count for this week: "+L.length+" SKUs") : null; })()),
         h("div",{className:"tbl-wrap"},h("table",null,
           h("thead",null,h("tr",null,["SKU","Calculated "+(ci>=0&&ci<STK_NW?"(end of "+wkLblY(W.weeks[ci])+")":""),"Counted","Adjustment"].map(c=>h("th",{key:c},c)))),

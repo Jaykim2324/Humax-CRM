@@ -1,5 +1,7 @@
 /**
- * Code.gs — Humax Sales Hub · complete Apps Script backend (v6.4.2 — variable cost breakdown)
+ * Code.gs — Humax Sales Hub · complete Apps Script backend (v6.4.3 — stock SKU product EQ7 / EQ Pro)
+ *
+ * NEW in v6.4.3 — Stock_SKU product can be mx7, eq7, mxpro or eqpro (EQ7 and EQ Pro are their own products).
  *
  * NEW in v6.4.2 — Price_Cost keeps every variable cost per SKU (MC, production, ocean, inland, delivery, CS / warranty,
  *   Jumptech, other) and per segment (rows "segment:Automotive": single delivery and Jumptech that replace the SKU values).
@@ -649,10 +651,10 @@ var STOCK_SKU_HDR = ['sku', 'product', 'hq_name', 'active'];
 var STOCK_PLAN_HDR = ['sku', 'kind', 'week', 'qty', 'saved_at', 'by'];
 var STOCK_SHIP_HDR = ['key', 'ref', 'eta', 'status', 'saved_at', 'by'];
 var STOCK_COUNT_HDR = ['date', 'location', 'sku', 'counted', 'calculated', 'by', 'saved_at'];
-var STOCK_DEFAULT_SKU = [{ sku: 'EQ7 4m', product: 'mx7', hq: 'EQ7 4M', active: true }, { sku: 'EQ7 7m', product: 'mx7', hq: 'EQ7 7M', active: true },
+var STOCK_DEFAULT_SKU = [{ sku: 'EQ7 4m', product: 'eq7', hq: 'EQ7 4M', active: true }, { sku: 'EQ7 7m', product: 'eq7', hq: 'EQ7 7M', active: true },
   { sku: 'MX7 Socket', product: 'mx7', hq: 'Socket', active: true }, { sku: 'MX7 5m', product: 'mx7', hq: 'Cable 5m', active: true },
-  { sku: 'MX7 7.5m', product: 'mx7', hq: 'Cable 7.5m', active: true }, { sku: 'EQ Pro 7kW', product: 'mxpro', hq: 'EQ Pro 7kW', active: true },
-  { sku: 'EQ Pro 22kW', product: 'mxpro', hq: 'EQ Pro 22kW', active: true }, { sku: 'MX Pro 22kW', product: 'mxpro', hq: 'MX Pro', active: true }];
+  { sku: 'MX7 7.5m', product: 'mx7', hq: 'Cable 7.5m', active: true }, { sku: 'EQ Pro 7kW', product: 'eqpro', hq: 'EQ Pro 7kW', active: true },
+  { sku: 'EQ Pro 22kW', product: 'eqpro', hq: 'EQ Pro 22kW', active: true }, { sku: 'MX Pro 22kW', product: 'mxpro', hq: 'MX Pro', active: true }];
 function wkKey_(v) { var s = String(v || '').trim().toUpperCase().replace(/\s/g, ''); var m = s.match(/^(\d{4})-?W(\d{1,2})$/); return m ? m[1] + '-W' + ('0' + Number(m[2])).slice(-2) : ''; }
 
 function readStock_() {
@@ -735,7 +737,7 @@ function saveStockCfg_(b, me) {
   });
   if (Array.isArray(b.skus)) {
     var list = b.skus.filter(function (x) { return x && String(x.sku || '').trim(); }).map(function (x) {
-      return [String(x.sku).trim(), String(x.product || 'mx7').toLowerCase() === 'mxpro' ? 'mxpro' : 'mx7', String(x.hq || '').trim(), x.active !== false]; });
+      return [String(x.sku).trim(), (['mx7', 'eq7', 'mxpro', 'eqpro'].indexOf(String(x.product || '').toLowerCase()) >= 0 ? String(x.product).toLowerCase() : 'mx7'), String(x.hq || '').trim(), x.active !== false]; });
     if (!list.length) return { ok: false, error: 'at least one SKU is needed' };
     replaceTab_('Stock_SKU', STOCK_SKU_HDR, list);
   }

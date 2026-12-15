@@ -220,7 +220,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v6.7.4 · 2026-12-15"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.7.5 · 2026-12-15"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -2674,40 +2674,40 @@ function PerfTab({user,year:yearProp}){
     ),
 
     // full 12-month breakdown + download
-    h("div",{className:"card",style:{padding:0,overflow:"hidden"}},
-      h("div",{style:{padding:"13px 16px",display:"flex",justifyContent:"space-between",flexWrap:"wrap",gap:10,alignItems:"center"}},
-        h("div",null,
-          h("h3",null,"Monthly report — "+chLabel+" · "+year),
-          h("div",{className:"csub",style:{margin:0}},"Every month vs BP and vs FCST · "+(unit==="value"?"revenue £":"units")+" · "+prod)),
-        h("button",{className:"go",style:{width:"auto",padding:"8px 14px",fontSize:12},onClick:exportMonthly},"⤓ Download full report")),
-      h("div",{className:"tbl-wrap"},
-        h("table",null,
-          h("thead",null,h("tr",null,
-            h("th",null,"Month"),
-            h("th",{style:{textAlign:"right"}},"BP"),
-            h("th",{style:{textAlign:"right"}},"Actual"),
-            h("th",{style:{textAlign:"right"}},"vs BP"),
-            h("th",{style:{textAlign:"right"}},"FCST"),
-            h("th",{style:{textAlign:"right"}},"vs FCST"))),
-          h("tbody",null,
-            MONTHS.map((mm,i)=>{ const b=S.bp[i],f=S.fc[i],a=S.ac[i], future=i>LM;
-              return h("tr",{key:i,style:(isMonth&&i===m)?{background:"var(--azure-soft)"}:null},
-                h("td",{style:{fontWeight:(isMonth&&i===m)?700:400}}, mm),
-                h("td",{className:"tnum",style:{textAlign:"right",color:"var(--muted)"}}, fmt(b)),
-                h("td",{className:"tnum",style:{textAlign:"right",fontWeight:600}}, future?"–":fmt(a)),
-                h("td",{className:"tnum",style:{textAlign:"right",fontWeight:600,color:future?"var(--faint)":(pct(a,b)>=100?"var(--good)":"var(--bad)")}}, future?"–":pct(a,b)+"%"),
-                h("td",{className:"tnum",style:{textAlign:"right",color:"var(--blue)"}}, fmt(f)),
-                h("td",{className:"tnum",style:{textAlign:"right",color:future?"var(--faint)":(pct(a,f)>=100?"var(--good)":"var(--bad)")}}, future?"–":pct(a,f)+"%")); }),
-            (function(){ const b=ytdTo(S.bp,LM),f=ytdTo(S.fc,LM),a=ytdTo(S.ac,LM);
-              return h("tr",{className:"tot"},
-                h("td",null,"YTD"),
-                h("td",{className:"tnum",style:{textAlign:"right"}}, fmt(b)),
-                h("td",{className:"tnum",style:{textAlign:"right"}}, fmt(a)),
-                h("td",{className:"tnum",style:{textAlign:"right"}}, pct(a,b)+"%"),
-                h("td",{className:"tnum",style:{textAlign:"right"}}, fmt(f)),
-                h("td",{className:"tnum",style:{textAlign:"right"}}, pct(a,f)+"%")); })()
-          )))
-    ),
+    // monthly Actual by customer + download
+    (()=>{ const acU=r=>pv(r,"ac").map(v=>v||0);
+      const acV=r=>{ if(unit!=="value") return acU(r);
+        if(prod==="All") return acRevRow(r);
+        const p=unitP(r.c,r.ch,PKEY[prod]); return acU(r).map(v=>v*p); };
+      const L=repRows.map(r=>({r,v:acV(r)})).filter(x=>x.v.some(v=>v)).sort((a,b)=>sum(b.v)-sum(a.v));
+      const tot=MONTHS.map((_,i)=>L.reduce((a,x)=>a+(x.v[i]||0),0));
+      const f=v=> unit==="value" ? gbpK(v) : Math.round(v).toLocaleString();
+      const cell=(v,i,o)=>h("td",{key:i,className:"tnum",style:Object.assign({textAlign:"right",color:i>LM?"var(--faint)":(v?"var(--ink)":"var(--faint)")},(isMonth&&i===m)?{background:"var(--azure-soft)",fontWeight:700}:null,o||{})}, i>LM?"–":(v?f(v):"–"));
+      const exportCust=()=>{ const cols=["Customer","Segment"].concat(MONTHS.map(mm=>mm+" "+year),["YTD"]);
+        const body=L.map(x=>[x.r.c,x.r.ch].concat(MONTHS.map((_,i)=>i>LM?"":Math.round(x.v[i]||0)),[Math.round(sum(x.v))]));
+        body.push(["Total",""].concat(MONTHS.map((_,i)=>i>LM?"":Math.round(tot[i])),[Math.round(sum(tot))]));
+        downloadCSV("Humax_MonthlyActual_byCustomer_"+repCh.replace(/\W+/g,"")+"_"+year+".csv",[["Humax EV — Monthly Actual by customer"],[chLabel+" · "+prod+" · "+(unit==="value"?"revenue £":"units")+" · "+year],[],cols,...body]); };
+      return h("div",{className:"card",style:{padding:0,overflow:"hidden"}},
+        h("div",{style:{padding:"13px 16px",display:"flex",justifyContent:"space-between",flexWrap:"wrap",gap:10,alignItems:"center"}},
+          h("div",null,
+            h("h3",null,"Monthly report by customer — "+chLabel+" · "+year),
+            h("div",{className:"csub",style:{margin:0}},"Actual only · "+(unit==="value"?"revenue £ (customer price)":"units")+" · "+prod+" · "+L.length+" customers with sales")),
+          h("button",{className:"go",style:{width:"auto",padding:"8px 14px",fontSize:12},onClick:exportCust},"⤓ Download")),
+        h("div",{className:"tbl-wrap"},
+          h("table",null,
+            h("thead",null,h("tr",null,
+              h("th",{style:{textAlign:"left"}},"Customer"),h("th",{style:{textAlign:"left"}},"Segment"),
+              MONTHS.map((mm,i)=>h("th",{key:i,style:{textAlign:"right"}},mm.slice(0,3))),
+              h("th",{style:{textAlign:"right"}},"YTD"))),
+            h("tbody",null,
+              L.length? L.map(x=>h("tr",{key:x.r.c+"|"+x.r.ch},
+                h("td",{style:{textAlign:"left",whiteSpace:"nowrap",fontWeight:600}},x.r.c),
+                h("td",{style:{textAlign:"left",whiteSpace:"nowrap"},className:"muted"},x.r.ch),
+                MONTHS.map((_,i)=>cell(x.v[i],i)),
+                h("td",{className:"tnum",style:{textAlign:"right",fontWeight:700}},f(sum(x.v)))))
+                : h("tr",null,h("td",{colSpan:15,className:"muted",style:{padding:18,textAlign:"center"}},"No actual sales in "+year+" for this filter.")),
+              L.length? h("tr",{className:"tot"},h("td",null,"Total"),h("td"),MONTHS.map((_,i)=>h("td",{key:i,className:"tnum",style:{textAlign:"right"}},i>LM?"–":f(tot[i]))),
+                h("td",{className:"tnum",style:{textAlign:"right"}},f(sum(tot)))) : null)))); })(),
     h("div",{style:{marginTop:14}}, h(SalesTab,{key:"seg"+year,user,year,segOnly:true,month:isMonth?m:LM})),
     h("div",{className:"muted",style:{fontSize:11.5,marginTop:12,lineHeight:1.6}},
       "Pick a Sales rep, then a period: YTD shows the year-to-date performance; a month shows that month's summary. "+

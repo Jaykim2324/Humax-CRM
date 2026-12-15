@@ -220,7 +220,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v6.8.4 · 2026-12-15"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.8.5 · 2026-12-15"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -1430,8 +1430,7 @@ function WeeklyEntry({user,year}){
   return h("div",{className:"card",style:{marginBottom:16,borderColor:"var(--azure)"}},
     h("div",{style:{padding:"13px 16px",display:"flex",flexWrap:"wrap",gap:10,alignItems:"center"}},
       h("div",null,
-        h("h3",{style:{margin:0}},"Weekly actuals entry"),
-        h("div",{className:"csub",style:{margin:0}},"Shows customers of Live Pipeline deals plus anyone with actuals this month; add others below. Yesss, CEF, Stearn and BYD by branch. A month's weeks make its Actual in Sales, Dashboard and Performance. "+eprod+" · "+MONTHS[emonth]+" "+year)),
+        h("h3",{style:{margin:0}},"Weekly Sales Entry")),
       h("div",{style:{marginLeft:"auto",display:"flex",gap:10,alignItems:"center",flexWrap:"wrap"}},
         h("select",{value:emonth,onChange:e=>setEmonth(+e.target.value)},
           MONTHS.map((mm,i)=>h("option",{key:i,value:i}, mm+" "+year))),
@@ -1474,8 +1473,14 @@ function WeeklyEntry({user,year}){
             const brs=branchRows(r), others=branchesFor(r.c,r.ch).filter(b=>brs.indexOf(b)<0);
             return h(React.Fragment,{key:ri},
               h("tr",{className:"grp"},
-                h("td",{style:{...stick,background:"var(--surface-2)",fontWeight:700}}, xBtn(()=>removeRow(r),"Remove "+r.c+" from this list"), r.c,
-                  h("span",{style:{fontWeight:500,fontSize:11,color:"var(--muted)",marginLeft:6}}, "by branch")),
+                h("td",{style:{...stick,background:"var(--surface-2)",fontWeight:700}},
+                  h("div",{style:{display:"flex",alignItems:"center",gap:10}},
+                    xBtn(()=>removeRow(r),"Remove "+r.c+" from this list"), r.c,
+                    h("select",{value:"","aria-label":"Add a "+r.c+" branch",title:"Add a branch",onChange:e=>{ addBranch(r,e.target.value); e.target.value=""; },
+                        style:{marginLeft:"auto",fontSize:11.5,padding:"2px 6px",fontWeight:500,width:110}},
+                      h("option",{value:""},"+ Branch"),
+                      others.map(b=>h("option",{key:b,value:b},b)),
+                      h("option",{value:"__new"},"New branch…")))),
                 h("td",{style:{fontSize:11,color:"var(--muted)",whiteSpace:"nowrap"}}, r.ch),
                 weeks.map((w,k)=>h("td",{key:k,className:"tnum",style:{textAlign:"center",fontWeight:700}}, weeklyUnits(year,r.c,r.ch,pkey,w.we)||"–")),
                 h("td",{className:"tnum",style:{textAlign:"right",fontWeight:700}}, rowTot||"–")),
@@ -1484,14 +1489,7 @@ function WeeklyEntry({user,year}){
                   h("td",{style:{...stick,paddingLeft:28}}, xBtn(()=>hideBranch(r,b),"Hide "+(b||"no branch")), b||h("i",{style:{color:"var(--muted)"}},"(branch not set)")),
                   h("td",null,""),
                   weeks.map((w,k)=>h("td",{key:k,style:{padding:"3px 4px",textAlign:"center"}}, cellIn(w,b))),
-                  h("td",{className:"tnum",style:{textAlign:"right"}}, bt||"–")); }),
-              h("tr",{key:"add"},
-                h("td",{colSpan:weeks.length+3,style:{...stick,paddingLeft:28,paddingTop:4,paddingBottom:8}},
-                  h("select",{value:"","aria-label":"Add a "+r.c+" branch",onChange:e=>{ addBranch(r,e.target.value); e.target.value=""; },
-                      style:{fontSize:12,padding:"4px 8px"}},
-                    h("option",{value:""},"+ Branch for "+r.c+"…"),
-                    others.map(b=>h("option",{key:b,value:b},b)),
-                    h("option",{value:"__new"},"New branch…")))));
+                  h("td",{className:"tnum",style:{textAlign:"right"}}, bt||"–")); }));
           }) : h("tr",null,h("td",{colSpan:weeks.length+3,style:{padding:"18px",textAlign:"center",color:"var(--muted)"}},"No customers in scope — add one below.")),
           h("tr",{className:"tot"},
             h("td",{style:{position:"sticky",left:0,background:"var(--sun)",zIndex:1}},"Total "+eprod),
@@ -1507,8 +1505,7 @@ function WeeklyEntry({user,year}){
         onKeyDown:e=>{if(e.key==="Enter")addCust();},
         style:{padding:"7px 10px",border:"1px solid var(--line-strong)",borderRadius:7,background:"var(--surface)",color:"var(--ink)",font:"inherit",width:180}}),
       h("select",{value:nc.ch,onChange:e=>setNc({...nc,ch:e.target.value})}, CHANNELS.map(c=>h("option",{key:c,value:c},c))),
-      h("button",{className:"go",style:{width:"auto",padding:"7px 14px",fontSize:12},onClick:addCust},"Add"),
-      h("span",{style:{marginLeft:"auto",fontSize:11.5,color:"var(--muted)"}},"Enter one product at a time (MX7 / MX Pro). Saving writes every shown cell, so clearing a cell to 0 removes it. Use × to remove a customer row.")),
+      h("button",{className:"go",style:{width:"auto",padding:"7px 14px",fontSize:12},onClick:addCust},"Add")),
     hidden.length? h("div",{style:{padding:"8px 16px 12px",display:"flex",gap:8,alignItems:"center",flexWrap:"wrap",fontSize:12}},
       h("span",{style:{color:"var(--muted)"}},"Removed rows:"),
       hidden.map(k=>{ const [c,ch]=k.split("||");

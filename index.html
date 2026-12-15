@@ -220,7 +220,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v6.7.0 · 2026-12-15"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.7.1 · 2026-12-15"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -3678,7 +3678,7 @@ const GB_WK50={"EQ7 4m":34,"EQ7 7m":53,"MX7 Socket":215,"MX7 5m":332,"MX7 7.5m":
 async function seedWk50(){
   try{ if(!ME||!can("stock")||!LIVE) return; const date="2026-12-13";
     if(STOCK.counts.some(c=>c.loc==="GB"&&c.date===date)) return;
-    const W=stockWindow(), M=stockModel(W), ci=W.idx(new Date(date+"T00:00:00"));
+    const W=stockWindow(), {M}=stockModel(W), ci=W.idx(new Date(date+"T00:00:00"));
     const rows=Object.entries(GB_WK50).map(([sku,count])=>({sku,count,calc:(M[sku]&&M[sku].gb[ci])||0}));
     const r=await saveToSheet("stockcount",{date,loc:"GB",rows});
     if(r.ok||r.kept){ rows.forEach(x=>STOCK.counts.push({date,loc:"GB",sku:x.sku,count:x.count,calc:x.calc,by:"WK50 count"})); bumpStock(); } }catch(e){ console.warn("wk50",e); } }
@@ -3791,6 +3791,8 @@ function PriceTab({user,view:fv}){
   const curOf=d=>cur.filter(r=>r.c===d.c&&r.ch===d.ch).sort((a,b)=>(listPriceOf(a.sku)||0)-(listPriceOf(b.sku)||0)||a.sku.localeCompare(b.sku)); // Socket, 5m, 7.5m
   const hasContract=d=>PRICEBOOK.rows.some(r=>r.c===d.c&&r.ch===d.ch&&SELLING_KINDS.includes(r.kind));
   const noContract=deals.filter(d=>(d.stage==="Live"||d.stage==="Contract") && !hasContract(d));
+  // price says Live / Contract but the Pipeline stage is earlier (e.g. Awarded) — one of the two is out of date
+  const stageGap=deals.filter(d=>!d.noDeal && !["Live","Contract"].includes(d.stage) && curOf(d).some(r=>SELLING_KINDS.includes(r.kind)));
   const expired=r=> r.validTo && r.validTo<today && r.kind!=="Contract";
   const nExpired=deals.reduce((a,d)=>a+curOf(d).filter(expired).length,0);
   const dirty=uns.price.has("rows");
@@ -3941,7 +3943,8 @@ function PriceTab({user,view:fv}){
       h("div",{style:{marginLeft:"auto",display:"flex",gap:10,alignItems:"center"}},
         dirty? h("span",{className:"badge",style:{background:"var(--warn-bg)",color:"var(--warn)",borderColor:"var(--warn)"}},"Unsaved price changes"):null,
         h("button",{className:"go",style:{width:"auto",padding:"9px 18px",fontSize:12.5,opacity:dirty?1:.5,cursor:dirty?"pointer":"default"},onClick:dirty?save:undefined},"Save to Sheet"))),
-    (noContract.length||nExpired) && view==="book" ? h("div",{className:"card",style:{marginBottom:14,borderColor:"var(--warn)",padding:"10px 14px",fontSize:12.5}},
+    (noContract.length||nExpired||stageGap.length) && view==="book" ? h("div",{className:"card",style:{marginBottom:14,borderColor:"var(--warn)",padding:"10px 14px",fontSize:12.5}},
+      stageGap.length? h("div",null,h("b",null,"Price status ahead of the Pipeline stage: "),stageGap.map(d=>d.c+" (price "+curOf(d).filter(r=>SELLING_KINDS.includes(r.kind)).map(r=>r.kind)[0]+", stage "+d.stage+")").join(", ")," — revenue already uses this price; update the stage or the price status."):null,
       noContract.length? h("div",null,h("b",null,noContract.length+" Live / Contract deal"+(noContract.length>1?"s":"")+" without a Live or Contract price: "),noContract.map(d=>d.c).join(", ")," — revenue uses the list price until one is entered."):null,
       nExpired? h("div",null,h("b",null,nExpired+" proposal price"+(nExpired>1?"s":"")+" past the valid-until date.")):null) : null,
     editor,
@@ -4045,8 +4048,10 @@ function ProfitTab({user,view:fv,onCost}){
   const editCost=can("profit");
   const savedAny=Object.keys(PRICEBOOK.parts||{}).length>0||Object.keys(PRICEBOOK.cost).length>0;
   // Live customers (Live / Contract deals, and customers priced Live) — delivery and Jumptech chosen per customer
-  const liveCust=(()=>{ const m=new Map(); allDeals().filter(d=>d.stage==="Live"||d.stage==="Contract").forEach(d=>m.set(d.c+"||"+d.ch,{c:d.c,ch:d.ch}));
-    PRICEBOOK.rows.filter(r=>SELLING_KINDS.includes(r.kind)).forEach(r=>m.set(r.c+"||"+r.ch,{c:r.c,ch:r.ch}));
+  // Live = Pipeline stage Live; a priced customer that is not in the Pipeline at all (e.g. Humax Direct) counts when its price is Live
+  const liveCust=(()=>{ const m=new Map(), D=allDeals(), inPipe=new Set(D.map(d=>d.c+"||"+d.ch));
+    D.filter(d=>d.stage==="Live").forEach(d=>m.set(d.c+"||"+d.ch,{c:d.c,ch:d.ch}));
+    PRICEBOOK.rows.filter(r=>r.kind==="Live"&&!inPipe.has(r.c+"||"+r.ch)).forEach(r=>m.set(r.c+"||"+r.ch,{c:r.c,ch:r.ch}));
     return [...m.values()].sort((a,b)=>a.ch.localeCompare(b.ch)||a.c.localeCompare(b.c)); })();
   // draft: {sku:{part:value}}, {cust:{key:{single,jt}}}, single fee; prefilled from the PnL when nothing is saved yet
   const initCD=()=>{ const sk={}, sg={}, cu={};

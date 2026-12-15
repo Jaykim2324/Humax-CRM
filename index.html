@@ -220,7 +220,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v6.8.7 · 2026-12-15"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.8.8 · 2026-12-15"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -1647,8 +1647,6 @@ function SalesTab({user,year:yearProp,segOnly,month}){
       h("div",{className:"seg"},h("button",{className:unit==="units"?"on":"",onClick:()=>setUnit("units")},"Units"),h("button",{className:unit==="value"?"on":"",onClick:()=>setUnit("value")},"Revenue £"))),
     segCard);
   return h("div",null,
-    // Manager-only: weekly Actual entry (writes to Sheet, rolls up into the summary below)
-    can("sales") ? h(WeeklyEntry,{user,year}) : null,
     h("div",{className:"toolbar"},
       role!=="rep" ? h("select",{value:chFilter,onChange:e=>setChFilter(e.target.value)},
         h("option",{value:"all"},"All channels"),
@@ -1679,7 +1677,7 @@ function SalesTab({user,year:yearProp,segOnly,month}){
                   h("div",null,h("div",{className:"hk2"},"Customers"),h("div",{className:"hv2 tnum"},nc))))
             : h(React.Fragment,null,
                 h("div",{className:"hbig",style:{color:"var(--muted)",fontSize:22,marginTop:10}},"Awaiting entry"),
-                h("div",{className:"hk2",style:{marginTop:8,textTransform:"none",letterSpacing:0}},"No weekly actuals entered for this week yet"+(can("sales")?" — use Weekly actuals entry above.":"."))));
+                h("div",{className:"hk2",style:{marginTop:8,textTransform:"none",letterSpacing:0}},"No weekly actuals entered for this week yet"+(can("sales")?" — use Weekly Sales Entry below.":"."))));
       })(),
       ...[
         ["MTD · "+MONTHS[m]+" · vs BP",       mtdAc,mtdBp,mtdR.ac,mtdR.bp,"bp"],
@@ -1693,6 +1691,9 @@ function SalesTab({user,year:yearProp,segOnly,month}){
           h(PairCell,{k:"Units",a:Math.round(au).toLocaleString(),t:Math.round(tu).toLocaleString(),p:tu?pct(au,tu):null}),
           h(PairCell,{k:"Revenue",a:gbpK(ar),t:gbpK(tr),p:tr?pct(ar,tr):null}))))
     ),
+
+    // weekly Actual entry (writes to Sheet, rolls up into the tiles above)
+    can("sales") ? h(WeeklyEntry,{user,year}) : null,
 
     // BP / FCST / Actual chart
     h("div",{className:"card",style:{marginBottom:14}},

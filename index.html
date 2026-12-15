@@ -220,7 +220,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v6.6.2 · 2026-12-15"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.6.3 · 2026-12-15"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -1003,7 +1003,7 @@ function weekModel(year, role, channel){
 function Dashboard({year,setYear,user}){
   const role=user.role, channel=user.channel;
   useWeekly(); usePipe(); useBpv(); // re-render when actuals, FCST or BP change
-  const [scope,setScope]=useState("YTD"); // MTD | YTD — YTD by default
+  const [scope,setScope]=useState("MTD"); // MTD | YTD — MTD by default (Dec 2026)
   const [selM,setSelM]=useState(CUR_MONTH); // selected month (0-idx)
   const [view,setView]=useState("ac"); // ac = Actual only · acfc = Actual + FCST (past months Actual, current month on max(Actual, FCST))
   const withFc = view==="acfc";
@@ -1127,10 +1127,10 @@ function Dashboard({year,setYear,user}){
       h(TileAch,{l:scope+" Revenue"+(withFc?" (Act+FCST)":"")+" · vs BP", act:acR, tgt:bpR, kind:"r"}),
       h(TileAch,{l:scope+" Units"+(withFc?" (Act+FCST)":"")+" · vs "+D.fcLabel, act:acU, tgt:fcU, kind:"u"}),
       h(TileAch,{l:scope+" Revenue"+(withFc?" (Act+FCST)":"")+" · vs "+D.fcLabel, act:acR, tgt:fcR, kind:"r"}),
-      h("div",{className:"tile",style:{borderColor:"var(--azure)"}},
-        h("div",{className:"tl"}, h("span",null,"This Week · "+WM.label+" · Actual")),
-        h("div",{className:"tv tnum"}, weekU),
-        h("div",{className:"td"}, gbpK(weekR), h("span",{className:"muted",style:{marginLeft:6,fontSize:11}},"· by segment")))
+      h("div",{className:"tile tile-week",style:{background:"#001C3D",borderColor:"#001C3D"}},
+        h("div",{className:"tl",style:{color:"#9fe6dd"}}, h("span",null,"This Week · "+WM.label+" · Actual")),
+        h("div",{className:"tv tnum",style:{color:"#fff"}}, weekU),
+        h("div",{className:"td",style:{color:"#d7e3f2"}}, gbpK(weekR), h("span",{style:{marginLeft:6,fontSize:11,color:"#9fe6dd"}},"· by segment")))
     ),
 
     // This-week segment breakdown (opens on tile click)
@@ -1774,7 +1774,7 @@ const PIPE_YEARS=[2026,2027];
 function PipelineTab({user,year}){
   const role=user.role, channel=user.channel;
   // opens on the year the FCST tab works on (in December that is already next year)
-  const [pyear,setPyear]=useState(PIPE_YEARS.includes(NEXT_M.yr)?NEXT_M.yr:(PIPE_YEARS.includes(CUR_YEAR)?CUR_YEAR:PIPE_YEARS[0]));
+  const [pyear,setPyear]=useState(PIPE_YEARS.includes(CUR_YEAR)?CUR_YEAR:PIPE_YEARS[0]); // current year by default
   const pipe=usePipe(pyear);
   const [chFilter,setChFilter]=useState(role==="rep"?channel:"all");
   const [stageFilter,setStageFilter]=useState("all");
@@ -1979,7 +1979,7 @@ const NEXT_M={ mi:(CUR_MONTH+1)%12, yr:CUR_YEAR+Math.floor((CUR_MONTH+1)/12) };
 function FcstTab({user,year}){
   const role=user.role, channel=user.channel;
   usePipe();
-  const [fyear,setFyear]=useState(PIPE_YEARS.includes(NEXT_M.yr)?NEXT_M.yr:PIPE_YEARS[0]);
+  const [fyear,setFyear]=useState(PIPE_YEARS.includes(CUR_YEAR)?CUR_YEAR:PIPE_YEARS[0]); // current year by default
   const [chFilter,setChFilter]=useState(role==="rep"?channel:"all");
   const [unit,setUnit]=useState("units");
   const [prod,setProd]=useState("MX7");
@@ -3704,7 +3704,8 @@ function unitP(c,ch,key){ return memoP("c|"+c+"|"+ch+"|"+key,()=>{
   return PRICE[key]; }); }
 // every deal once (the latest year's stage wins)
 function allDeals(){ const m=new Map(); PIPE_YEARS.forEach(y=>pipeFor(y).forEach(d=>m.set(d.c+"||"+d.ch,{c:d.c,ch:d.ch,stage:d.stage,prod:dealProd(d)}))); return [...m.values()]; }
-const dealSkus=d=> skuList().filter(s=> d.prod==="MX7 + MX Pro" || skuKey(s)===(d.prod==="MX Pro"?"mxpro":"mx7"));
+// SKUs priced per deal: MX7 and / or MX Pro family (EQ7 / EQ Pro are legacy and not priced here)
+const dealSkus=d=> skuList().filter(s=>{ const f=famOf(s); return (f==="MX7"&&d.prod!=="MX Pro") || (f==="MX Pro"&&d.prod!=="MX7"); });
 
 const inp={padding:"6px 8px",border:"1px solid var(--line-strong)",borderRadius:7,background:"var(--surface)",color:"var(--ink)",font:"inherit",fontSize:12.5};
 function KindBadge(k){ return h("span",{className:"badge",style:{color:PRICE_KIND_COLOR[k]||"var(--muted)",borderColor:PRICE_KIND_COLOR[k]||"var(--line)",background:"transparent",whiteSpace:"nowrap"}},k); }
@@ -3741,9 +3742,10 @@ function PriceTab({user,view:fv}){
     try{ if(PRICEBOOK.rows.some(x=>String(x.id).startsWith("pnl2612-"))) localStorage.setItem("hx_pnl2612_saved","1"); }catch(e){}
     alert("Saved "+n+" price lines to the Google Sheet."); };
   const openNew=(d,base)=>{ const L=curOf(d), b=base||L.slice().sort(sortPrice).pop()||{};
-    const hw={}; dealSkus(d).forEach(s=>{ const r=L.find(x=>x.sku===s); hw[s]= base ? (s===base.sku&&base.hw!=null?base.hw:"") : (r&&r.hw!=null?r.hw:""); });
-    if(base && !(base.sku in hw)) hw[base.sku]=base.hw!=null?base.hw:"";
-    setForm({deal:d.c+"||"+d.ch, stage:d.stage, hw, kind: base?base.kind : d.stage==="Live"?"Live":d.stage==="Contract"?"Contract":d.stage==="Awarded"?"Awarded":"Final proposal",
+    // every SKU of the deal with its current price, whichever SKU is shown in the row
+    const hw={}, rp={}; dealSkus(d).forEach(s=>{ const r=L.find(x=>x.sku===s); hw[s]= r&&r.hw!=null?r.hw:""; rp[s]= r&&r.rebPct!=null?r.rebPct:""; });
+    L.forEach(r=>{ if(!(r.sku in hw)){ hw[r.sku]=r.hw!=null?r.hw:""; rp[r.sku]=r.rebPct!=null?r.rebPct:""; } });
+    setForm({deal:d.c+"||"+d.ch, stage:d.stage, hw, rp, kind: base?base.kind : d.stage==="Live"?"Live":d.stage==="Contract"?"Contract":d.stage==="Awarded"?"Awarded":"Final proposal",
       date:today, rebPct:b.rebPct??"", rebAmt:b.rebAmt??"", rebNote:b.rebNote||"", inst:!!b.inst, installer:b.installer||"", instPrice:b.instPrice??"", instCost:b.instCost??"",
       validTo:"", terms:b.terms||"", link:b.link||"", note:""}); };
   const commit=()=>{ const [c,ch]=form.deal.split("||");
@@ -3751,7 +3753,15 @@ function PriceTab({user,view:fv}){
     if(!ent.length){ alert("Enter an HW price for at least one SKU."); return; }
     if(form.inst && (form.instPrice===""||form.instCost==="")){ if(!confirm("Installation is ticked but the customer price or the installer cost is empty. Add anyway?")) return; }
     const by=(ME&&(ME.email||ME.name))||user.name||"", at=new Date().toISOString();
-    ent.forEach(([sku,v])=>PRICEBOOK.rows.push(normPriceRow({...form, id:uid(), c, ch, sku, hw:+v, by, at})));
+    // a SKU whose price and terms did not change is not written again (no duplicate history lines)
+    const rpOf=sku=>{ const v=(form.rp||{})[sku]; return v===""||v==null?null:+v; };
+    const same=(r,v,sku)=> r && r.hw===+v && r.kind===form.kind && (r.rebPct??null)===rpOf(sku) && (r.rebAmt??"")==(form.rebAmt===""?"":+form.rebAmt)
+      && !!r.inst===!!form.inst && (r.instPrice??"")==(form.instPrice===""?"":+form.instPrice) && (r.instCost??"")==(form.instCost===""?"":+form.instCost)
+      && (r.installer||"")===(form.installer||"") && (r.terms||"")===(form.terms||"") && (r.link||"")===(form.link||"") && !form.note;
+    const cur0=currentPrices(r=>r.c===c&&r.ch===ch);
+    const todo=ent.filter(([sku,v])=>!same(cur0.find(r=>r.sku===sku),v,sku));
+    if(!todo.length){ alert("Nothing changed."); return; }
+    todo.forEach(([sku,v])=>PRICEBOOK.rows.push(normPriceRow({...form, id:uid(), c, ch, sku, hw:+v, rebPct:rpOf(sku), by, at})));
     markUnsaved("price","rows"); bumpPrice(); setForm(null); };
   const delRow=r=>{ if(!confirm("Delete this price line?\n\n"+r.c+" · "+r.sku+" · "+r.kind+" "+fmtP(r.hw)+" ("+r.date+")")) return;
     const i=PRICEBOOK.rows.indexOf(r); if(i>=0) PRICEBOOK.rows.splice(i,1); markUnsaved("price","rows"); bumpPrice(); };
@@ -3770,15 +3780,17 @@ function PriceTab({user,view:fv}){
       fld("Date",txt("date","","date")),
       fld(form.kind==="Contract"?"Contract end":"Valid until",txt("validTo","","date")),
       fld("Payment terms",txt("terms","e.g. 60 days EOM"),"2 1 180px")),
-    h("div",{className:"flbl"},"HW price £ per unit (ex VAT)"),
+    h("div",{className:"flbl"},"HW price £ per unit (ex VAT) and rebate % (of invoice) — every SKU of the customer"),
     h("div",{style:{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(170px,1fr))",gap:10,marginBottom:12}},
       Object.keys(form.hw).map(s=>h("div",{key:s,style:{border:"1px solid var(--line)",borderRadius:8,padding:"8px 10px"}},
         h("div",{style:{fontSize:12,fontWeight:600}},s, h("span",{className:"muted",style:{fontWeight:400,marginLeft:6}},"list "+fmtP(listPriceOf(s)))),
         h("input",{type:"number",step:"0.01",value:form.hw[s],placeholder:"—","aria-label":"HW price "+s,
           onChange:e=>{ const v=e.target.value; setForm(f=>({...f,hw:{...f.hw,[s]:v}})); },style:{...inp,width:"100%",marginTop:4}}),
-        form.hw[s]!==""&&listPriceOf(s) ? h("div",{className:"muted",style:{fontSize:11,marginTop:3}},(Math.round((1-form.hw[s]/listPriceOf(s))*1000)/10)+"% off list") : null))),
+        h("div",{style:{display:"flex",alignItems:"center",gap:6,marginTop:6,fontSize:12}},h("span",{className:"muted"},"Rebate %"),
+          h("input",{type:"number",step:"0.01",value:(form.rp||{})[s]??"",placeholder:"—","aria-label":"Rebate % "+s,
+            onChange:e=>{ const v=e.target.value; setForm(f=>({...f,rp:{...(f.rp||{}),[s]:v}})); },style:{...inp,width:80}})),
+        form.hw[s]!==""&&form.hw[s]!=null ? h("div",{className:"muted",style:{fontSize:11,marginTop:3}},"Net "+fmtP(Math.round(form.hw[s]*(1-((+(form.rp||{})[s])||0)/100)*100)/100)) : null))),
     h("div",{style:{display:"flex",flexWrap:"wrap",gap:12,marginBottom:12}},
-      fld("Rebate % (of invoice)",num("rebPct","e.g. 3")),
       fld("Rebate £ (fixed, per year)",num("rebAmt","e.g. 5000")),
       fld("Rebate terms",txt("rebNote","e.g. 2% over 1,000 units, paid quarterly"),"3 1 260px")),
     h("label",{style:{display:"flex",alignItems:"center",gap:8,fontSize:13,fontWeight:600,marginBottom:8}},

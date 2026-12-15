@@ -220,7 +220,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v6.10.3 · 2026-12-15"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.10.4 · 2026-12-15"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -3933,8 +3933,14 @@ function costOf(sku,c,ch){ const P= costSaved() ? (PRICEBOOK.parts||{})[sku] : P
   if(!P) return costSaved()&&PRICEBOOK.cost[sku]!=null? PRICEBOOK.cost[sku] : null;
   const o=custCostOpt(c,ch);
   return COST_PARTS.reduce((a,[k])=> a + (k==="delivery" ? (o.single? singleFee() : (+P.delivery||0)) : k==="jumptech" ? (o.jt? (+P.jumptech||0) : 0) : (+P[k]||0)), 0); }
-function wavgCost(key,accts,ch,cust){ const skus=(costSaved()?Object.keys(PRICEBOOK.cost):Object.keys(PNL_COST)).filter(s=>skuKey(s)===key); if(!skus.length) return null;
-  const c=s=>costOf(s,cust||(accts[0]&&accts[0][0]),ch||(accts[0]&&accts[0][1])); const mix=skuMixOf(accts); let w=0,t=0; skus.forEach(s=>{ const q=mix[s]||0; w+=q; t+=q*c(s); });
+// cost £/unit of a product for a deal: the product's own SKUs that have a cost (MX7 → MX7 Socket/5m/7.5m, MX Pro → MX Pro 22kW);
+// the older EQ SKUs of the same family only when the product itself has no cost. null = no cost entered.
+function wavgCost(key,accts,ch,cust){
+  const c=s=>costOf(s,cust||(accts[0]&&accts[0][0]),ch||(accts[0]&&accts[0][1]));
+  const all=(costSaved()?Object.keys(PRICEBOOK.cost):Object.keys(PNL_COST)).filter(s=>c(s)!=null);
+  const own=all.filter(s=>{ const x=(STOCK.sku||[]).find(z=>z.sku===s); return x? x.product===key : skuKey(s)===key; });
+  const skus=own.length? own : all.filter(s=>skuKey(s)===key); if(!skus.length) return null;
+  const mix=skuMixOf(accts); let w=0,t=0; skus.forEach(s=>{ const q=mix[s]||0; w+=q; t+=q*c(s); });
   return w ? t/w : skus.reduce((a,s)=>a+c(s),0)/skus.length; }
 let _pmemo={v:-1,p:-1,m:{}};
 function memoP(k,fn){ if(_pmemo.v!==PRICE_VER||_pmemo.p!==PIPE_VER) _pmemo={v:PRICE_VER,p:PIPE_VER,m:{}}; if(!(k in _pmemo.m)) _pmemo.m[k]=fn(); return _pmemo.m[k]; }
@@ -4179,7 +4185,7 @@ function dealPL(c,ch,units,accts){
   ["mx7","mxpro"].forEach(k=>{ const u=units[k]||0; if(!u) return;
     const p=wavg(rows,k,accts,r=>r.hw), price=p==null?PRICE[k]:p, rp=wavg(rows,k,accts,r=>r.rebPct)||0, cst=wavgCost(k,accts,ch,c);
     o.gross+=u*price; o.reb+=u*price*rp/100;
-    if(cst==null) o.costMissing=true; else o.cost+=u*cst;
+    if(cst==null){ o.costMissing=true; (o.miss=o.miss||[]).push(k==="mxpro"?"MX Pro":"MX7"); } else o.cost+=u*cst;
     const ir=rows.filter(r=>skuKey(r.sku)===k&&r.inst);
     if(ir.length){ const ip=wavg(ir,k,accts,r=>r.instPrice)||0, ic=wavg(ir,k,accts,r=>r.instCost)||0; o.inst+=u*(ip-ic); o.instRev+=u*ip; o.instN+=u; } });
   const lump=rows.filter(r=>r.rebAmt).sort(sortPrice).pop(); if(lump && o.units) o.reb+=lump.rebAmt;
@@ -4224,6 +4230,7 @@ function ProfitTab({user,view:fv,onCost}){
   const L=lines.filter(x=>x.pl.units>0).sort((a,b)=>b.pl.contrib-a.pl.contrib);
   const T=L.reduce((t,x)=>{ ["units","gross","reb","net","cost","hwm","inst","instRev","contrib"].forEach(k=>t[k]+=x.pl[k]); return t; },{units:0,gross:0,reb:0,net:0,cost:0,hwm:0,inst:0,instRev:0,contrib:0});
   const costMissing=L.some(x=>x.pl.costMissing);
+  const missProd=[...new Set([].concat(...L.map(x=>x.pl.miss||[])))];
   const mPct=(a,b)=> b? Math.round(a/b*1000)/10 : 0;
   const tile=(l,v,sub,col)=>h("div",{className:"tile"},h("div",{className:"tl"},l),h("div",{className:"tv tnum",style:col?{color:col}:null},v),sub?h("div",{className:"td"},sub):null);
   const th=(t,r)=>h("th",{style:r?{textAlign:"right"}:null},t);
@@ -4242,7 +4249,7 @@ function ProfitTab({user,view:fv,onCost}){
     !costSaved()? h("div",{className:"card",style:{marginBottom:14,borderColor:"var(--warn)",padding:"10px 14px",fontSize:12.5}},
       "Variable cost is not saved yet — margins use the PnL_Humax_2026_HUK_2026-12 figures. Check them on the ",h("a",{onClick:()=>setView("cost"),style:{cursor:"pointer"}},"Variable cost tab")," and Save."):null,
     costMissing? h("div",{className:"card",style:{marginBottom:14,borderColor:"var(--warn)",padding:"10px 14px",fontSize:12.5}},
-      "Variable cost is missing for some products — their HW margin is not counted. Enter it per SKU on the ",h("a",{onClick:()=>setView("cost"),style:{cursor:"pointer"}},"Variable cost tab"),"."):null,
+      "Variable cost is missing for "+(missProd.join(" and ")||"some products")+" — customers buying "+(missProd.length>1?"them":"it")+" show no HW margin. Enter "+(missProd.includes("MX Pro")?"the MX Pro 22kW row ":"it per SKU ")+"on the ",h("a",{onClick:()=>setView("cost"),style:{cursor:"pointer"}},"Variable cost tab"),"."):null,
     h("div",{className:"card",style:{padding:0,overflow:"hidden"}},
       h("div",{style:{padding:"13px 16px",display:"flex",justifyContent:"space-between",gap:10,flexWrap:"wrap"}},
         h("div",null,h("h3",null,"Customer P&L — "+yr+(useAc?" (Actual to "+MONTHS[fcFrom-1].slice(0,3)+" + FCST)":" (FCST)")),
@@ -4256,7 +4263,7 @@ function ProfitTab({user,view:fv,onCost}){
             h("td",{style:{whiteSpace:"nowrap"}},h("b",null,x.c),h("div",{className:"muted",style:{fontSize:11}},x.ch+" · "+x.stage)),
             h("td",null,p.src==="List"? h("span",{className:"badge"},"List") : KindBadge(p.src)),
             td(p.units.toLocaleString()), td(fmtP(Math.round(p.asp))), td(gbpK(p.gross)), td(p.reb?gbpK(p.reb):"—"), td(gbpK(p.net)),
-            td(p.costMissing?"—":gbpK(p.cost)),
+            td(p.costMissing?h("span",{className:"muted",style:{fontSize:11.5},title:"No variable cost entered for "+(p.miss||[]).join(", ")},(p.miss||[]).join(", ")+" cost?"):gbpK(p.cost)),
             td(p.costMissing?"—":h("span",null,gbpK(p.hwm)," ",h("span",{style:{color:low?"var(--bad)":"var(--good)",fontWeight:700}},m+"%"))),
             td(p.inst?gbpK(p.inst):"—"),
             td(p.costMissing?"—":gbpK(p.contrib),{fontWeight:700}),

@@ -220,7 +220,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v6.10.2 · 2026-12-15"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.10.3 · 2026-12-15"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -286,7 +286,8 @@ let ID_TOKEN = "";        // Google ID token (kept for this browser tab only)
 /* ---- Access per page ----
    Each person has, per page, "edit" / "view" / "" (page hidden), plus an optional channel limit.
    The Manager has everything and the Access page. The Apps Script checks the same rights on every save. */
-const PAGES=[["dashboard","Dashboard"],["insight","Insight"],["sales","Sales"],["fcst","FCST"],["pipeline","Pipeline"],["price","Pricing"],["bp","Business plan"],["stock","Stock"],["profit","Profit (P&L)"],["perf","Performance"]];
+// in menu order (Profit center holds two rights: Pricing = price book, P&L = cost and margin)
+const PAGES=[["dashboard","Dashboard"],["insight","Insight"],["sales","Sales"],["fcst","FCST"],["pipeline","Pipeline"],["stock","Stock"],["price","Pricing"],["profit","P&L"],["perf","Performance report"],["bp","Business plan (KPI)"]];
 const ROLE_PAGES={
   admin: {dashboard:"edit",insight:"edit",sales:"edit",fcst:"edit",pipeline:"edit",price:"edit",bp:"edit",stock:"edit",profit:"edit",perf:"edit"},
   rep:   {dashboard:"view",insight:"view",sales:"view",fcst:"edit",pipeline:"edit",price:"edit",bp:"view",stock:"view",perf:"view"},
@@ -3478,7 +3479,9 @@ function AccessTab({user}){
           h("th",{style:{textAlign:"left",minWidth:110}},"Name"),
           h("th",{style:{textAlign:"center"},title:"Manager = all channels + this Access page. Page rights still apply."},"Manager"),
           h("th",{style:{textAlign:"left"}},"Channels"),
-          ...PAGES.map(([p,n])=>h("th",{key:p,style:{textAlign:"center"}},{bp:"BP",perf:"Perf.",dashboard:"Dash."}[p]||n)),
+          ...PAGES.map(([p,n])=>h("th",{key:p,style:{textAlign:"center",lineHeight:1.25}},
+            p==="price"||p==="profit" ? h("div",null,h("div",{style:{fontSize:10,fontWeight:500,opacity:.75}},"Profit center"),n)
+            : {perf:h("div",null,"Performance",h("br"),"report"), bp:h("div",null,"Business plan",h("br"),"(KPI)")}[p]||n)),
           h("th",null,"Quick fill"),
           h("th",null,"Active"),
           h("th",null,""))),

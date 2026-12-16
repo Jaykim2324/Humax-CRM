@@ -208,6 +208,8 @@
     .burger{background:none;border:1px solid rgba(255,255,255,.25);color:#fff;border-radius:7px;width:34px;height:34px;font-size:17px;cursor:pointer}
     .hl{grid-template-columns:1fr}
   }
+.cust-link{color:inherit;cursor:pointer;text-decoration:underline;text-decoration-color:color-mix(in srgb,currentColor 25%,transparent);text-underline-offset:3px}
+.cust-link:hover,.cust-link:focus-visible{color:var(--azure);text-decoration-color:var(--azure);outline:none}
 </style>
 
 <div id="root"></div>
@@ -220,7 +222,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v6.12.3 · 2026-12-16"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.13.0 · 2026-12-16"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -2030,7 +2032,7 @@ function PipeOverview({scoped,segs,pyear,prodFilter,unitLab}){
       box("Top 5 customers by "+pyear+" "+uL,
         top.length? top.map((x,i)=>h("div",{key:x.c,style:{display:"grid",gridTemplateColumns:"16px minmax(90px,170px) 1fr 52px 34px",gap:8,alignItems:"center",margin:"6px 0"}},
             h("span",{className:"muted",style:{fontSize:12}},i+1),
-            h("span",{style:{...lbl,overflow:"hidden",textOverflow:"ellipsis"},title:x.c+" · "+x.ch+" · "+x.stage},x.c),
+            h("span",{style:{...lbl,overflow:"hidden",textOverflow:"ellipsis"},title:x.c+" · "+x.ch+" · "+x.stage},CustLink(x.c,x.ch)),
             bar(x.u/topMax*100,STAGE_COLOR[x.stage]||"var(--azure)"),
             h("span",{className:"tnum",style:{...num,fontWeight:700}},x.u.toLocaleString()),
             h("span",{className:"tnum muted",style:{...num,fontSize:11.5}},(fcTot?Math.round(x.u/fcTot*100):0)+"%")))
@@ -2191,7 +2193,7 @@ function PipelineTab({user,year}){
           h("tbody",null,
             deals.length? deals.map((d,ri)=>{ const fc=FC_STAGES.includes(d.stage);
               return h("tr",{key:d.c+"|"+d.ch},
-                h("td",{style:{whiteSpace:"nowrap"}}, d.c,
+                h("td",{style:{whiteSpace:"nowrap"}}, CustLink(d.c,d.ch),
                   d.isNew? h("span",{className:"badge",style:{marginLeft:6,background:"var(--azure-soft)",color:"var(--azure)",borderColor:"var(--azure)"}},"NEW"):null),
                 h("td",null, role!=="rep" && can("pipeline")
                   ? h("select",{value:d.ch,onChange:e=>setDealChan(d,e.target.value),style:selStyle,"aria-label":"Segment for "+d.c},
@@ -2389,7 +2391,7 @@ function FcstTab({user,year}){
             h("th",{style:{textAlign:"right"}},"Annual"))),
           h("tbody",null,
             rows.length? rows.map((d,ri)=>h("tr",{key:d.c+"|"+d.ch},
-              h("td",{style:{position:"sticky",left:0,background:"var(--surface)",zIndex:1,whiteSpace:"nowrap"}}, d.c,
+              h("td",{style:{position:"sticky",left:0,background:"var(--surface)",zIndex:1,whiteSpace:"nowrap"}}, CustLink(d.c,d.ch),
                 h("span",{style:{marginLeft:8,fontSize:10,color:"var(--muted)",fontWeight:400}}, d.ch)),
               h("td",{style:{whiteSpace:"nowrap"}},
                 h("span",{style:{display:"inline-block",width:8,height:8,borderRadius:"50%",background:STAGE_COLOR[d.stage],marginRight:6}}), d.stage),
@@ -4149,7 +4151,7 @@ function PriceTab({user,view:fv}){
       h("thead",null,h("tr",null,h("th",{style:{textAlign:"left"}},"Customer"),h("th",{style:{textAlign:"left"}},"Stage"),h("th",{style:{textAlign:"left"}},"SKU"),th("Status"),th("HW £/unit",1),
         th("Rebate",1),th("Net £/unit",1),h("th",{style:{textAlign:"right"},title:"Installation margin per install = customer price − installer cost"},"Install margin ⓘ"),th(""))),
       h("tbody",null, deals.length? deals.map(d=>{ const L=curOf(d);
-        const head=(i)=> i===0 ? [h("td",{key:"c",style:{whiteSpace:"normal",fontWeight:600,minWidth:150,maxWidth:230,textAlign:"left"}},d.c,
+        const head=(i)=> i===0 ? [h("td",{key:"c",style:{whiteSpace:"normal",fontWeight:600,minWidth:150,maxWidth:230,textAlign:"left"}},CustLink(d.c,d.ch),
             h("div",{className:"muted",style:{fontSize:11,fontWeight:400}},d.ch+" · "+d.prod+(d.noDeal?" · not in Pipeline":"")),
             d.stage==="Live"&&!hasContract(d)? h("div",{style:{fontSize:11,color:"var(--warn)",fontWeight:400}},"no Live / contract price"):null),
           h("td",{key:"s",style:{whiteSpace:"nowrap",textAlign:"left"}},h("span",{style:{display:"inline-block",width:8,height:8,borderRadius:"50%",background:STAGE_COLOR[d.stage]||"#9aa7b8",marginRight:6}}),d.stage)]
@@ -4338,7 +4340,7 @@ function ProfitTab({user,view:fv,onCost}){
       th("Product cost",1),th("Delivery",1),th("Jumptech",1),th("Margin £",1),th("Margin rate",1),th("Install",1),th("Contribution",1))),
     h("tbody",null, UR.length? UR.map((r,i)=>{ const low=r.rate!=null&&r.rate<floor;
       return h("tr",{key:i},
-        h("td",{style:{maxWidth:210}},h("b",null,r.x.c),h("div",{className:"muted",style:{fontSize:11}},h("b",{style:{color:"var(--ink)",fontWeight:600}},r.prod)," · "+r.x.ch+" · "+r.x.stage)),
+        h("td",{style:{maxWidth:210}},h("b",null,CustLink(r.x.c,r.x.ch)),h("div",{className:"muted",style:{fontSize:11}},h("b",{style:{color:"var(--ink)",fontWeight:600}},r.prod)," · "+r.x.ch+" · "+r.x.stage)),
         h("td",null,r.src==="List"? h("span",{className:"badge",title:"No contract or proposal price: list price (estimate)"},"List · est.") : KindBadge(r.src)),
         td(fU(r.price)), td(r.rebU&&r.price?(Math.round(r.rebU/r.price*1000)/10)+"%":"—"), td(fU(r.net),{fontWeight:600}),
         td(r.sp?fU(r.sp.base):h("span",{className:"muted",style:{fontSize:11.5}},r.prod+" cost?")),
@@ -4383,7 +4385,7 @@ function ProfitTab({user,view:fv,onCost}){
         h("thead",null,h("tr",null,th("Customer"),th("Price"),th("Units",1),th("Avg £/unit",1),th("Gross £",1),th("Rebate £",1),th("Net £",1),th("Variable cost £",1),th("HW margin",1),th("Install margin £",1),th("Contribution",1),th(""))),
         h("tbody",null, L.length? L.map(x=>{ const p=x.pl, m=mPct(p.hwm,p.net), low=!p.costMissing&&m<floor;
           return h("tr",{key:x.c+x.ch},
-            h("td",{style:{whiteSpace:"nowrap"}},h("b",null,x.c),h("div",{className:"muted",style:{fontSize:11}},x.ch+" · "+x.stage)),
+            h("td",{style:{whiteSpace:"nowrap"}},h("b",null,CustLink(x.c,x.ch)),h("div",{className:"muted",style:{fontSize:11}},x.ch+" · "+x.stage)),
             h("td",null,p.src==="List"? h("span",{className:"badge"},"List") : KindBadge(p.src)),
             td(p.units.toLocaleString()), td(fmtP(Math.round(p.asp))), td(gbpK(p.gross)), td(p.reb?gbpK(p.reb):"—"), td(gbpK(p.net)),
             td(p.costMissing?h("span",{className:"muted",style:{fontSize:11.5},title:"No variable cost entered for "+(p.miss||[]).join(", ")},(p.miss||[]).join(", ")+" cost?"):gbpK(p.cost)),
@@ -4584,9 +4586,133 @@ function App(){
         h(AuthBanner),
         h(PendingBanner),
         tab==="dashboard" && can("dashboard","view") ? h(Welcome,{user}) : null,
-        body)
+        body,
+        h(CustPanel,{user}))
     )
   );
+}
+
+/* ============================== CUSTOMER DETAIL PANEL ==============================
+   Click a customer name anywhere → a panel slides in from the right with everything about that customer:
+   status, sales vs FCST, deals (MX7 / MX Pro), current price per SKU, P&L (per unit and for the year), branches
+   and recent activity. The customer = the deal name without " (MX Pro)"; its sales accounts come from accountsOf. */
+let CUST_OPEN=null; const custSubs=new Set();
+function openCust(c,ch){ // c may be a deal or one of its sales accounts (e.g. a branch)
+  let base=dealBase(c);
+  if(!PIPE_YEARS.some(y=>pipeFor(y).some(d=>dealBase(d.c)===base&&d.ch===ch))){
+    const y=PIPE_YEARS.find(y=>pipeFor(y).some(d=>d.ch===ch&&accountsOf(d.c,d.ch).some(([a,b])=>a===c&&b===ch)));
+    if(y){ const d=pipeFor(y).find(d=>d.ch===ch&&accountsOf(d.c,d.ch).some(([a,b])=>a===c&&b===ch)); base=dealBase(d.c); } }
+  CUST_OPEN={c:base,ch}; custSubs.forEach(f=>f(x=>x+1)); }
+function closeCust(){ CUST_OPEN=null; custSubs.forEach(f=>f(x=>x+1)); }
+// a customer name that opens the panel
+function CustLink(c,ch,label){ return h("a",{className:"cust-link",role:"button",tabIndex:0,title:"Open "+dealBase(c)+" details",
+  onClick:e=>{ e.stopPropagation(); openCust(c,ch); }, onKeyDown:e=>{ if(e.key==="Enter") openCust(c,ch); }}, label==null?c:label); }
+function CustPanel({user}){
+  const [,tick]=useState(0); usePipe(); usePrice(); useWeekly();
+  useEffect(()=>{ custSubs.add(tick); const k=e=>{ if(e.key==="Escape"&&CUST_OPEN) closeCust(); }; window.addEventListener("keydown",k); return ()=>{ custSubs.delete(tick); window.removeEventListener("keydown",k); }; },[]);
+  const [yr,setYr]=useState(String(CUR_YEAR));
+  if(!CUST_OPEN) return null;
+  const {c,ch}=CUST_OPEN;
+  if(user.role==="rep" && user.channel && ch!==user.channel){ closeCust(); return null; }
+  const f=v=>Math.round(v||0).toLocaleString(), fU=v=> v==null? "—" : (v<0?"−£":"£")+Math.abs(Math.round(v)).toLocaleString();
+  const deals=y=>pipeFor(y).filter(d=>dealBase(d.c)===c&&d.ch===ch);
+  const accts=(()=>{ const m=new Map(); PIPE_YEARS.forEach(y=>deals(y).forEach(d=>accountsOf(d.c,d.ch).forEach(a=>m.set(a[0]+"||"+a[1],a)))); if(!m.size) m.set(c+"||"+ch,[c,ch]); return [...m.values()]; })();
+  const isAcc=(a,b)=>accts.some(([x,y])=>x===a&&y===b);
+  // sales: actual by month for the year, branches YTD, last order
+  const cust=custFor(yr).filter(r=>isAcc(r.c,r.ch));
+  const acM=Array(12).fill(0); cust.forEach(r=>(r.ac||[]).forEach((v,i)=>acM[i]+=+v||0));
+  const fcM=Array(12).fill(0); deals(yr).filter(d=>FC_STAGES.includes(normStage(d.stage))).forEach(d=>["mx7","mxpro"].forEach(k=>((d.m&&d.m[k])||[]).forEach((v,i)=>fcM[i]+=+v||0)));
+  const fcFrom=+yr<CUR_YEAR?12:+yr>CUR_YEAR?0:CUR_MONTH;
+  const eff=effDeals(yr,x=>x===ch).filter(d=>dealBase(d.c)===c);
+  const yrU={mx7:0,mxpro:0}; eff.filter(d=>FC_STAGES.includes(normStage(d.stage))).forEach(d=>{ yrU.mx7+=sum(d.m.mx7||[]); yrU.mxpro+=sum(d.m.mxpro||[]); });
+  const ytd=sum(acM.slice(0,Math.max(fcFrom,0)+(fcFrom<12?1:0)));
+  const allWk=[].concat(...Object.values(WEEKLY)).filter(w=>w&&w.units>0&&isAcc(w.c,w.ch)).sort((a,b)=>a.we<b.we?1:-1);
+  const last=allWk[0], days=last? Math.round((Date.now()-new Date(last.we+"T12:00:00"))/864e5) : null;
+  const stageCol={Live:"var(--good)",Awarded:"#0bb3a2",Proposal:"var(--blue)",RFP:"#6b5fb5",Prospect:"#6fa2d8",Suspect:"#9aa7b8"};
+  const latestDeals=(()=>{ const m=new Map(); PIPE_YEARS.forEach(y=>deals(y).forEach(d=>m.set(d.c,{d,y}))); return [...m.values()]; })();
+  // prices: latest per SKU (Live / Contract first, else latest proposal)
+  const canPrice=can("price","view"), canPL=can("profit","view");
+  const prices=currentPrices(r=>r.c===c&&r.ch===ch);
+  const opt=custCostOpt(c,ch);
+  // P&L for the year: units Actual (past) + FCST
+  const pl= (yrU.mx7+yrU.mxpro)>0 || prices.length ? dealPL(c,ch,yrU,accts) : null;
+  const unit=k=>{ const b=pl&&pl.byK&&pl.byK[k]; if(!b) { const p=dealPL(c,ch,{[k]:1},accts); return p.byK&&p.byK[k]; } return b; };
+  const uRows=["mx7","mxpro"].filter(k=> (k==="mx7"?yrU.mx7:yrU.mxpro)>0 || prices.some(r=>skuKey(r.sku)===k) ).map(k=>{ const b=unit(k); if(!b) return null;
+    const net=b.price-b.rebU, sp=b.split, cost=sp?sp.base+sp.deliv+sp.jt:null, mg=cost==null?null:net-cost; return {k,b,net,sp,mg,rate:mg==null||!net?null:mg/net*100}; }).filter(Boolean);
+  // activity: stage moves, prices saved, weekly entries
+  const act=[].concat(
+    STAGE_LOG.filter(x=>dealBase(x.c)===c&&x.ch===ch).map(x=>({d:x.d,t:(x.c.endsWith(PRO_SFX)?"MX Pro · ":"")+(x.from||"New")+" → "+x.to})),
+    canPrice? PRICEBOOK.rows.filter(r=>r.c===c&&r.ch===ch).map(r=>({d:String(r.date||r.at||"").slice(0,10),t:"Price "+r.sku+" "+fmtP(r.hw)+" ("+r.kind+")"})) : [],
+    allWk.slice(0,6).map(w=>({d:w.we,t:"WK"+isoWeek(mondayOf(w.we))+" · "+w.units+" units"+(accts.length>1?" · "+w.c:"")})))
+    .filter(x=>x.d).sort((a,b)=>a.d<b.d?1:-1).slice(0,10);
+  // chart
+  const W=420,H=110,mx=Math.max(1,...acM,...fcM), bw=22, x=i=>8+i*34, y=v=>H-18-(H-30)*v/mx;
+  const sec=(t,...kids)=>h("div",{style:{marginTop:16}},h("div",{style:{fontWeight:700,fontSize:12.5,marginBottom:6,textTransform:"uppercase",letterSpacing:".04em",color:"var(--muted)"}},t),...kids);
+  const kv=(l,v,sub,col)=>h("div",{style:{background:"var(--surface-2)",borderRadius:8,padding:"9px 10px"}},h("div",{className:"muted",style:{fontSize:11}},l),
+    h("div",{className:"tnum",style:{fontSize:19,fontWeight:700,color:col||"var(--ink)"}},v),sub?h("div",{className:"muted",style:{fontSize:11}},sub):null);
+  const ytdFc=sum(fcM.slice(0,fcFrom+(fcFrom<12?1:0)));
+  return h("div",{style:{position:"fixed",inset:0,zIndex:60,display:"flex",justifyContent:"flex-end"}},
+    h("div",{onClick:closeCust,style:{position:"absolute",inset:0,background:"rgba(0,20,40,.18)"}}),
+    h("aside",{role:"dialog","aria-label":c+" details",style:{position:"relative",width:"min(480px,100%)",height:"100%",overflowY:"auto",background:"var(--surface)",
+        boxShadow:"-8px 0 30px rgba(0,0,0,.16)",padding:"18px 20px 30px"}},
+      h("div",{style:{display:"flex",justifyContent:"space-between",alignItems:"flex-start",gap:10}},
+        h("div",null,h("div",{style:{fontSize:20,fontWeight:700}},c),
+          h("div",{className:"muted",style:{fontSize:12.5}},ch+(accts.length>1?" · "+accts.length+" accounts / branches":""))),
+        h("button",{className:"btn",onClick:closeCust,"aria-label":"Close"},"✕")),
+      h("div",{style:{display:"flex",gap:6,flexWrap:"wrap",margin:"10px 0 4px"}},
+        latestDeals.map(({d})=>h("span",{key:d.c,className:"badge",style:{color:stageCol[normStage(d.stage)]||"var(--muted)",borderColor:stageCol[normStage(d.stage)]||"var(--line)"}},dealProd(d)+" · "+normStage(d.stage))),
+        last? h("span",{className:"badge",style:{color:days>30?"var(--bad)":days>14?"var(--warn)":"var(--muted)"}},"Last order "+(days<=0?"this week":days+" days ago")) : h("span",{className:"badge"},"No orders yet")),
+      h("div",{style:{display:"flex",justifyContent:"flex-end",marginTop:8}},
+        h("div",{className:"seg"},PIPE_YEARS.map(y=>h("button",{key:y,className:String(yr)===String(y)?"on":"",onClick:()=>setYr(String(y))},String(y))))),
+      h("div",{style:{display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:8,marginTop:8}},
+        fcFrom>0? kv(yr+" actual",f(ytd),ytdFc?"vs FCST "+f(ytdFc)+" ("+Math.round(ytd/ytdFc*100)+"%)":"no FCST to date") : kv(yr+" FCST",f(yrU.mx7+yrU.mxpro),"MX7 "+f(yrU.mx7)+" · Pro "+f(yrU.mxpro)),
+        kv(yr+(fcFrom>0&&fcFrom<12?" Actual + FCST":fcFrom>=12?" total":" FCST"),f(yrU.mx7+yrU.mxpro),"MX7 "+f(yrU.mx7)+" · MX Pro "+f(yrU.mxpro)),
+        canPL&&uRows.length&&uRows[0].mg!=null? kv("Margin / unit",fU(uRows[0].mg),(Math.round(uRows[0].rate*10)/10)+"% · "+(uRows[0].k==="mxpro"?"MX Pro":"MX7"),uRows[0].mg<0?"var(--bad)":null)
+          : kv("Revenue "+yr,pl?gbpK(pl.net):"—","net of rebates")),
+      sec("Monthly · actual vs FCST",
+        h("svg",{viewBox:"0 0 "+W+" "+H,width:"100%"},
+          h("line",{x1:0,x2:W,y1:H-18,y2:H-18,stroke:"var(--line-strong)"}),
+          MONTHS.map((m,i)=>h("g",{key:i},
+            acM[i]? h("rect",{x:x(i),y:y(acM[i]),width:bw,height:H-18-y(acM[i]),rx:2,fill:"var(--azure)","data-tip":m+" actual "+acM[i]}):null,
+            fcM[i]&&i>=fcFrom? h("rect",{x:x(i),y:y(fcM[i]),width:bw,height:H-18-y(fcM[i]),rx:2,fill:"none",stroke:"var(--azure)",strokeDasharray:"3 2","data-tip":m+" FCST "+fcM[i]}):null,
+            fcM[i]&&i<fcFrom? h("line",{x1:x(i)-2,x2:x(i)+bw+2,y1:y(fcM[i]),y2:y(fcM[i]),stroke:"var(--ink)",strokeWidth:1.5,"data-tip":m+" FCST "+fcM[i]}):null,
+            h("text",{x:x(i)+bw/2,y:H-5,textAnchor:"middle",fontSize:9,fill:"var(--muted)"},m.slice(0,1))))),
+        h("div",{className:"muted",style:{fontSize:11}},"Bars = actual · dashed = FCST still to come · line = FCST of a past month")),
+      sec("Deals",
+        latestDeals.length? latestDeals.map(({d,y})=>{ const fy=pipeFor(yr).find(x=>x.c===d.c&&x.ch===d.ch);
+          return h("div",{key:d.c,style:{display:"flex",justifyContent:"space-between",gap:10,padding:"6px 0",borderBottom:"1px solid var(--line)",fontSize:13}},
+            h("span",null,h("b",null,dealProd(d))," · ",h("span",{style:{color:stageCol[normStage(d.stage)]}},normStage(d.stage)),d.c!==c?h("span",{className:"muted",style:{fontSize:11}}," ("+d.c+")"):null),
+            h("span",{className:"muted tnum"},fy? yr+" FCST "+f(sum((fy.m&&fy.m.mx7)||[])+sum((fy.m&&fy.m.mxpro)||[])) : "not in "+yr)); })
+        : h("div",{className:"muted",style:{fontSize:12.5}},"Not in the Pipeline — sales only.")),
+      canPrice? sec("Current price",
+        prices.length? h("table",{style:{width:"100%",fontSize:12.5}},
+          h("thead",null,h("tr",null,["SKU","Status","HW £","Rebate","Net £",""].map((t,i)=>h("th",{key:i,style:{textAlign:i&&i<5?"right":"left",padding:"4px 6px",fontSize:11}},t)))),
+          h("tbody",null,prices.sort((a,b)=>a.sku.localeCompare(b.sku)).map(r=>h("tr",{key:r.sku},
+            h("td",{style:{padding:"4px 6px"}},r.sku),h("td",{style:{padding:"4px 6px",textAlign:"right"}},KindBadge(r.kind)),
+            h("td",{className:"tnum",style:{textAlign:"right",padding:"4px 6px"}},fmtP(r.hw)),
+            h("td",{className:"tnum",style:{textAlign:"right",padding:"4px 6px"}},r.rebPct?r.rebPct+"%":"—"),
+            h("td",{className:"tnum",style:{textAlign:"right",padding:"4px 6px",fontWeight:700}},r.hw!=null?fmtP(Math.round(r.hw*(1-(r.rebPct||0)/100)*100)/100):"—"),
+            h("td",{className:"muted",style:{fontSize:11,padding:"4px 6px"}},r.inst?"+ install "+fmtP(r.instPrice):"")))))
+        : h("div",{className:"muted",style:{fontSize:12.5}},"No price yet — revenue uses the list price."),
+        h("div",{className:"muted",style:{fontSize:11,marginTop:4}},"Delivery "+(opt.single?"single":"bulk")+" · Jumptech "+(opt.jt?"yes":"no"))) : null,
+      canPL && uRows.length? sec("P&L per unit",
+        h("table",{style:{width:"100%",fontSize:12.5}},
+          h("thead",null,h("tr",null,h("th",{style:{textAlign:"left",padding:"4px 6px",fontSize:11}},""),uRows.map(r=>h("th",{key:r.k,style:{textAlign:"right",padding:"4px 6px",fontSize:11}},r.k==="mxpro"?"MX Pro":"MX7")))),
+          h("tbody",null,[["Price",r=>fU(r.b.price)],["Rebate",r=>r.b.rebU?fU(-r.b.rebU):"—"],["Net",r=>fU(r.net),1],["Product cost",r=>r.sp?fU(-r.sp.base):"cost?"],
+              ["Delivery",r=>r.sp?fU(-r.sp.deliv):"—"],["Jumptech",r=>r.sp?(r.sp.jt?fU(-r.sp.jt):"£0"):"—"],["Margin",r=>fU(r.mg),1],["Margin rate",r=>r.rate==null?"—":(Math.round(r.rate*10)/10)+"%",1]]
+            .map(([l,fn,b])=>h("tr",{key:l,style:b?{fontWeight:700,borderTop:"1px solid var(--line)"}:null},h("td",{style:{padding:"3px 6px"}},l),
+              uRows.map(r=>h("td",{key:r.k,className:"tnum",style:{textAlign:"right",padding:"3px 6px",color:l.startsWith("Margin")&&r.mg!=null?(r.rate<15?"var(--bad)":"var(--good)"):null}},fn(r)))))))) : null,
+      canPL && pl && pl.units? sec("P&L "+yr+(fcFrom>0&&fcFrom<12?" (Actual + FCST)":fcFrom>=12?"":" (FCST)"),
+        h("div",{style:{display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:8}},
+          kv("Net revenue",gbpK(pl.net),f(pl.units)+" units · rebate "+gbpK(pl.reb)),
+          kv("HW margin",pl.costMissing?"—":gbpK(pl.hwm),pl.costMissing?(pl.miss||[]).join(", ")+" cost missing":(pl.net?Math.round(pl.hwm/pl.net*1000)/10:0)+"% of net"),
+          kv("Contribution",pl.costMissing?"—":gbpK(pl.contrib),pl.inst?"incl. install "+gbpK(pl.inst):"HW only"))) : null,
+      accts.length>1? sec("Accounts / branches · "+yr+" units",
+        h("div",{style:{fontSize:12.5,lineHeight:1.9}},accts.map(([a,b])=>{ const r=cust.find(x=>x.c===a&&x.ch===b); const u=r?sum(r.ac||[]):0;
+          return h("div",{key:a,style:{display:"flex",justifyContent:"space-between"}},h("span",null,a),h("span",{className:"tnum muted"},f(u))); }).sort((p,q)=>0))) : null,
+      sec("Recent activity",
+        act.length? h("div",{style:{fontSize:12.5,lineHeight:1.9}},act.map((a,i)=>h("div",{key:i,style:{display:"flex",gap:10}},h("span",{className:"muted tnum",style:{width:78,flex:"none"}},a.d),h("span",null,a.t))))
+          : h("div",{className:"muted",style:{fontSize:12.5}},"Nothing recorded yet."))));
 }
 /* ============================== BOOT ==============================
    In LIVE mode, fetch everything from the Sheet first and replace the in-memory

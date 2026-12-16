@@ -220,7 +220,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v6.11.4 · 2026-12-16"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.12.0 · 2026-12-16"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -658,6 +658,11 @@ function removedFor(yr){ yr=String(yr); if(!PIPE_REMOVED[yr]) PIPE_REMOVED[yr]=n
 /* A deal's product: MX7, MX Pro or both. Set on the Pipeline page (Sheet column "Product");
    when not set yet it is guessed from the name ("· MX Pro") and the FCST quantities. */
 const DEAL_PRODS=["MX7","MX Pro","MX7 + MX Pro"];
+// one opportunity = one product (Dec 2026): the Pipeline offers MX7 or MX Pro only; a customer buying both has two deals,
+// the MX Pro one named "<customer> (MX Pro)". It shares the customer's sales accounts, prices and delivery options.
+const DEAL_PRODS_UI=["MX7","MX Pro"];
+const PRO_SFX=" (MX Pro)";
+const dealBase=c=> String(c||"").endsWith(PRO_SFX)? String(c).slice(0,-PRO_SFX.length) : String(c||"");
 function dealProd(d){
   if(DEAL_PRODS.includes(d.prod)) return d.prod;
   const has=k=>((d.m&&d.m[k])||[]).some(v=>v);
@@ -751,7 +756,30 @@ function splitRetailDeals(){
    every other deal is removed from the Pipeline. Applied once for the Manager, then saved with Pipeline → Save to Sheet
    (it is not applied again once the Sheet has the "OCS other" deal). */
 const PIPE_2027_EV=[{"c":"Stearn","ch":"Retail","stage":"Live","mx7":[0,50,0,50,0,50,0,50,0,50,0,50],"mxpro":[0,0,0,5,10,20,30,40,50,50,50,50],"prod":"MX7 + MX Pro"},{"c":"CEF","ch":"Retail","stage":"Live","mx7":[20,20,20,20,20,20,20,20,20,20,20,20],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0],"prod":"MX7"},{"c":"Yesss Electric","ch":"Retail","stage":"Live","mx7":[20,20,20,20,20,20,20,20,20,20,20,20],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0],"prod":"MX7"},{"c":"Kelvelec","ch":"Retail","stage":"Live","mx7":[5,5,5,5,5,5,5,5,5,5,5,5],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0],"prod":"MX7"},{"c":"Direct Installer","ch":"Installer/Reseller","stage":"Live","mx7":[10,20,30,50,50,50,50,50,50,50,50,50],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0],"prod":"MX7"},{"c":"eCommerce and Retailer","ch":"eCommerce","stage":"Live","mx7":[8,8,8,8,8,8,8,8,8,8,8,8],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0],"prod":"MX7"},{"c":"BYD (Harmony)","ch":"Automotive","stage":"Live","mx7":[15,20,35,30,35,40,40,35,70,65,65,50],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0],"prod":"MX7"},{"c":"Toyota (OCS + ETC)","ch":"Automotive","stage":"Live","mx7":[50,50,67,0,0,0,0,0,0,0,0,0],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0],"prod":"MX7"},{"c":"OCS other","ch":"Automotive","stage":"Live","mx7":[0,0,0,80,90,90,90,90,90,90,90,90],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0],"prod":"MX7"},{"c":"NZHC - Electric Car Scheme","ch":"Automotive","stage":"Live","mx7":[1,3,5,5,5,5,5,5,5,5,5,5],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0],"prod":"MX7"},{"c":"Fleet Operations - Fleet","ch":"Automotive","stage":"Live","mx7":[30,40,70,60,70,80,80,70,140,130,130,100],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0],"prod":"MX7"},{"c":"Fleet Operations - Sal Sac","ch":"Automotive","stage":"Live","mx7":[30,40,70,60,70,80,80,70,140,130,130,100],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0],"prod":"MX7"},{"c":"Powerverse","ch":"Automotive","stage":"Live","mx7":[10,20,30,30,30,30,30,30,35,35,35,35],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0],"prod":"MX7"},{"c":"Novuna Vehicle Solution","ch":"Automotive","stage":"Awarded","mx7":[15,20,35,30,35,40,40,35,70,65,65,50],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0],"prod":"MX7"},{"c":"Toyota - Fleet","ch":"Automotive","stage":"Awarded","mx7":[0,0,0,20,40,60,80,100,120,140,160,180],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0],"prod":"MX7"},{"c":"Radius","ch":"Automotive","stage":"Awarded","mx7":[9,12,21,18,21,24,24,21,42,39,39,30],"mxpro":[0,10,10,15,25,25,25,25,25,25,25,25],"prod":"MX7 + MX Pro"},{"c":"VW Employees","ch":"Automotive","stage":"Awarded","mx7":[12,16,28,24,28,32,32,28,56,52,52,40],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0],"prod":"MX7"},{"c":"WPYC - Fleet co","ch":"Installer/Reseller","stage":"Proposal","mx7":[0,0,30,60,70,80,80,70,140,130,130,100],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0],"prod":"MX7"},{"c":"EV Heroes","ch":"Installer/Reseller","stage":"Proposal","mx7":[0,0,50,100,100,100,100,100,100,100,100,100],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0],"prod":"MX7"},{"c":"Allstar","ch":"Automotive","stage":"Proposal","mx7":[0,30,30,30,30,30,30,30,30,30,30,30],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0],"prod":"MX7"},{"c":"Octopus Fleet","ch":"Automotive","stage":"Proposal","mx7":[0,0,15,30,35,40,40,35,70,65,65,50],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0],"prod":"MX7"},{"c":"Motability","ch":"Automotive","stage":"RFP","mx7":[0,0,0,0,0,0,0,0,0,0,0,0],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0],"prod":"MX7"},{"c":"Volkswagen Group","ch":"Automotive","stage":"RFP","mx7":[0,20,20,60,70,80,80,70,140,130,130,100],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0],"prod":"MX7"},{"c":"Northgate","ch":"Automotive","stage":"RFP","mx7":[0,20,20,60,70,80,80,70,140,130,130,100],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0],"prod":"MX7"},{"c":"OVO","ch":"Automotive","stage":"RFP","mx7":[0,0,0,0,0,175,40,35,70,65,65,50],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0],"prod":"MX7"},{"c":"Mer UK","ch":"Automotive","stage":"RFP","mx7":[0,0,0,0,0,0,0,0,0,0,0,0],"mxpro":[0,0,0,5,21,24,24,21,42,39,39,30],"prod":"MX Pro"},{"c":"3TI","ch":"Automotive","stage":"Proposal","mx7":[0,0,0,0,0,0,0,0,0,0,0,0],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0],"prod":"MX7"},{"c":"Drax","ch":"Automotive","stage":"Awarded","mx7":[0,0,0,0,0,0,0,0,0,0,0,0],"mxpro":[0,0,0,5,21,24,24,21,42,39,39,30],"prod":"MX Pro"},{"c":"ParkRecharge - NIUKS","ch":"Automotive","stage":"Awarded","mx7":[0,0,0,0,0,0,0,0,0,0,0,0],"mxpro":[0,0,0,5,49,56,56,49,98,91,91,70],"prod":"MX Pro"}];
-let PIPE_V2_PENDING=false;
+let PIPE_V2_PENDING=false, PIPE_V3_PENDING=false;
+/* One product per deal. Any deal with both MX7 and MX Pro quantities is split: the MX7 part keeps the name, the MX Pro
+   part goes to "<name> (MX Pro)" (its MX Pro quantities are set from the combined deal). Runs on every load.
+   One-off (Dec 2026, Excel ONBOARDING → Proposal): the 2027 MX Pro opportunities of Stearn, Radius, Drax and
+   ParkRecharge are set to Proposal until a Pipeline save succeeds (hx_pipe_v3). */
+function splitProducts(){
+  const edit=ME && can("pipeline") && !ME.channel; let any=false;
+  PIPE_YEARS.forEach(y=>{ const L=pipeFor(y); let ch=false;
+    L.slice().forEach(d=>{ const m7=(d.m&&d.m.mx7)||[], mp=(d.m&&d.m.mxpro)||[];
+      const h7=m7.some(v=>+v), hp=mp.some(v=>+v);
+      if(h7&&hp && !d.c.endsWith(PRO_SFX)){
+        const nm=d.c+PRO_SFX; let p=L.find(x=>x.c===nm&&x.ch===d.ch);
+        if(!p){ p={c:nm,ch:d.ch,stage:d.stage,isNew:!!d.isNew,prod:"MX Pro",m:{mx7:Array(12).fill(0),mxpro:Array(12).fill(0)}}; L.push(p); removedFor(y).delete(pkeyOf(p)); }
+        p.m.mxpro=mp.map(v=>+v||0); p.prod="MX Pro";
+        d.m.mxpro=Array(12).fill(0); d.prod="MX7"; ch=true; }
+      else if(d.prod==="MX7 + MX Pro" || !DEAL_PRODS_UI.includes(d.prod)){ const np= hp&&!h7? "MX Pro" : /MX ?Pro/i.test(d.c)&&!h7? "MX Pro" : "MX7"; if(d.prod!==np){ d.prod=np; ch=true; } } });
+    if(ch){ any=true; if(edit) markUnsaved("pipeline",y); } });
+  if(edit && !localStorage.getItem("hx_pipe_v3")){
+    const L=pipeFor("2027"), names=[["Stearn"+PRO_SFX,"Retail"],["Radius"+PRO_SFX,"Automotive"],["Drax","Automotive"],["ParkRecharge - NIUKS","Automotive"]];
+    let ch=false;
+    names.forEach(([c,chn])=>{ const d=L.find(x=>x.c===renameTo(c,chn)&&x.ch===chn) || L.find(x=>dealBase(x.c)===dealBase(renameTo(dealBase(c),chn))&&x.ch===chn&&x.c.endsWith(PRO_SFX)===c.endsWith(PRO_SFX));
+      if(d && normStage(d.stage)!=="Proposal"){ d.stage="Proposal"; ch=true; } });
+    PIPE_V3_PENDING=true; if(ch){ any=true; markUnsaved("pipeline","2027"); } }
+  if(any) bumpPipe(); }
 function applyPipe2027(){
   try{ if(!ME || !can("pipeline") || ME.channel) return;
     const L=pipeFor("2027");
@@ -1327,7 +1355,7 @@ function Dashboard({year,setYear,user}){
   const scoped = effDeals(year,ch=>segs.includes(ch));
   const unitLab = acfc? "Actual + FCST" : "FCST";
   const U=d=>sum((d.m&&d.m.mx7)||[])+sum((d.m&&d.m.mxpro)||[]);
-  const custN=L=>new Set(L.map(d=>d.c+"||"+d.ch)).size;
+  const custN=L=>new Set(L.map(d=>dealBase(d.c)+"||"+d.ch)).size;
   const by=s=>scoped.filter(d=>normStage(d.stage)===s);
   const live=by("Live"), awd=by("Awarded"), prop=by("Proposal"), rfp=by("RFP");
   const uS=L=>L.reduce((a,d)=>a+U(d),0);
@@ -2033,7 +2061,8 @@ function PipelineTab({user,year}){
       const r=await saveToSheet("pipeline",{ year:String(y), rows: pipeRows(y) });
       clearUnsaved("pipeline",y); (r.ok?ok:bad).push(r.ok?y:{y,r});
     }
-    if(!bad.length){ if(PIPE_V2_PENDING){ try{ localStorage.setItem("hx_pipe2027_v2","1"); }catch(e){} PIPE_V2_PENDING=false; } await logStageMoves(); }
+    if(!bad.length){ if(PIPE_V2_PENDING){ try{ localStorage.setItem("hx_pipe2027_v2","1"); }catch(e){} PIPE_V2_PENDING=false; }
+      if(PIPE_V3_PENDING){ try{ localStorage.setItem("hx_pipe_v3","1"); }catch(e){} PIPE_V3_PENDING=false; } await logStageMoves(); }
     alert(!bad.length ? ("Saved Pipeline_"+ok.join(" & Pipeline_")+" to the Google Sheet.")
                       : failMsg(bad[0].r,"Pipeline "+bad.map(b=>b.y).join(" & "))+(ok.length?"\n\nSaved OK: Pipeline_"+ok.join(", "):""));
   };
@@ -2123,7 +2152,7 @@ function PipelineTab({user,year}){
         h("div",{style:{flex:"1 1 150px"}},
           h("div",{className:"flbl"},"Product"),
           h("select",{value:nc.prod,onChange:e=>setNc({...nc,prod:e.target.value}),style:{width:"100%"}},
-            DEAL_PRODS.map(p=>h("option",{key:p,value:p}, p)))),
+            DEAL_PRODS_UI.map(p=>h("option",{key:p,value:p}, p)))),
         h("div",{style:{flex:"1 1 150px"}},
           h("div",{className:"flbl"},"Stage"),
           h("select",{value:nc.stage,onChange:e=>setNc({...nc,stage:e.target.value}),style:{width:"100%"}},
@@ -2162,7 +2191,7 @@ function PipelineTab({user,year}){
                   : d.ch),
                 h("td",null, can("pipeline")
                   ? h("select",{value:dealProd(d),onChange:e=>setDealProd(d,e.target.value),style:selStyle,"aria-label":"Product for "+d.c},
-                      DEAL_PRODS.map(p=>h("option",{key:p,value:p}, p)))
+                      DEAL_PRODS_UI.map(p=>h("option",{key:p,value:p}, p)))
                   : dealProd(d)),
                 h("td",{style:{whiteSpace:"nowrap"}},
                   h("span",{style:{display:"inline-block",width:8,height:8,borderRadius:"50%",background:STAGE_COLOR[d.stage]||"#9aa7b8",marginRight:6}}),
@@ -3917,7 +3946,7 @@ function listPriceOf(sku){ if(RRP_EXVAT[sku]) return RRP_EXVAT[sku]; const v=PRI
 const sortPrice=(a,b)=> String(a.date).localeCompare(String(b.date)) || String(a.at).localeCompare(String(b.at));
 // latest line per deal + SKU (optionally only lines passing f)
 function currentPrices(f){ const m=new Map(); PRICEBOOK.rows.filter(r=>!f||f(r)).slice().sort(sortPrice).forEach(r=>m.set(r.c+"||"+r.ch+"||"+r.sku,r)); return [...m.values()]; }
-const accountsOf=(c,ch)=> DEAL_ACCOUNTS[c+"||"+ch]||[[c,ch]];
+const accountsOf=(c,ch)=> DEAL_ACCOUNTS[c+"||"+ch]||DEAL_ACCOUNTS[dealBase(c)+"||"+ch]||[[dealBase(c),ch]];
 // units sold per SKU by these sales customers, all years (weights an average over SKUs)
 function skuMixOf(accts){ const m={}; Object.values(SKU_BY_YEAR).forEach(L=>(L||[]).forEach(r=>{ if(accts.some(([c,ch])=>c===r.c&&ch===r.ch)) m[r.sku]=(m[r.sku]||0)+sum(r.ac); })); return m; }
 function wavg(rows,key,accts,f){ const L=rows.filter(r=>skuKey(r.sku)===key && f(r)!=null); if(!L.length) return null;
@@ -3932,7 +3961,7 @@ const PNL_COST={"MX7 Socket":{mc:172.43,production:37.59,ocean:5.28,inland:0,del
   "MX7 7.5m":{mc:188.88,production:37.59,ocean:7.93,inland:0,delivery:2.83,cs:9.44,jumptech:12,other:0}};
 const PNL_SINGLE=6.49; // single delivery £/unit (PnL)
 // PnL default by segment: Automotive / eCommerce = single delivery + Jumptech; Retail / Installer = bulk, no Jumptech
-const custCostOpt=(c,ch)=> (PRICEBOOK.cust||{})[c+"||"+ch] || {single:ch==="Automotive"||ch==="eCommerce", jt:ch==="Automotive"||ch==="eCommerce"};
+const custCostOpt=(c,ch)=> (PRICEBOOK.cust||{})[dealBase(c)+"||"+ch] || {single:ch==="Automotive"||ch==="eCommerce", jt:ch==="Automotive"||ch==="eCommerce"};
 const singleFee=()=> PRICEBOOK.single!=null ? PRICEBOOK.single : PNL_SINGLE;
 // nothing saved yet → the PnL figures (so the P&L shows margins straight away; Variable cost tab says so)
 const costSaved=()=> Object.keys(PRICEBOOK.parts||{}).length>0 || Object.keys(PRICEBOOK.cost||{}).length>0;
@@ -3965,7 +3994,7 @@ function wavgCostSplit(key,accts,ch,cust){
   return o; }
 let _pmemo={v:-1,p:-1,m:{}};
 function memoP(k,fn){ if(_pmemo.v!==PRICE_VER||_pmemo.p!==PIPE_VER) _pmemo={v:PRICE_VER,p:PIPE_VER,m:{}}; if(!(k in _pmemo.m)) _pmemo.m[k]=fn(); return _pmemo.m[k]; }
-const contractRows=(c,ch)=> currentPrices(r=>r.c===c&&r.ch===ch&&SELLING_KINDS.includes(r.kind)&&r.hw!=null);
+const contractRows=(c,ch)=>{ c=dealBase(c); return currentPrices(r=>r.c===c&&r.ch===ch&&SELLING_KINDS.includes(r.kind)&&r.hw!=null); };
 // £/unit of a deal for revenue: its contract price (weighted by its customers' SKU mix), else the list price
 function unitPD(c,ch,key){ return memoP("d|"+c+"|"+ch+"|"+key,()=>{ const v=wavg(contractRows(c,ch),key,accountsOf(c,ch),r=>r.hw); return v==null?PRICE[key]:v; }); }
 // £/unit of a sales customer: a contract price entered under its own name, else the one of the deal it belongs to
@@ -3984,7 +4013,12 @@ function instPC(c,ch){ return memoP("i|"+c+"|"+ch,()=>{
     if(L.length) return {p:L.reduce((a,r)=>a+(+r.instPrice||0),0)/L.length, cost:L.reduce((a,r)=>a+(+r.instCost||0),0)/L.length}; }
   return null; }); }
 // every deal once (the latest year's stage wins)
-function allDeals(){ const m=new Map(); PIPE_YEARS.forEach(y=>pipeFor(y).forEach(d=>m.set(d.c+"||"+d.ch,{c:d.c,ch:d.ch,stage:d.stage,prod:dealProd(d)}))); return [...m.values()]; }
+function allDeals(){ const m=new Map(), rank=s=>{ const i=STAGES.indexOf(normStage(s)); return i<0?99:i; };
+  PIPE_YEARS.forEach(y=>pipeFor(y).forEach(d=>{ const c=dealBase(d.c), k=c+"||"+d.ch, p=dealProd(d), ex=m.get(k);
+    if(!ex){ m.set(k,{c,ch:d.ch,stage:d.stage,prod:p}); return; }
+    if(ex.prod!==p) ex.prod="MX7 + MX Pro";
+    if(rank(d.stage)<rank(ex.stage)) ex.stage=d.stage; }));
+  return [...m.values()]; }
 // SKUs priced per deal: MX7 and / or MX Pro family (EQ7 / EQ Pro are legacy and not priced here)
 const dealSkus=d=> skuList().filter(s=>{ const f=famOf(s); return (f==="MX7"&&d.prod!=="MX Pro") || (f==="MX Pro"&&d.prod!=="MX7"); });
 
@@ -4199,7 +4233,7 @@ function acProd(r){ if(!r.wk) return splitByProduct(r.ac,r.ch);
   return {mx7:rest.mx7.map((v,i)=>v+r.wk7[i]), mxpro:rest.mxpro.map((v,i)=>v+r.wkPro[i])}; }
 // P&L of one deal (or unassigned customer) for given units {mx7,mxpro}
 function dealPL(c,ch,units,accts){
-  const cr=contractRows(c,ch), rows=cr.length? cr : currentPrices(r=>r.c===c&&r.ch===ch&&r.hw!=null);
+  const cb=dealBase(c), cr=contractRows(c,ch), rows=cr.length? cr : currentPrices(r=>r.c===cb&&r.ch===ch&&r.hw!=null);
   const src=cr.length? cr.slice().sort(sortPrice).pop().kind : rows.length? rows.slice().sort(sortPrice).pop().kind : "List";
   const o={src,u7:units.mx7||0,up:units.mxpro||0,gross:0,reb:0,cost:0,costMissing:false,inst:0,instRev:0,instN:0};
   o.units=o.u7+o.up;
@@ -4226,7 +4260,8 @@ function profitLines(yr,basis,inCh){
   pipeFor(yr).filter(d=>FC_STAGES.includes(d.stage) && inCh(d.ch)).forEach(d=>{
     const acc=accountsOf(d.c,d.ch), f7=(d.m&&d.m.mx7)||[], fp=(d.m&&d.m.mxpro)||[];
     const a7=Array(12).fill(0), ap=Array(12).fill(0);
-    cust.filter(r=>acc.some(([c,ch])=>c===r.c&&ch===r.ch)).forEach(r=>{ used.add(r.c+"||"+r.ch); const s=acProd(r); s.mx7.forEach((v,i)=>a7[i]+=v||0); s.mxpro.forEach((v,i)=>ap[i]+=v||0); });
+    const dp=dealProd(d), t7=dp!=="MX Pro", tp=dp!=="MX7";
+    cust.filter(r=>acc.some(([c,ch])=>c===r.c&&ch===r.ch)).forEach(r=>{ used.add(r.c+"||"+r.ch); const s=acProd(r); if(t7) s.mx7.forEach((v,i)=>a7[i]+=v||0); if(tp) s.mxpro.forEach((v,i)=>ap[i]+=v||0); });
     let u7=0,up=0;
     for(let i=0;i<12;i++){ if(useAc&&i<fcFrom){ u7+=a7[i]; up+=ap[i]; continue; }
       const a=a7[i]+ap[i], f=(f7[i]||0)+(fp[i]||0);
@@ -4246,7 +4281,8 @@ function effDeals(yr,inCh){
   const cust=custFor(yr), used=new Set();
   const out=L.map(d=>{ const acc=accountsOf(d.c,d.ch), f7=(d.m&&d.m.mx7)||[], fp=(d.m&&d.m.mxpro)||[];
     const a7=Array(12).fill(0), ap=Array(12).fill(0);
-    cust.filter(r=>acc.some(([c,ch])=>c===r.c&&ch===r.ch)).forEach(r=>{ used.add(r.c+"||"+r.ch); const s=acProd(r); s.mx7.forEach((v,i)=>a7[i]+=v||0); s.mxpro.forEach((v,i)=>ap[i]+=v||0); });
+    const dp=dealProd(d), t7=dp!=="MX Pro", tp=dp!=="MX7"; // a single-product deal takes only that product's sales
+    cust.filter(r=>acc.some(([c,ch])=>c===r.c&&ch===r.ch)).forEach(r=>{ used.add(r.c+"||"+r.ch); const s=acProd(r); if(t7) s.mx7.forEach((v,i)=>a7[i]+=v||0); if(tp) s.mxpro.forEach((v,i)=>ap[i]+=v||0); });
     const m7=Array(12).fill(0), mp=Array(12).fill(0);
     for(let i=0;i<12;i++){ const a=a7[i]+ap[i], f=(+f7[i]||0)+(+fp[i]||0);
       if(i<fcFrom || a>f){ m7[i]=a7[i]; mp[i]=ap[i]; } else { m7[i]=+f7[i]||0; mp[i]=+fp[i]||0; } }
@@ -4724,6 +4760,7 @@ async function afterLoad(){
   seedWk50();
   if(LOAD_STATE==="live") await loadExtras();
   applyPending();
+  try{ splitProducts(); }catch(e){ console.warn("split",e); }
   syncPipeRemovals();
   autoSnapshot();
   setPipeBase(); // the state the Sheet holds: later saves are compared with it for the stage log

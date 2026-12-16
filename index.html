@@ -220,7 +220,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v6.11.2 · 2026-12-16"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.11.3 · 2026-12-16"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -1347,8 +1347,8 @@ function Dashboard({year,setYear,user}){
   // 1 headline band
   const band=h("div",{style:{background:"#001C3D",borderRadius:14,padding:"26px 8px",display:"grid",gridTemplateColumns:"repeat(4,minmax(0,1fr))",marginBottom:14}},
     [[custN(live),acfc?"Live customers (incl. customers with "+year+" sales)":"Live customers ordering"],[f(pipeL.length),"Deals in the "+year+" pipeline"],
-     [k1(fcU),year+" "+unitLab+" units"+(acfc?"":" (Live → RFP)")],
-     acfc? [P(fcU,bpU)+"%","of "+year+" BP reached (Actual + FCST · BP "+f(bpU)+")",true] : [P(wonU,fcU)+"%","of "+year+" FCST already won (Live + Awarded)",true]]
+     [f(fcU),year+" "+unitLab+" units"+(acfc?"":" (Live → RFP)")+" · BP "+f(bpU)],
+     [P(fcU,bpU)+"%",acfc? "of "+year+" BP reached (Actual + FCST)" : "of "+year+" BP secured by FCST ("+P(wonU,bpU)+"% already won: Live + Awarded)",true]]
       .map(([v,l,acc],i)=>h("div",{key:i,style:{padding:"0 24px",borderLeft:i?"1px solid #24405f":"none"}},
         h("div",{className:"tnum",style:{fontSize:40,fontWeight:700,lineHeight:1.1,color:acc?"#5DCAA5":"#fff"}},v),
         h("div",{style:{fontSize:13,color:"#b5c4d8",marginTop:10,lineHeight:1.4}},l))));

@@ -222,7 +222,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v6.13.0 · 2026-12-16"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.13.1 · 2026-12-16"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -3928,7 +3928,7 @@ function bumpPrice(){ PRICE_VER++; priceSubs.forEach(f=>f(PRICE_VER)); }
 function usePrice(){ const [,set]=useState(PRICE_VER); useEffect(()=>{ priceSubs.add(set); return ()=>priceSubs.delete(set); },[]); return PRICEBOOK; }
 const numOrNull=v=> v===""||v===null||v===undefined||isNaN(+v) ? null : +v;
 const uid=()=>Math.random().toString(36).slice(2,10);
-function normPriceRow(r){ return {id:String(r.id||uid()), c:String(r.c||""), ch:String(r.ch||""), sku:String(r.sku||""),
+function normPriceRow(r){ return {id:String(r.id||uid()), c:String(r.c||""), ch:String((typeof CUSTOMER_SEGMENT!=="undefined"&&CUSTOMER_SEGMENT[String(r.c||"")])||r.ch||""), sku:String(r.sku||""),
   kind:PRICE_KINDS.includes(r.kind)?r.kind:"Proposal", date:String(r.date||"").slice(0,10), hw:numOrNull(r.hw),
   rebPct:numOrNull(r.rebPct), rebAmt:numOrNull(r.rebAmt), rebNote:String(r.rebNote||""),
   inst:r.inst===true||r.inst==="TRUE"||r.inst==="true", installer:String(r.installer||""), instPrice:numOrNull(r.instPrice), instCost:numOrNull(r.instCost),
@@ -4597,12 +4597,15 @@ function App(){
    status, sales vs FCST, deals (MX7 / MX Pro), current price per SKU, P&L (per unit and for the year), branches
    and recent activity. The customer = the deal name without " (MX Pro)"; its sales accounts come from accountsOf. */
 let CUST_OPEN=null; const custSubs=new Set();
-function openCust(c,ch){ // c may be a deal or one of its sales accounts (e.g. a branch)
-  let base=dealBase(c);
+function openCust(c,ch){ // c may be a deal or one of its sales accounts (e.g. a branch, or Argos inside "eCommerce and Retailer")
+  ch=CUSTOMER_SEGMENT[dealBase(c)]||ch;
+  let base=dealBase(c), parent=null;
   if(!PIPE_YEARS.some(y=>pipeFor(y).some(d=>dealBase(d.c)===base&&d.ch===ch))){
     const y=PIPE_YEARS.find(y=>pipeFor(y).some(d=>d.ch===ch&&accountsOf(d.c,d.ch).some(([a,b])=>a===c&&b===ch)));
-    if(y){ const d=pipeFor(y).find(d=>d.ch===ch&&accountsOf(d.c,d.ch).some(([a,b])=>a===c&&b===ch)); base=dealBase(d.c); } }
-  CUST_OPEN={c:base,ch}; custSubs.forEach(f=>f(x=>x+1)); }
+    if(y){ const d=pipeFor(y).find(d=>d.ch===ch&&accountsOf(d.c,d.ch).some(([a,b])=>a===c&&b===ch));
+      // a deal with one account: show the deal; a deal with several accounts: show this account, with its deal
+      if(accountsOf(d.c,d.ch).length>1) parent=dealBase(d.c); else base=dealBase(d.c); } }
+  CUST_OPEN={c:base,ch,parent}; custSubs.forEach(f=>f(x=>x+1)); }
 function closeCust(){ CUST_OPEN=null; custSubs.forEach(f=>f(x=>x+1)); }
 // a customer name that opens the panel
 function CustLink(c,ch,label){ return h("a",{className:"cust-link",role:"button",tabIndex:0,title:"Open "+dealBase(c)+" details",
@@ -4612,19 +4615,20 @@ function CustPanel({user}){
   useEffect(()=>{ custSubs.add(tick); const k=e=>{ if(e.key==="Escape"&&CUST_OPEN) closeCust(); }; window.addEventListener("keydown",k); return ()=>{ custSubs.delete(tick); window.removeEventListener("keydown",k); }; },[]);
   const [yr,setYr]=useState(String(CUR_YEAR));
   if(!CUST_OPEN) return null;
-  const {c,ch}=CUST_OPEN;
+  const {c,ch,parent}=CUST_OPEN; const dn=parent||c; // dn = the deal name (the parent deal for an account)
   if(user.role==="rep" && user.channel && ch!==user.channel){ closeCust(); return null; }
   const f=v=>Math.round(v||0).toLocaleString(), fU=v=> v==null? "—" : (v<0?"−£":"£")+Math.abs(Math.round(v)).toLocaleString();
-  const deals=y=>pipeFor(y).filter(d=>dealBase(d.c)===c&&d.ch===ch);
-  const accts=(()=>{ const m=new Map(); PIPE_YEARS.forEach(y=>deals(y).forEach(d=>accountsOf(d.c,d.ch).forEach(a=>m.set(a[0]+"||"+a[1],a)))); if(!m.size) m.set(c+"||"+ch,[c,ch]); return [...m.values()]; })();
+  const deals=y=>pipeFor(y).filter(d=>dealBase(d.c)===dn&&d.ch===ch);
+  const accts=parent? [[c,ch]] : (()=>{ const m=new Map(); PIPE_YEARS.forEach(y=>deals(y).forEach(d=>accountsOf(d.c,d.ch).forEach(a=>m.set(a[0]+"||"+a[1],a)))); if(!m.size) m.set(c+"||"+ch,[c,ch]); return [...m.values()]; })();
   const isAcc=(a,b)=>accts.some(([x,y])=>x===a&&y===b);
   // sales: actual by month for the year, branches YTD, last order
   const cust=custFor(yr).filter(r=>isAcc(r.c,r.ch));
   const acM=Array(12).fill(0); cust.forEach(r=>(r.ac||[]).forEach((v,i)=>acM[i]+=+v||0));
-  const fcM=Array(12).fill(0); deals(yr).filter(d=>FC_STAGES.includes(normStage(d.stage))).forEach(d=>["mx7","mxpro"].forEach(k=>((d.m&&d.m[k])||[]).forEach((v,i)=>fcM[i]+=+v||0)));
+  const fcM=Array(12).fill(0); if(!parent) deals(yr).filter(d=>FC_STAGES.includes(normStage(d.stage))).forEach(d=>["mx7","mxpro"].forEach(k=>((d.m&&d.m[k])||[]).forEach((v,i)=>fcM[i]+=+v||0)));
   const fcFrom=+yr<CUR_YEAR?12:+yr>CUR_YEAR?0:CUR_MONTH;
-  const eff=effDeals(yr,x=>x===ch).filter(d=>dealBase(d.c)===c);
-  const yrU={mx7:0,mxpro:0}; eff.filter(d=>FC_STAGES.includes(normStage(d.stage))).forEach(d=>{ yrU.mx7+=sum(d.m.mx7||[]); yrU.mxpro+=sum(d.m.mxpro||[]); });
+  const yrU={mx7:0,mxpro:0};
+  if(parent){ cust.forEach(r=>{ const s=acProd(r); yrU.mx7+=sum(s.mx7); yrU.mxpro+=sum(s.mxpro); }); } // an account: its actual sales (FCST is kept on the deal)
+  else effDeals(yr,x=>x===ch).filter(d=>dealBase(d.c)===c&&FC_STAGES.includes(normStage(d.stage))).forEach(d=>{ yrU.mx7+=sum(d.m.mx7||[]); yrU.mxpro+=sum(d.m.mxpro||[]); });
   const ytd=sum(acM.slice(0,Math.max(fcFrom,0)+(fcFrom<12?1:0)));
   const allWk=[].concat(...Object.values(WEEKLY)).filter(w=>w&&w.units>0&&isAcc(w.c,w.ch)).sort((a,b)=>a.we<b.we?1:-1);
   const last=allWk[0], days=last? Math.round((Date.now()-new Date(last.we+"T12:00:00"))/864e5) : null;
@@ -4632,17 +4636,18 @@ function CustPanel({user}){
   const latestDeals=(()=>{ const m=new Map(); PIPE_YEARS.forEach(y=>deals(y).forEach(d=>m.set(d.c,{d,y}))); return [...m.values()]; })();
   // prices: latest per SKU (Live / Contract first, else latest proposal)
   const canPrice=can("price","view"), canPL=can("profit","view");
-  const prices=currentPrices(r=>r.c===c&&r.ch===ch);
+  const own=currentPrices(r=>r.c===c&&r.ch===ch), pc= own.length||!parent? c : parent;
+  const prices= own.length? own : currentPrices(r=>r.c===pc&&r.ch===ch);
   const opt=custCostOpt(c,ch);
   // P&L for the year: units Actual (past) + FCST
-  const pl= (yrU.mx7+yrU.mxpro)>0 || prices.length ? dealPL(c,ch,yrU,accts) : null;
-  const unit=k=>{ const b=pl&&pl.byK&&pl.byK[k]; if(!b) { const p=dealPL(c,ch,{[k]:1},accts); return p.byK&&p.byK[k]; } return b; };
+  const pl= (yrU.mx7+yrU.mxpro)>0 || prices.length ? dealPL(pc,ch,yrU,accts) : null;
+  const unit=k=>{ const b=pl&&pl.byK&&pl.byK[k]; if(!b) { const p=dealPL(pc,ch,{[k]:1},accts); return p.byK&&p.byK[k]; } return b; };
   const uRows=["mx7","mxpro"].filter(k=> (k==="mx7"?yrU.mx7:yrU.mxpro)>0 || prices.some(r=>skuKey(r.sku)===k) ).map(k=>{ const b=unit(k); if(!b) return null;
     const net=b.price-b.rebU, sp=b.split, cost=sp?sp.base+sp.deliv+sp.jt:null, mg=cost==null?null:net-cost; return {k,b,net,sp,mg,rate:mg==null||!net?null:mg/net*100}; }).filter(Boolean);
   // activity: stage moves, prices saved, weekly entries
   const act=[].concat(
-    STAGE_LOG.filter(x=>dealBase(x.c)===c&&x.ch===ch).map(x=>({d:x.d,t:(x.c.endsWith(PRO_SFX)?"MX Pro · ":"")+(x.from||"New")+" → "+x.to})),
-    canPrice? PRICEBOOK.rows.filter(r=>r.c===c&&r.ch===ch).map(r=>({d:String(r.date||r.at||"").slice(0,10),t:"Price "+r.sku+" "+fmtP(r.hw)+" ("+r.kind+")"})) : [],
+    STAGE_LOG.filter(x=>dealBase(x.c)===dn&&x.ch===ch).map(x=>({d:x.d,t:(x.c.endsWith(PRO_SFX)?"MX Pro · ":"")+(x.from||"New")+" → "+x.to})),
+    canPrice? PRICEBOOK.rows.filter(r=>r.c===pc&&r.ch===ch).map(r=>({d:String(r.date||r.at||"").slice(0,10),t:"Price "+r.sku+" "+fmtP(r.hw)+" ("+r.kind+")"})) : [],
     allWk.slice(0,6).map(w=>({d:w.we,t:"WK"+isoWeek(mondayOf(w.we))+" · "+w.units+" units"+(accts.length>1?" · "+w.c:"")})))
     .filter(x=>x.d).sort((a,b)=>a.d<b.d?1:-1).slice(0,10);
   // chart
@@ -4657,7 +4662,7 @@ function CustPanel({user}){
         boxShadow:"-8px 0 30px rgba(0,0,0,.16)",padding:"18px 20px 30px"}},
       h("div",{style:{display:"flex",justifyContent:"space-between",alignItems:"flex-start",gap:10}},
         h("div",null,h("div",{style:{fontSize:20,fontWeight:700}},c),
-          h("div",{className:"muted",style:{fontSize:12.5}},ch+(accts.length>1?" · "+accts.length+" accounts / branches":""))),
+          h("div",{className:"muted",style:{fontSize:12.5}},ch+(parent?" · account of the deal \""+parent+"\" (FCST is kept on the deal)":accts.length>1?" · "+accts.length+" accounts / branches":""))),
         h("button",{className:"btn",onClick:closeCust,"aria-label":"Close"},"✕")),
       h("div",{style:{display:"flex",gap:6,flexWrap:"wrap",margin:"10px 0 4px"}},
         latestDeals.map(({d})=>h("span",{key:d.c,className:"badge",style:{color:stageCol[normStage(d.stage)]||"var(--muted)",borderColor:stageCol[normStage(d.stage)]||"var(--line)"}},dealProd(d)+" · "+normStage(d.stage))),
@@ -4681,7 +4686,7 @@ function CustPanel({user}){
       sec("Deals",
         latestDeals.length? latestDeals.map(({d,y})=>{ const fy=pipeFor(yr).find(x=>x.c===d.c&&x.ch===d.ch);
           return h("div",{key:d.c,style:{display:"flex",justifyContent:"space-between",gap:10,padding:"6px 0",borderBottom:"1px solid var(--line)",fontSize:13}},
-            h("span",null,h("b",null,dealProd(d))," · ",h("span",{style:{color:stageCol[normStage(d.stage)]}},normStage(d.stage)),d.c!==c?h("span",{className:"muted",style:{fontSize:11}}," ("+d.c+")"):null),
+            h("span",null,h("b",null,dealProd(d))," · ",h("span",{style:{color:stageCol[normStage(d.stage)]}},normStage(d.stage)),d.c!==c&&!parent?h("span",{className:"muted",style:{fontSize:11}}," ("+d.c+")"):null),
             h("span",{className:"muted tnum"},fy? yr+" FCST "+f(sum((fy.m&&fy.m.mx7)||[])+sum((fy.m&&fy.m.mxpro)||[])) : "not in "+yr)); })
         : h("div",{className:"muted",style:{fontSize:12.5}},"Not in the Pipeline — sales only.")),
       canPrice? sec("Current price",

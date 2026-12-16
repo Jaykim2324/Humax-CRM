@@ -220,7 +220,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v6.12.1 · 2026-12-16"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.12.3 · 2026-12-16"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -690,7 +690,7 @@ function syncPipeRemovals(){
     if(PIPE_BY_YEAR[yr]){ const before=PIPE_BY_YEAR[yr].length;
       PIPE_BY_YEAR[yr]=PIPE_BY_YEAR[yr].filter(d=>!all.has(pkeyOf(d)));
       // that year's Sheet tab still lists the deal: flag it so the next "Save to Sheet" records the removal there too
-      if(PIPE_BY_YEAR[yr].length<before) markUnsaved("pipeline",yr); } });
+      if(PIPE_BY_YEAR[yr].length<before && typeof ME!=="undefined" && ME && can("pipeline") && !ME.channel) markUnsaved("pipeline",yr); } });
   bumpPipe();
 }
 function pipeFor(year){
@@ -749,7 +749,7 @@ function splitRetailDeals(){
         else if(empty){ ex.m=parts[n]; if(normStage(ex.stage)!=="Live"&&old.stage==="Live") ex.stage=old.stage; } });
     }
   });
-  try{ if(typeof ME!=="undefined" && ME && can("pipeline")) SPLIT_PENDING.forEach(yr=>markUnsaved("pipeline",yr)); }catch(e){}
+  try{ if(typeof ME!=="undefined" && ME && can("pipeline") && !ME.channel) SPLIT_PENDING.forEach(yr=>markUnsaved("pipeline",yr)); }catch(e){}
   try{ bumpPipe(); }catch(e){}
 }
 /* 2027 pipeline = HUK_Deal_Pipeline_Simulation_Final.xlsx · EV sheet (Dec 2026): these deals and quantities;
@@ -1071,7 +1071,7 @@ function weekModel(year, role, channel){
       const k=w.c+"||"+w.ch; if(!by[k]) by[k]={c:w.c,ch:w.ch,u:0,r:0};
       by[k].u+=w.units; by[k].r+=w.units*unitP(w.c,w.ch,w.product==="mxpro"?"mxpro":"mx7")/1000; });
     const sun=new Date(mon+"T00:00:00"); sun.setDate(sun.getDate()+6);
-    return {rows:Object.values(by).sort((a,b)=>b.u-a.u), label:"WK"+isoWeek(mon), short:"WK"+isoWeek(mon), fromEntry:true}; // week number only (no dates)
+    return {rows:Object.values(by).sort((a,b)=>b.u-a.u), label:"WK"+isoWeek(mon), short:"WK"+isoWeek(mon), mon, fromEntry:true}; // week number only (no dates)
   }
   return {rows: role==="rep" ? SAMPLE.week.filter(x=>x.ch===channel) : SAMPLE.week, label:"WK48 report", short:"WK48", fromEntry:false};
 }
@@ -1274,9 +1274,9 @@ function SalesSummary({year,setYear,user}){
       h(TileAch,{l:scope+" Units"+(withFc?" (Act+FCST)":"")+" · vs "+D.fcLabel, act:acU, tgt:fcU, kind:"u"}),
       h(TileAch,{l:scope+" Revenue"+(withFc?" (Act+FCST)":"")+" · vs "+D.fcLabel, act:acR, tgt:fcR, kind:"r"}),
       h("div",{className:"tile tile-week",style:{background:"#001C3D",borderColor:"#001C3D"}},
-        h("div",{className:"tl",style:{color:"#9fe6dd"}}, h("span",null,"This Week · "+(WM.short||WM.label)+" · Actual")),
+        h("div",{className:"tl",style:{color:"#9fe6dd"}}, h("span",null,(!WM.mon || WM.mon===mondayOf(ymd(new Date()))? "This week · " : "Last entered week · ")+(WM.short||WM.label)+" · Actual")),
         h("div",{className:"tv tnum",style:{color:"#fff"}}, weekU),
-        h("div",{className:"td",style:{color:"#d7e3f2"}}, gbpK(weekR), h("span",{style:{marginLeft:6,fontSize:11,color:"#9fe6dd"}},"· by segment")))
+        h("div",{className:"td",style:{color:"#d7e3f2"}}, gbpK(weekR)))
     ),
 
     // installation in the revenue above (option)
@@ -1384,7 +1384,8 @@ function Dashboard({year,setYear,user}){
      acfc? [f(fcU),year+" Actual + FCST units · BP "+f(bpU)] : [f(wonU),year+" won units (Live + Awarded) · BP "+f(bpU)],
      acfc? [P(fcU,bpU)+"%","of "+year+" BP reached (Actual + FCST)",true] : [P(wonU,bpU)+"%","of "+year+" BP secured (Live + Awarded)",true]]
       .map(([v,l,acc],i)=>h("div",{key:i,style:{padding:"0 24px",borderLeft:i?"1px solid #24405f":"none"}},
-        h("div",{className:"tnum",style:{fontSize:40,fontWeight:700,lineHeight:1.1,color:acc?"#5DCAA5":"#fff"}},v),
+        // achievement: green from 100%, amber from 70%, red below
+        h("div",{className:"tnum",style:{fontSize:40,fontWeight:700,lineHeight:1.1,color:acc?(parseFloat(v)>=100?"#5DCAA5":parseFloat(v)>=70?"#F2C14E":"#F09595"):"#fff"}},v),
         h("div",{style:{fontSize:13,color:"#b5c4d8",marginTop:10,lineHeight:1.4}},l))));
   // 2 stage funnel
   const fSt=["Suspect","Prospect","RFP","Proposal","Awarded","Live"].map(s=>{ const L=by(s); return {s,n:custN(L),u:uS(L),plus:plusN(s)}; });
@@ -2216,7 +2217,7 @@ function PipelineTab({user,year}){
           )))
     ),
     h("div",{className:"muted",style:{fontSize:11.5,marginTop:12,lineHeight:1.6}},
-      "Product (MX7 / MX Pro / both) decides which FCST product view the deal is listed under. Pipeline tracks stage: Suspect → Prospect → RFP → Proposal → Awarded → Contract → Live. "+
+      "One deal = one product (MX7 or MX Pro); a customer buying both has a separate \"(MX Pro)\" deal. Pipeline tracks stage: Suspect → Prospect → RFP → Proposal → Awarded → Live. "+
       "Deals at RFP, Proposal, Awarded or Live are listed in the FCST tab, where their quantities are entered and next month is fixed.")
   );
 }
@@ -4503,7 +4504,7 @@ const TITLES={
   price:["Price","Final proposal and contract price per customer and SKU · rebates · installation"],
   profit:["Profit center","Pricing per customer and SKU · rebates · installation · customer P&L and variable cost"],
   stock:["Stock","Production plan · ETD / ETA / delivery Korea → UK · GB and KR stock, linked to Sales"],
-  perf:["Performance report","Per-rep monitoring"],
+  perf:["Performance report","BP / FCST / Actual by segment and customer · month, quarter and year to date"],
   access:["Access","Who can open the console, which pages they see and where they can enter numbers"],
   settings:["Settings","Pricing, assumptions & data"]
 };

@@ -1,5 +1,8 @@
 /**
- * Code.gs — Humax Sales Hub · complete Apps Script backend (v6.4.7 — deal next step / expected close / updated)
+ * Code.gs — Humax Sales Hub · complete Apps Script backend (v6.4.8 — deal activity log)
+ *
+ * NEW in v6.4.8 — the stage log also keeps Activities logged on a deal (type "act", text, by); the latest one is
+ *   the deal's "Next step" column. Expected close and Updated as in v6.4.7.
  *
  * NEW in v6.4.7 — Pipeline_<year> tabs get three columns: Next step, Expected close (yyyy-mm), Updated (yyyy-mm-dd).
  *   The stage log also keeps FCST changes (type "fcst", year, old and new units).
@@ -773,6 +776,7 @@ function saveStageLog_(list) {
   var clean = (Array.isArray(list) ? list : []).filter(function (x) { return x && x.c && x.d; }).slice(-600).map(function (x) {
     var o = { d: String(x.d).slice(0, 10), c: String(x.c), ch: String(x.ch || ''), from: String(x.from || ''), to: String(x.to || ''), u: x.u || {} };
     if (x.type === 'fcst') { o.type = 'fcst'; o.y = String(x.y || ''); o.o = Number(x.o) || 0; o.n = Number(x.n) || 0; }
+    if (x.type === 'act') { o.type = 'act'; o.text = String(x.text || '').slice(0, 300); o.by = String(x.by || '').slice(0, 80); o.u = {}; }
     return o;
   });
   var json = JSON.stringify(clean);

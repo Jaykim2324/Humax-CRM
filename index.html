@@ -220,7 +220,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v6.11.0 · 2026-12-15"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.11.1 · 2026-12-16"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -4264,13 +4264,13 @@ function ProfitTab({user,view:fv,onCost}){
   const a7=avgM("mx7"), aP=avgM("mxpro"), below=UR.filter(r=>r.rate!=null&&r.rate<floor), low1=UR.find(r=>r.mg!=null);
   const fU=v=> v==null? "—" : (v<0?"−£":"£")+Math.abs(Math.round(v)).toLocaleString();
   const unitTable=h("div",{className:"tbl-wrap"},h("table",null,
-    h("thead",null,h("tr",null,th("Customer · product"),th("Price"),th("Units",1),th("Price £/unit",1),th("Rebate £/unit",1),th("Net £/unit",1),
-      th("Product cost £/unit",1),th("Delivery £/unit",1),th("Jumptech £/unit",1),th("Margin £/unit",1),th("Margin rate",1),th("Install £/unit",1),th("Contribution £/unit",1))),
+    h("thead",null,h("tr",null,th("Customer · product"),th("Price"),th("Price £",1),th("Rebate",1),th("Net £",1),
+      th("Product cost",1),th("Delivery",1),th("Jumptech",1),th("Margin £",1),th("Margin rate",1),th("Install",1),th("Contribution",1))),
     h("tbody",null, UR.length? UR.map((r,i)=>{ const low=r.rate!=null&&r.rate<floor;
       return h("tr",{key:i},
-        h("td",{style:{whiteSpace:"nowrap"}},h("b",null,r.x.c),h("span",{className:"badge",style:{marginLeft:6}},r.prod),h("div",{className:"muted",style:{fontSize:11}},r.x.ch+" · "+r.x.stage)),
+        h("td",{style:{maxWidth:210}},h("b",null,r.x.c),h("div",{className:"muted",style:{fontSize:11}},h("b",{style:{color:"var(--ink)",fontWeight:600}},r.prod)," · "+r.x.ch+" · "+r.x.stage)),
         h("td",null,r.src==="List"? h("span",{className:"badge",title:"No contract or proposal price: list price (estimate)"},"List · est.") : KindBadge(r.src)),
-        td(r.u.toLocaleString()), td(fU(r.price)), td(r.rebU?fU(-r.rebU):"—"), td(fU(r.net),{fontWeight:600}),
+        td(fU(r.price)), td(r.rebU&&r.price?(Math.round(r.rebU/r.price*1000)/10)+"%":"—"), td(fU(r.net),{fontWeight:600}),
         td(r.sp?fU(r.sp.base):h("span",{className:"muted",style:{fontSize:11.5}},r.prod+" cost?")),
         td(r.sp?h("span",null,fU(r.sp.deliv),h("div",{className:"muted",style:{fontSize:10.5}},r.opt.single?"Single":"Bulk")):"—"),
         td(r.sp?h("span",null,r.sp.jt?fU(r.sp.jt):"£0",h("div",{className:"muted",style:{fontSize:10.5}},r.opt.jt?"Yes":"No")):"—"),
@@ -4278,7 +4278,7 @@ function ProfitTab({user,view:fv,onCost}){
         td(r.rate==null?"—":(Math.round(r.rate*10)/10)+"%",{fontWeight:700,color:r.rate==null?null:low?"var(--bad)":"var(--good)"}),
         td(r.instU?fU(r.instU):"—"),
         td(fU(r.contrib),{fontWeight:700})); })
-      : h("tr",null,h("td",{colSpan:13,className:"muted",style:{padding:18,textAlign:"center"}},"No units for "+yr+" in this filter.")))));
+      : h("tr",null,h("td",{colSpan:12,className:"muted",style:{padding:18,textAlign:"center"}},"No units for "+yr+" in this filter.")))));
 
   const pl=h("div",null,
     perUnit? h("div",{className:"tiles",style:{marginBottom:14}},
@@ -4303,7 +4303,7 @@ function ProfitTab({user,view:fv,onCost}){
       h("div",{style:{padding:"13px 16px",display:"flex",justifyContent:"space-between",gap:10,flexWrap:"wrap"}},
         h("div",null,h("h3",null,"Customer P&L — "+yr+(perUnit?" · £ per unit":useAc?" (Actual to "+MONTHS[fcFrom-1].slice(0,3)+" + FCST)":" (FCST)")),
           h("div",{className:"csub",style:{margin:0}}, perUnit
-            ? "What one unit leaves per customer and product, lowest first. Net = price − rebate. Margin = net − product cost − delivery − Jumptech. Margin rate = margin ÷ net. Price: Contract, else latest proposal, else list."
+            ? "£ per unit, lowest margin first. Net = price − rebate %. Margin = net − product cost − delivery − Jumptech. Margin rate = margin ÷ net. Price: Contract, else latest proposal, else list."
             : "Units from the FCST tab"+(useAc?" with actuals of each deal's customers for past months":"")+". Price: Contract, else latest proposal, else list. Installation margin assumes one install per unit sold.")),
         h("div",{style:{display:"flex",gap:12,alignItems:"center"}},
           h("div",{className:"seg"},h("button",{className:perUnit?"on":"",onClick:()=>setPerUnit(true)},"£ per unit"),h("button",{className:!perUnit?"on":"",onClick:()=>setPerUnit(false)},"£ total (FCST)")),

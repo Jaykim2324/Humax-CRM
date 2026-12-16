@@ -220,7 +220,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v6.11.1 · 2026-12-16"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.11.2 · 2026-12-16"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -1321,7 +1321,11 @@ function Dashboard({year,setYear,user}){
   usePipe(); useBpv(); useWeekly();
   const role=user.role, channel=user.channel;
   const segs = role==="rep" ? [channel] : CHANNELS;
-  const scoped = pipeFor(year).filter(d=>segs.includes(d.ch));
+  const pipeL = pipeFor(year).filter(d=>segs.includes(d.ch));
+  // a year with actuals: units = Actual (past months) + FCST (rest); customers with sales outside the pipeline count as Live
+  const acfc = +year<=CUR_YEAR;
+  const scoped = effDeals(year,ch=>segs.includes(ch));
+  const unitLab = acfc? "Actual + FCST" : "FCST";
   const U=d=>sum((d.m&&d.m.mx7)||[])+sum((d.m&&d.m.mxpro)||[]);
   const custN=L=>new Set(L.map(d=>d.c+"||"+d.ch)).size;
   const by=s=>scoped.filter(d=>normStage(d.stage)===s);
@@ -1342,7 +1346,9 @@ function Dashboard({year,setYear,user}){
   const yearSeg=h("div",{className:"seg"},[2026,2027].map(yy=>h("button",{key:yy,className:year===yy?"on":"",onClick:()=>setYear(yy)},String(yy))));
   // 1 headline band
   const band=h("div",{style:{background:"#001C3D",borderRadius:14,padding:"26px 8px",display:"grid",gridTemplateColumns:"repeat(4,minmax(0,1fr))",marginBottom:14}},
-    [[custN(live),"Live customers ordering"],[f(scoped.length),"Deals in the "+year+" pipeline"],[k1(fcU),year+" FCST units (Live → RFP)"],[P(wonU,fcU)+"%","of "+year+" FCST already won (Live + Awarded)",true]]
+    [[custN(live),acfc?"Live customers (incl. customers with "+year+" sales)":"Live customers ordering"],[f(pipeL.length),"Deals in the "+year+" pipeline"],
+     [k1(fcU),year+" "+unitLab+" units"+(acfc?"":" (Live → RFP)")],
+     acfc? [P(fcU,bpU)+"%","of "+year+" BP reached (Actual + FCST · BP "+f(bpU)+")",true] : [P(wonU,fcU)+"%","of "+year+" FCST already won (Live + Awarded)",true]]
       .map(([v,l,acc],i)=>h("div",{key:i,style:{padding:"0 24px",borderLeft:i?"1px solid #24405f":"none"}},
         h("div",{className:"tnum",style:{fontSize:40,fontWeight:700,lineHeight:1.1,color:acc?"#5DCAA5":"#fff"}},v),
         h("div",{style:{fontSize:13,color:"#b5c4d8",marginTop:10,lineHeight:1.4}},l))));
@@ -1366,9 +1372,9 @@ function Dashboard({year,setYear,user}){
   const gap=bpU-fcU;
   const cover=h("div",{className:"card",style:{marginBottom:14}},
     h("div",{style:{display:"flex",justifyContent:"space-between",flexWrap:"wrap",gap:8,alignItems:"baseline"}},
-      h("div",null,h("h3",null,"BP coverage — "+year),h("div",{className:"csub",style:{margin:0}},"How much of the "+year+" Business Plan is won, still open, or not yet in the pipeline")),
-      h("div",{style:{textAlign:"right"}},h("span",{className:"tnum",style:{fontSize:26,fontWeight:700}},f(wonU)),h("span",{className:"muted"}," of "+f(bpU)+" BP won · "),
-        h("b",{className:"tnum",style:{fontSize:20,color:P(wonU,bpU)>=100?"var(--good)":"var(--ink)"}},P(wonU,bpU)+"%"))),
+      h("div",null,h("h3",null,"BP coverage — "+year+(acfc?" (Actual + FCST)":"")),h("div",{className:"csub",style:{margin:0}},acfc?"Actual sales to date plus the FCST for the rest of the year, against the "+year+" Business Plan":"How much of the "+year+" Business Plan is won, still open, or not yet in the pipeline")),
+      h("div",{style:{textAlign:"right"}},h("span",{className:"tnum",style:{fontSize:26,fontWeight:700}},f(acfc?fcU:wonU)),h("span",{className:"muted"}," of "+f(bpU)+" BP "+(acfc?"(Actual + FCST) · ":"won · ")),
+        h("b",{className:"tnum",style:{fontSize:20,color:P(acfc?fcU:wonU,bpU)>=100?"var(--good)":"var(--ink)"}},P(acfc?fcU:wonU,bpU)+"%"))),
     h("div",{style:{position:"relative",display:"flex",height:24,borderRadius:6,overflow:"hidden",margin:"14px 0 8px",background:"var(--surface-2)",border:"1px solid var(--line)"}},
       h("div",{title:"Live "+f(liveU),style:{width:pc(liveU),background:"var(--good)"}}),
       h("div",{title:"Awarded "+f(awdU),style:{width:pc(awdU),background:"#0bb3a2"}}),
@@ -1407,7 +1413,7 @@ function Dashboard({year,setYear,user}){
   return h("div",null,
     h("div",{className:"toolbar"},yearSeg,h("span",{className:"muted",style:{fontSize:12}},(role==="rep"?channel:"All channels")+" · pipeline "+year)),
     band, funnel,
-    h(PipeOverview,{scoped,segs,pyear:year,prodFilter:"All"}),
+    h(PipeOverview,{scoped,segs,pyear:year,prodFilter:"All",unitLab}),
     cover, momentum);
 }
 // donut chart with a legend: units and share per slice
@@ -1941,7 +1947,8 @@ const STAGE_COLOR={Live:"var(--good)",Contract:"#0f766e",Awarded:"var(--azure)",
 const PIPE_YEARS=[2026,2027];
 /* Pipeline overview — four equal panels: Live FCST · by stage · by segment · top 5 customers by FCST.
    Units follow the product filter. */
-function PipeOverview({scoped,segs,pyear,prodFilter}){
+function PipeOverview({scoped,segs,pyear,prodFilter,unitLab}){
+  const uL=unitLab||"FCST";
   const ks = prodFilter==="MX7"?["mx7"] : prodFilter==="MX Pro"?["mxpro"] : ["mx7","mxpro"];
   const un=d=> ks.reduce((a,k)=>a+sum((d.m&&d.m[k])||[]),0);
   const inSeg=scoped.filter(d=>segs.includes(d.ch));
@@ -1961,7 +1968,7 @@ function PipeOverview({scoped,segs,pyear,prodFilter}){
   return h("div",{className:"card",style:{marginBottom:14}},
     h("h3",{style:{marginBottom:12}},"Pipeline overview — "+pyear),
     h("div",{style:{display:"grid",gridTemplateColumns:"1fr 1fr",gridAutoRows:"1fr",gap:14}},
-      box(pyear+" Live FCST",
+      box(pyear+" Live "+uL,
         h("div",{style:{display:"flex",alignItems:"baseline",gap:8,marginTop:6}},h("div",{className:"tnum",style:{fontSize:34,fontWeight:800}},lu.toLocaleString()),h("span",{className:"muted"},"units")),
         h("div",{style:{display:"flex",gap:22,marginTop:10}},
           ks.includes("mx7")? h("div",null,h("div",{className:"muted",style:{fontSize:12}},"MX7"),h("div",{className:"tnum",style:{fontSize:18,fontWeight:700}},l7.toLocaleString())):null,
@@ -1985,7 +1992,7 @@ function PipeOverview({scoped,segs,pyear,prodFilter}){
             h("div",{className:"tnum",style:{...num,fontWeight:700}},n)); }),
         h("div",{style:{display:"flex",flexWrap:"wrap",gap:"4px 12px",marginTop:"auto",paddingTop:8,fontSize:11}},
           STAGES.map(s=>h("span",{key:s,className:"muted"},h("span",{style:{display:"inline-block",width:9,height:9,borderRadius:2,background:STAGE_COLOR[s]||"#9aa7b8",marginRight:4}}),s)))),
-      box("Top 5 customers by "+pyear+" FCST",
+      box("Top 5 customers by "+pyear+" "+uL,
         top.length? top.map((x,i)=>h("div",{key:x.c,style:{display:"grid",gridTemplateColumns:"16px minmax(90px,170px) 1fr 52px 34px",gap:8,alignItems:"center",margin:"6px 0"}},
             h("span",{className:"muted",style:{fontSize:12}},i+1),
             h("span",{style:{...lbl,overflow:"hidden",textOverflow:"ellipsis"},title:x.c+" · "+x.ch+" · "+x.stage},x.c),
@@ -4229,6 +4236,25 @@ function profitLines(yr,basis,inCh){
   cust.filter(r=>inCh(r.ch)&&!used.has(r.c+"||"+r.ch)).forEach(r=>{ const s=acProd(r), u7=sum(s.mx7.slice(0,fcFrom)), up=sum(s.mxpro.slice(0,fcFrom));
     if(u7+up>0) lines.push({c:r.c,ch:r.ch,stage:"(sales only)",pl:dealPL(r.c,r.ch,{mx7:u7,mxpro:up},[[r.c,r.ch]])}); });
   return lines; }
+/* Deals of a year with Actual + FCST units: past months = actual sales of the deal's customers, later months = FCST
+   (an actual above the FCST counts in the current month). Customers with sales that belong to no deal are added
+   as Live lines (salesOnly). A future year is returned as it is. */
+function effDeals(yr,inCh){
+  const fcFrom = +yr<CUR_YEAR ? 12 : +yr>CUR_YEAR ? 0 : CUR_MONTH;
+  const L=pipeFor(yr).filter(d=>inCh(d.ch));
+  if(!fcFrom) return L;
+  const cust=custFor(yr), used=new Set();
+  const out=L.map(d=>{ const acc=accountsOf(d.c,d.ch), f7=(d.m&&d.m.mx7)||[], fp=(d.m&&d.m.mxpro)||[];
+    const a7=Array(12).fill(0), ap=Array(12).fill(0);
+    cust.filter(r=>acc.some(([c,ch])=>c===r.c&&ch===r.ch)).forEach(r=>{ used.add(r.c+"||"+r.ch); const s=acProd(r); s.mx7.forEach((v,i)=>a7[i]+=v||0); s.mxpro.forEach((v,i)=>ap[i]+=v||0); });
+    const m7=Array(12).fill(0), mp=Array(12).fill(0);
+    for(let i=0;i<12;i++){ const a=a7[i]+ap[i], f=(+f7[i]||0)+(+fp[i]||0);
+      if(i<fcFrom || a>f){ m7[i]=a7[i]; mp[i]=ap[i]; } else { m7[i]=+f7[i]||0; mp[i]=+fp[i]||0; } }
+    return Object.assign({},d,{m:{mx7:m7,mxpro:mp}}); });
+  cust.filter(r=>inCh(r.ch)&&!used.has(r.c+"||"+r.ch)).forEach(r=>{ const s=acProd(r);
+    const m7=s.mx7.map((v,i)=>i<fcFrom?(v||0):0), mp=s.mxpro.map((v,i)=>i<fcFrom?(v||0):0);
+    if(sum(m7)+sum(mp)>0) out.push({c:r.c,ch:r.ch,stage:"Live",m:{mx7:m7,mxpro:mp},salesOnly:true}); });
+  return out; }
 function ProfitTab({user,view:fv,onCost}){
   usePrice(); usePipe(); useWeekly(); const uns=useUnsaved();
   const role=user.role, channel=user.channel;

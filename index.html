@@ -222,7 +222,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v6.15.1 · 2026-12-16"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.15.2 · 2026-12-16"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -4713,7 +4713,14 @@ function CustPanel({user}){
   const pl= (yrU.mx7+yrU.mxpro)>0 || prices.length ? dealPL(pc,ch,yrU,accts) : null;
   const unit=k=>{ const b=pl&&pl.byK&&pl.byK[k]; if(!b) { const p=dealPL(pc,ch,{[k]:1},accts); return p.byK&&p.byK[k]; } return b; };
   const uRows=["mx7","mxpro"].filter(k=> (k==="mx7"?yrU.mx7:yrU.mxpro)>0 || prices.some(r=>skuKey(r.sku)===k) ).map(k=>{ const b=unit(k); if(!b) return null;
-    const net=b.price-b.rebU, sp=b.split, cost=sp?sp.base+sp.deliv+sp.jt:null, mg=cost==null?null:net-cost; return {k,b,net,sp,mg,rate:mg==null||!net?null:mg/net*100}; }).filter(Boolean);
+    const net=b.price-b.rebU, sp=b.split, cost=sp?sp.base+sp.deliv+sp.jt:null, mg=cost==null?null:net-cost;
+    // installation on this product's price lines: partner, customer price and the partner's standard cost per install
+    const ir=prices.filter(r=>skuKey(r.sku)===k&&r.inst), av=f=>{ const v=ir.map(f).filter(x=>x!=null&&!isNaN(x)); return v.length? v.reduce((a,x)=>a+(+x),0)/v.length : null; };
+    const inst= ir.length? {partner:[...new Set(ir.map(r=>r.installer).filter(Boolean))].join(", ")||"—", price:av(r=>r.instPrice), cost:av(r=>r.instCost)} : null;
+    const instM= inst&&inst.price!=null? inst.price-(inst.cost||0) : 0;
+    const live=prices.some(r=>skuKey(r.sku)===k&&SELLING_KINDS.includes(r.kind));
+    return {k,b,net,sp,mg,rate:mg==null||!net?null:mg/net*100,inst,instM,live,final:net+(inst&&inst.price!=null?inst.price:0),
+      contrib:mg==null?null:mg+instM}; }).filter(Boolean);
   // activity: stage moves, prices saved, weekly entries
   const act=[].concat(
     STAGE_LOG.filter(x=>dealBase(x.c)===dn&&x.ch===ch).map(x=>({d:x.d,act:x.type==="act",t:(x.c.endsWith(PRO_SFX)?"MX Pro · ":"")+(x.type==="act"? x.text+(x.by?" — "+x.by:"") : x.type==="fcst"? "FCST "+x.y+" "+Number(x.o).toLocaleString()+" → "+Number(x.n).toLocaleString() : (x.from||"New")+" → "+x.to)})),
@@ -4786,10 +4793,19 @@ function CustPanel({user}){
       canPL && uRows.length? sec("P&L per unit",
         h("table",{style:{width:"100%",fontSize:12.5}},
           h("thead",null,h("tr",null,h("th",{style:{textAlign:"left",padding:"4px 6px",fontSize:11}},""),uRows.map(r=>h("th",{key:r.k,style:{textAlign:"right",padding:"4px 6px",fontSize:11}},r.k==="mxpro"?"MX Pro":"MX7")))),
-          h("tbody",null,[["Price",r=>fU(r.b.price)],["Rebate",r=>r.b.rebU?fU(-r.b.rebU):"—"],["Net",r=>fU(r.net),1],["Product cost",r=>r.sp?fU(-r.sp.base):"cost?"],
-              ["Delivery",r=>r.sp?fU(-r.sp.deliv):"—"],["Jumptech",r=>r.sp?(r.sp.jt?fU(-r.sp.jt):"£0"):"—"],["Margin",r=>fU(r.mg),1],["Margin rate",r=>r.rate==null?"—":(Math.round(r.rate*10)/10)+"%",1]]
+          h("tbody",null,[["HW price",r=>fU(r.b.price)],["Rebate",r=>r.b.rebU?fU(-r.b.rebU)+" ("+(Math.round(r.b.rebU/r.b.price*1000)/10)+"%)":"—"],["Net HW price",r=>fU(r.net),1],
+              ["Installation",r=>r.inst?"Included":"Not included"],
+              ["Installation partner",r=>r.inst?r.inst.partner:"—"],
+              ["Install price (customer)",r=>r.inst&&r.inst.price!=null?fU(r.inst.price):"—"],
+              ["Standard install cost",r=>r.inst&&r.inst.cost!=null?fU(-r.inst.cost):"—"],
+              [uRows.some(r=>r.live)?"Final contract price":"Final proposal price",r=>fU(r.final)+(r.inst?" incl. install":""),1],
+              ["Product cost",r=>r.sp?fU(-r.sp.base):"cost?"],
+              ["Delivery",r=>r.sp?fU(-r.sp.deliv):"—"],["Jumptech",r=>r.sp?(r.sp.jt?fU(-r.sp.jt):"£0"):"—"],["HW margin",r=>fU(r.mg),1],["HW margin rate",r=>r.rate==null?"—":(Math.round(r.rate*10)/10)+"%",1],
+              ["Install margin",r=>r.inst?fU(r.instM):"—"],
+              ["Contribution / unit",r=>r.contrib==null?"—":fU(r.contrib)+(r.final?" ("+(Math.round(r.contrib/r.final*1000)/10)+"%)":""),1]]
             .map(([l,fn,b])=>h("tr",{key:l,style:b?{fontWeight:700,borderTop:"1px solid var(--line)"}:null},h("td",{style:{padding:"3px 6px"}},l),
-              uRows.map(r=>h("td",{key:r.k,className:"tnum",style:{textAlign:"right",padding:"3px 6px",color:l.startsWith("Margin")&&r.mg!=null?(r.rate<15?"var(--bad)":"var(--good)"):null}},fn(r)))))))) : null,
+              uRows.map(r=>h("td",{key:r.k,className:"tnum",style:{textAlign:"right",padding:"3px 6px",background:l.startsWith("Final")?"var(--azure-soft)":null,
+                color:l.startsWith("HW margin")&&r.mg!=null?(r.rate<15?"var(--bad)":"var(--good)"):null}},fn(r)))))))) : null,
       canPL && pl && pl.units? sec("P&L "+yr+(fcFrom>0&&fcFrom<12?" (Actual + FCST)":fcFrom>=12?"":" (FCST)"),
         h("div",{style:{display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:8}},
           kv("Net revenue",gbpK(pl.net),f(pl.units)+" units · rebate "+gbpK(pl.reb)),

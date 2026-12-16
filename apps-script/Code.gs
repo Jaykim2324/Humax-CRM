@@ -1,5 +1,8 @@
 /**
- * Code.gs — Humax Sales Hub · complete Apps Script backend (v6.4.6 — stage log)
+ * Code.gs — Humax Sales Hub · complete Apps Script backend (v6.4.7 — deal next step / expected close / updated)
+ *
+ * NEW in v6.4.7 — Pipeline_<year> tabs get three columns: Next step, Expected close (yyyy-mm), Updated (yyyy-mm-dd).
+ *   The stage log also keeps FCST changes (type "fcst", year, old and new units).
  *
  * NEW in v6.4.6 — POST stagelog (list): Config key stage_log = JSON list of stage moves saved from the Pipeline
  *   ({d, c, ch, from, to, u}). The Dashboard uses it for "This month's momentum". Needs Pipeline = edit.
@@ -437,14 +440,21 @@ function pipeHeader_() {
   return ['Customer', 'Segment', 'Stage', 'New']
     .concat(MON.map(function (m) { return 'MX7 ' + m; }))
     .concat(MON.map(function (m) { return 'MX Pro ' + m; }))
-    .concat(['Product']);
+    .concat(['Product', 'Next step', 'Expected close', 'Updated']);
+}
+// a month value from a cell: "2027-03", a date, or text → "yyyy-mm"
+function ymOf_(v) {
+  if (v instanceof Date) return Utilities.formatDate(v, TZ, 'yyyy-MM');
+  var t = String(v || '').trim().replace(/^'/, ''); var m = t.match(/^(\d{4})-(\d{1,2})/);
+  return m ? m[1] + '-' + ('0' + m[2]).slice(-2) : '';
 }
 function readPipeline_(sh) {
   return rows_(sh).map(function (r) {
     return { c: String(pick_(r, ['customer', 'c'])).trim(), ch: String(pick_(r, ['segment', 'channel', 'ch'])).trim(),
       stage: String(pick_(r, ['stage'])).trim(), isNew: bool_(pick_(r, ['new', 'isnew'])),
       m: { mx7: months_(r, ['MX7']), mxpro: months_(r, ['MX Pro', 'MXPro']) },
-      prod: String(pick_(r, ['product', 'prod'])).trim() };
+      prod: String(pick_(r, ['product', 'prod'])).trim(),
+      next: String(pick_(r, ['next_step', 'next'])).trim(), close: ymOf_(pick_(r, ['expected_close', 'close'])), upd: ymd_(pick_(r, ['updated', 'upd'])) };
   }).filter(function (d) { return d.c && d.ch; });
 }
 function salesHeader_() {
@@ -541,7 +551,8 @@ function savePipeline_(yr, rows, me) {
   var data = list.map(function (d) {
     var m = d.m || {};
     var prod = ['MX7', 'MX Pro', 'MX7 + MX Pro'].indexOf(d.prod) >= 0 ? d.prod : '';
-    return [d.c, d.ch, d.stage || '', d.isNew ? 'TRUE' : ''].concat(m12_(m.mx7)).concat(m12_(m.mxpro)).concat([prod]);
+    return [d.c, d.ch, d.stage || '', d.isNew ? 'TRUE' : ''].concat(m12_(m.mx7)).concat(m12_(m.mxpro))
+      .concat([prod, String(d.next || '').slice(0, 300), "'" + String(d.close || '').slice(0, 7), String(d.upd || '').slice(0, 10)]);
   });
   replaceTab_('Pipeline_' + yr, pipeHeader_(), data);
   return { ok: true, saved: data.length, keptOtherChannels: kept };
@@ -760,7 +771,9 @@ function saveRenames_(map) {
 
 function saveStageLog_(list) {
   var clean = (Array.isArray(list) ? list : []).filter(function (x) { return x && x.c && x.d; }).slice(-600).map(function (x) {
-    return { d: String(x.d).slice(0, 10), c: String(x.c), ch: String(x.ch || ''), from: String(x.from || ''), to: String(x.to || ''), u: x.u || {} };
+    var o = { d: String(x.d).slice(0, 10), c: String(x.c), ch: String(x.ch || ''), from: String(x.from || ''), to: String(x.to || ''), u: x.u || {} };
+    if (x.type === 'fcst') { o.type = 'fcst'; o.y = String(x.y || ''); o.o = Number(x.o) || 0; o.n = Number(x.n) || 0; }
+    return o;
   });
   var json = JSON.stringify(clean);
   while (json.length > 48000 && clean.length) { clean.shift(); json = JSON.stringify(clean); } // one Sheet cell holds 50,000 characters

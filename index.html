@@ -222,7 +222,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v6.15.4 · 2026-12-17"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.15.5 · 2026-12-17"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -508,6 +508,24 @@ function autoSnapshot(){
 }
 function bpPayload(yr){ return { year:String(yr), versions:(BPV[String(yr)]||[]).map(v=>({v:v.v,date:v.date,note:v.note,active:!!v.active,
   data:Object.fromEntries(Object.entries(v._orig||v.data).map(([seg,o])=>[seg,{mx7:o.mx7.slice(),mxpro:o.mxpro.slice()}]))})) }; }
+/* 2027 Business Plan — EV_FCST_plan_2027_final.xlsx (17 Dec 2026), "Business Plan Summary 2027": 13,291 units.
+   Home = MX7, Commercial = MX Pro. Added once as a new active version (earlier versions stay in the history). */
+const BP2027_FINAL={
+  "Retail":            {mx7:[300,180,240,300,300,295,300,360,360,300,300,276], mxpro:[0,0,0,10,10,10,10,10,10,10,10,10]},
+  "Automotive":        {mx7:[247,318,563,485,570,641,641,561,1110,1027,1025,792], mxpro:[0,0,0,90,90,90,140,140,140,140,140,140]},
+  "Installer/Reseller":{mx7:[15,20,35,30,35,40,40,35,70,65,65,50], mxpro:Array(12).fill(0)},
+  "eCommerce":         {mx7:[6,6,6,8,8,8,8,10,10,10,10,10], mxpro:Array(12).fill(0)} };
+function applyBp2027Final(){
+  try{
+    if(!(ME && can("bp") && !ME.channel)) return;
+    const list=BPV["2027"]||(BPV["2027"]=[]), same=v=>Object.entries(BP2027_FINAL).every(([seg,o])=>["mx7","mxpro"].every(k=>(((v.data||{})[seg]||{})[k]||[]).join()===o[k].join()));
+    if(list.some(same)) return;
+    const maxV=list.length? Math.max(...list.map(x=>x.v)) : 0;
+    list.forEach(x=>x.active=false);
+    list.push({v:maxV+1,date:"2026-12-17",note:"2027 final plan (EV_FCST_plan_2027_final.xlsx · 13,291 units)",active:true,
+      data:Object.fromEntries(Object.entries(BP2027_FINAL).map(([seg,o])=>[seg,{mx7:o.mx7.slice(),mxpro:o.mxpro.slice()}]))});
+    bumpBpv(); saveToSheet("bp",bpPayload("2027"));
+  }catch(e){ console.warn("bp 2027",e); } }
 function applyBpYear(yr,list){
   if(!Array.isArray(list)||!list.length) return false;
   BPV[String(yr)]=list.map(v=>({v:+v.v,date:v.date,note:v.note,active:!!v.active,
@@ -5021,6 +5039,7 @@ async function afterLoad(){
   if(LOAD_STATE==="live") await loadExtras();
   applyPending();
   try{ splitProducts(); }catch(e){ console.warn("split",e); }
+  applyBp2027Final();
   try{ // purge: if a deleted-for-good deal is still in the Sheet, drop it and save once
     PIPE_YEARS.forEach(y=>{ const L=pipeFor(y), had=L.some(d=>PURGE_DEALS.has(pkeyOf(d)))||[...removedFor(y)].some(k=>PURGE_DEALS.has(k));
       if(had){ PIPE_BY_YEAR[String(y)]=L.filter(d=>!PURGE_DEALS.has(pkeyOf(d))); PURGE_DEALS.forEach(k=>removedFor(y).delete(k)); if(ME&&can("pipeline")&&!ME.channel) markUnsaved("pipeline",y); } });

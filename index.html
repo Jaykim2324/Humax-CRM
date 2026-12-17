@@ -121,7 +121,8 @@
   .hlc .hrow .hv2{font-size:16px;font-weight:700}
 
   /* table */
-  .tbl-wrap{overflow:auto;border-radius:10px;border:1px solid var(--line);max-height:calc(100vh - var(--hdrH,120px) - 60px)}
+  .tbl-wrap{overflow-x:auto;overflow-y:hidden;border-radius:10px;border:1px solid var(--line)}
+  .hd-float thead th{box-shadow:0 3px 6px -2px rgba(0,20,45,.25)}
   .tbl-wrap thead th{position:sticky;top:0;z-index:2}
   table{width:100%;border-collapse:collapse;font-size:12.5px}
   thead th{background:var(--indigo);color:#fff;text-align:right;padding:9px 11px;font-weight:600;font-size:11.5px;white-space:nowrap}
@@ -181,7 +182,7 @@
   .stk-btn{border:none;border-radius:7px;padding:5px 10px;font-weight:600;font-size:12px;cursor:pointer;background:var(--azure);color:#fff;margin-left:4px}
   .stk-btn.sec{background:var(--surface-2);color:var(--ink);border:1px solid var(--line-strong)}
   .stk-paste{width:100%;min-height:80px;border:1px solid var(--line-strong);border-radius:8px;padding:8px;background:var(--surface);color:var(--ink);font:12px ui-monospace,Menlo,monospace}
-  .stk-scroll{overflow:auto;max-height:calc(100vh - var(--hdrH,120px) - 60px)}
+  .stk-scroll{overflow-x:auto;overflow-y:hidden}
   .stk-scroll thead th{position:sticky;z-index:3} .stk-scroll thead tr:first-child th{top:0} .stk-scroll thead tr:nth-child(2) th{top:24px}
   td.bt-fcc{color:var(--azure)}
   .stk-legend{display:flex;gap:16px;flex-wrap:wrap;align-items:center;font-size:12.5px;color:var(--muted);margin-top:6px}
@@ -211,6 +212,29 @@
 .cust-link{color:inherit;cursor:pointer;text-decoration:underline;text-decoration-color:color-mix(in srgb,currentColor 25%,transparent);text-underline-offset:3px}
 .cust-link:hover,.cust-link:focus-visible{color:var(--azure);text-decoration-color:var(--azure);outline:none}
 </style>
+<script>
+// Table headers follow the page scroll (tables no longer scroll on their own vertically)
+(function(){
+  var raf=0;
+  function run(){ raf=0;
+    var hdr=parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--hdrH"))||0, top=hdr;
+    document.querySelectorAll(".toolbar").forEach(function(t){ var r=t.getBoundingClientRect(); if(r.height&&Math.abs(r.top-hdr)<2) top=Math.max(top,r.bottom); });
+    document.querySelectorAll(".tbl-wrap,.stk-scroll").forEach(function(w){
+      if(w.closest('[role="dialog"]')) return;
+      var th=w.querySelector("thead"); if(!th) return;
+      var r=w.getBoundingClientRect(), hh=th.getBoundingClientRect().height;
+      var d=Math.round(Math.max(0,Math.min(top-r.top, r.height-hh-40)));
+      if(w.__d===d && w.__n===th.childElementCount) return; w.__d=d; w.__n=th.childElementCount;
+      var v=d>0?"translateY("+d+"px)":"";
+      th.querySelectorAll("th").forEach(function(x){ x.style.transform=v; });
+      w.classList.toggle("hd-float",d>0);
+    });
+  }
+  function q(){ if(!raf) raf=requestAnimationFrame(run); }
+  window.addEventListener("scroll",q,{passive:true,capture:true}); window.addEventListener("resize",q);
+  document.addEventListener("DOMContentLoaded",function(){ new MutationObserver(q).observe(document.body,{childList:true,subtree:true}); q(); });
+})();
+</script>
 
 <div id="root"></div>
 
@@ -222,7 +246,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v6.16.7 · 2026-12-17"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.17.0 · 2026-12-17"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -1747,6 +1771,9 @@ function WeeklyEntry({user,year}){
 
   // Branch customers: a branch row shows when it has units this month (either product) or was picked below
   const [shownBr,setShownBr]=useState({}); // "c||ch" → [branch]
+  const OPEN_KEY="hx_wk_open"; // branch customers opened (kept in this browser); closed by default
+  const [openC,setOpenC]=useState(()=>{ try{ return JSON.parse(localStorage.getItem(OPEN_KEY)||"[]"); }catch(e){ return []; } });
+  const setOpen=(k,on)=>{ const L=openC.filter(x=>x!==k).concat(on?[k]:[]); setOpenC(L); try{ localStorage.setItem(OPEN_KEY,JSON.stringify(L)); }catch(e){} };
   const brHasMonth=(r,b)=>weeks.some(w=>weeklyUnits(year,r.c,r.ch,"mx7",w.we,b)||weeklyUnits(year,r.c,r.ch,"mxpro",w.we,b));
   const branchRows=(r)=>{
     const k=rk(r), list=branchesFor(r.c,r.ch).filter(b=>brHasMonth(r,b)||(shownBr[k]||[]).indexOf(b)>=0);
@@ -1762,7 +1789,7 @@ function WeeklyEntry({user,year}){
       else { (BRANCH_ADDED[k]=BRANCH_ADDED[k]||[]).push(raw); val=raw; }
     }
     if(!val) return;
-    setShownBr(x=>({...x,[k]:(x[k]||[]).concat([val])}));
+    setShownBr(x=>({...x,[k]:(x[k]||[]).concat([val])})); if(!openC.includes(k)) setOpen(k,true);
   };
   const hideBranch=(r,b)=>{
     if(brHasMonth(r,b)){ alert((b||"(no branch)")+" has actuals in "+MONTHS[emonth]+". Clear those numbers (MX7 and MX Pro) first."); return; }
@@ -1850,12 +1877,16 @@ function WeeklyEntry({user,year}){
               weeks.map((w,k)=>h("td",{key:k,style:{padding:"3px 4px",textAlign:"center"}}, cellIn(w,""))),
               h("td",{className:"tnum",style:{textAlign:"right",fontWeight:700}}, rowTot||"–"));
             // branch customer: total row (read-only) + one input row per branch + branch picker
-            const brs=branchRows(r), others=branchesFor(r.c,r.ch).filter(b=>brs.indexOf(b)<0);
+            const brs=branchRows(r), others=branchesFor(r.c,r.ch).filter(b=>brs.indexOf(b)<0), isOpen=openC.includes(rk(r));
             return h(React.Fragment,{key:ri},
               h("tr",{className:"grp"},
                 h("td",{style:{...stick,background:"var(--surface-2)",fontWeight:700}},
                   h("div",{style:{display:"flex",alignItems:"center",gap:10}},
-                    xBtn(()=>removeRow(r),"Remove "+r.c+" from this list"), r.c,
+                    xBtn(()=>removeRow(r),"Remove "+r.c+" from this list"),
+                    h("button",{onClick:()=>setOpen(rk(r),!isOpen),"aria-expanded":isOpen,title:isOpen?"Hide branches":"Show branches",
+                        style:{border:"none",background:"none",padding:0,font:"inherit",fontWeight:700,color:"var(--ink)",cursor:"pointer",display:"flex",alignItems:"center",gap:6}},
+                      h("span",{style:{display:"inline-block",width:10,color:"var(--muted)",transform:isOpen?"rotate(90deg)":"none",transition:"transform .15s"}},"▸"), r.c,
+                      h("span",{style:{fontWeight:500,fontSize:11.5,color:"var(--muted)"}}, (()=>{ const n=branchesFor(r.c,r.ch).length; return n+" branch"+(n===1?"":"es")+(brs.length?" · "+brs.length+" with entries":""); })())),
                     h("select",{value:"","aria-label":"Add a "+r.c+" branch",title:"Add a branch",onChange:e=>{ addBranch(r,e.target.value); e.target.value=""; },
                         style:{marginLeft:"auto",fontSize:11.5,padding:"2px 6px",fontWeight:500,width:110}},
                       h("option",{value:""},"+ Branch"),
@@ -1864,7 +1895,7 @@ function WeeklyEntry({user,year}){
                 h("td",{style:{fontSize:11,color:"var(--muted)",whiteSpace:"nowrap"}}, r.ch),
                 weeks.map((w,k)=>h("td",{key:k,className:"tnum",style:{textAlign:"center",fontWeight:700}}, weeklyUnits(year,r.c,r.ch,pkey,w.we)||"–")),
                 h("td",{className:"tnum",style:{textAlign:"right",fontWeight:700}}, rowTot||"–")),
-              brs.map(b=>{ const bt=weeks.reduce((a,w)=>a+weeklyUnits(year,r.c,r.ch,pkey,w.we,b),0);
+              (isOpen?brs:[]).map(b=>{ const bt=weeks.reduce((a,w)=>a+weeklyUnits(year,r.c,r.ch,pkey,w.we,b),0);
                 return h("tr",{key:"b"+b},
                   h("td",{style:{...stick,paddingLeft:28}}, xBtn(()=>hideBranch(r,b),"Hide "+(b||"no branch")), b||h("i",{style:{color:"var(--muted)"}},"(branch not set)")),
                   h("td",null,""),
@@ -2151,8 +2182,8 @@ function BranchTable({user,year}){
       h("div",null,
         h("h3",{style:{margin:0}},(withFc?"Actual + FCST":"Actual")+" by customer / branch (units) — "+year),
         h("div",{className:"csub",style:{margin:0}}, withFc
-          ? "Past months = Actual · "+(fcFrom<12?MONTHS[fcFrom].slice(0,3)+" on = FCST (in teal; includes what is already sold)":"")+" · branches show Actual only · click a customer to fold its branches"
-          : list.length+" customers · "+nBr+" branches with sales · from weekly actuals · click a customer to fold its branches")),
+          ? "Past months = Actual · "+(fcFrom<12?MONTHS[fcFrom].slice(0,3)+" on = FCST (in teal; includes what is already sold)":"")+" · branches show Actual only · click a customer to show its branches"
+          : list.length+" customers · "+nBr+" branches with sales · from weekly actuals · click a customer to show its branches")),
       h("div",{style:{marginLeft:"auto",display:"flex",gap:10,alignItems:"center",flexWrap:"wrap"}},
         role!=="rep"? h("select",{value:seg,onChange:e=>setSeg(e.target.value),"aria-label":"Segment"},
           h("option",{value:"all"},"All segments"), CHANNELS.map(c=>h("option",{key:c,value:c},c))):null,
@@ -2167,9 +2198,9 @@ function BranchTable({user,year}){
           h("th",{style:{textAlign:"right"}},"Total"))),
         h("tbody",null,
           list.length? list.map(g=>{
-            const k=g.c+"||"+g.ch, brs=Object.entries(g.br).sort((a,b)=>tot(b[1])-tot(a[1])||a[0].localeCompare(b[0])), open=!closed[k];
+            const k=g.c+"||"+g.ch, brs=Object.entries(g.br).sort((a,b)=>tot(b[1])-tot(a[1])||a[0].localeCompare(b[0])), open=!!closed[k]; // folded by default
             return h(React.Fragment,{key:k},
-              h("tr",{className:"grp",style:{cursor:brs.length?"pointer":"default"},onClick:()=>brs.length&&setClosed(x=>({...x,[k]:open}))},
+              h("tr",{className:"grp",style:{cursor:brs.length?"pointer":"default"},onClick:()=>brs.length&&setClosed(x=>({...x,[k]:!open}))},
                 h("td",{style:{fontWeight:700}}, brs.length?(open?"▾ ":"▸ "):"", g.c, h("span",{style:{fontWeight:400,fontSize:11,color:"var(--muted)",marginLeft:6}},g.ch)),
                 h("td",{style:{fontSize:11,color:"var(--muted)",textAlign:"left"}}, brs.length? brs.length+" branch"+(brs.length>1?"es":"") : ""),
                 cells(g.v,true,withFc)),

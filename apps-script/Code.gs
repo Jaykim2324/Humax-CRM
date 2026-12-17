@@ -1,5 +1,8 @@
 /**
- * Code.gs — Humax Sales Hub · complete Apps Script backend (v6.4.8 — deal activity log)
+ * Code.gs — Humax Sales Hub · complete Apps Script backend (v6.4.9 — weekly delete reaches every copy)
+ *
+ * NEW in v6.4.9 — Sales_Weekly: a cleared cell deletes every copy of that week's row, also a duplicate or a copy saved
+ *   under an older segment; an update keeps one row and removes the duplicates.
  *
  * NEW in v6.4.8 — the stage log also keeps Activities logged on a deal (type "act", text, by); the latest one is
  *   the deal's "Next step" column. Expected close and Updated as in v6.4.7.
@@ -518,21 +521,29 @@ function readExtras_() {
 function saveWeekly_(rows) {
   var sh = tab_('Sales_Weekly', WEEKLY_HDR);
   if (sh.getRange(1, 8).getValue() === '') sh.getRange(1, 8).setValue('branch').setFontWeight('bold'); // older tab: add the column
-  var now = new Date(), key = function (y, c, ch, b, p, we) { return [y, c, ch, b, p, we].join('|'); };
+  // A week's row is found by year · customer · branch · product · week ending. The segment is not part of the match:
+  // the app shows old-segment rows under the customer's current segment, so a delete or update must reach them too.
+  // Every copy is handled (duplicates are removed), so a cleared cell can never come back from a second copy.
+  var now = new Date(), norm = function (v) { return String(v == null ? '' : v).trim(); };
+  var key = function (y, c, b, p, we) { return [norm(y).replace(/\.0$/, ''), norm(c), norm(b), norm(p || 'mx7').toLowerCase(), we].join('|'); };
   var last = sh.getLastRow(), idx = {};
   var cur = last > 1 ? sh.getRange(2, 1, last - 1, 8).getValues() : [];
-  cur.forEach(function (r, i) { idx[key(String(r[0]), r[1], r[2], String(r[7] || ''), r[3], ymd_(r[4]))] = i; });
-  var del = [], add = [], upd = 0;
+  cur.forEach(function (r, i) { var k = key(r[0], r[1], r[7], r[3], ymd_(r[4])); (idx[k] = idx[k] || []).push(i); });
+  var del = [], add = [], upd = 0, seen = {};
   rows.forEach(function (r) {
-    var we = ymd_(r.we), yr = String(r.year || we.slice(0, 4)), b = String(r.b || '');
-    var k = key(yr, r.c, r.ch, b, r.product || 'mx7', we), u = Number(r.units) || 0;
-    if (idx[k] === -1) return; // same row twice in one request: the first one wins
-    if (idx[k] !== undefined) {
-      if (u) { if (Number(cur[idx[k]][5]) !== u) { sh.getRange(idx[k] + 2, 6, 1, 2).setValues([[u, now]]); upd++; } }
-      else del.push(idx[k] + 2);
-    } else if (u) { add.push([yr, r.c, r.ch, r.product || 'mx7', we, u, now, b]); idx[k] = -1; }
+    var we = ymd_(r.we), yr = String(r.year || we.slice(0, 4)), b = norm(r.b);
+    var k = key(yr, r.c, b, r.product || 'mx7', we), u = Number(r.units) || 0;
+    if (seen[k]) return; seen[k] = 1; // same row twice in one request: the first one wins
+    var hits = idx[k] || [];
+    if (u) {
+      if (hits.length) {
+        var first = hits[0], row = cur[first];
+        if (Number(row[5]) !== u || norm(row[2]) !== norm(r.ch)) { sh.getRange(first + 2, 3, 1, 1).setValue(r.ch); sh.getRange(first + 2, 6, 1, 2).setValues([[u, now]]); upd++; }
+        hits.slice(1).forEach(function (i) { del.push(i + 2); });
+      } else add.push([yr, r.c, r.ch, r.product || 'mx7', we, u, now, b]);
+    } else hits.forEach(function (i) { del.push(i + 2); });
   });
-  del.sort(function (a, b) { return b - a; }).forEach(function (rn) { sh.deleteRow(rn); });
+  del.sort(function (a, b) { return b - a; }).filter(function (v, i, a) { return a.indexOf(v) === i; }).forEach(function (rn) { sh.deleteRow(rn); });
   if (add.length) {
     var start = sh.getLastRow() + 1;
     sh.getRange(start, 5, add.length, 1).setNumberFormat('@'); // keep week_ending as yyyy-mm-dd text

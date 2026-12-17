@@ -222,7 +222,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v6.15.3 · 2026-12-17"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.15.4 · 2026-12-17"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -2899,34 +2899,40 @@ function PerfTab({user,year:yearProp}){
     h("div",{className:"card",style:{marginBottom:14}},
       h("div",{style:{display:"flex",justifyContent:"space-between",flexWrap:"wrap",gap:8,marginBottom:12}},
         h("div",null,h("h3",null,"Monthly trend — "+chLabel),
-          h("div",{className:"csub",style:{margin:0}},"Bars: BP / FCST / Actual ("+(unit==="value"?"£":"units")+") · Line: vs BP % achievement · "+prod)),
+          h("div",{className:"csub",style:{margin:0}},"Bars: BP / FCST / Actual ("+(unit==="value"?"£":"units")+") · % above the bars and line: Actual + FCST vs BP · "+prod)),
         h("div",{className:"legend"},
           h("span",null,h("i",{style:{background:"var(--blue-pale)"}}),"BP"),
           h("span",null,h("i",{style:{background:"var(--blue)"}}),"FCST"),
           h("span",null,h("i",{style:{background:"var(--sun)"}}),"Actual"),
           h("span",null,h("i",{style:{background:"var(--azure)",borderRadius:"50%",width:9,height:9}}),"vs BP %"))),
       (function(){ const vv=(arr,i)=> unit==="value"? arr[i]*price : arr[i];
-        const mx=Math.max(1,...MONTHS.map((_,i)=>Math.max(vv(S.bp,i),vv(S.fc,i),vv(S.ac,i))));
-        const W=760,H=240,padL=8,padR=8,padT=14,padB=26, iw=(W-padL-padR)/12, bw=iw*0.2;
+        const mx=Math.max(1,...MONTHS.map((_,i)=>Math.max(vv(S.bp,i),vv(S.fc,i),vv(S.ac,i))))*1.12; // headroom for the % labels
+        const W=760,H=240,padL=8,padR=8,padT=16,padB=26, iw=(W-padL-padR)/12, bw=iw*0.2;
         const yB=v=> padT+(H-padT-padB)*(1-v/mx);
         const achMax=160;
         const yA=p=> padT+(H-padT-padB)*(1-Math.min(p,achMax)/achMax);
-        const linePts=MONTHS.map((_,i)=> i>LM?null:[padL+iw*i+iw/2, yA(pct(S.ac[i],S.bp[i]))]).filter(Boolean);
+        // achievement = Actual + FCST ÷ BP (past months Actual; this month on the FCST, or Actual if already higher)
+        const fcFromP= +year<CUR_YEAR?12 : +year>CUR_YEAR?0 : CUR_MONTH;
+        const AF=MONTHS.map((_,i)=> i<fcFromP? S.ac[i] : Math.max(S.ac[i]||0,S.fc[i]||0));
+        const achv=i=> S.bp[i]? pct(AF[i],S.bp[i]) : null;
+        const linePts=MONTHS.map((_,i)=> achv(i)==null?null:[padL+iw*i+iw/2, yA(achv(i)),i]).filter(Boolean);
         const path=linePts.map((p,k)=>(k?"L":"M")+p[0].toFixed(1)+" "+p[1].toFixed(1)).join(" ");
         const bar=(i,arr,cls,off,name,rarr)=> h("rect",{x:padL+iw*i+iw/2-bw*1.5+off*bw, y:yB(vv(arr,i)), width:bw, height:Math.max(0,yB(0)-yB(vv(arr,i))), fill:cls, rx:1.5,
           "data-tip":MONTHS[i].slice(0,3)+" "+year+" · "+name+"\n"+Math.round(arr[i]).toLocaleString()+" units · "+gbpK(rarr[i]||0)});
         return h("svg",{viewBox:"0 0 "+W+" "+H,width:"100%",style:{display:"block"},preserveAspectRatio:"none"},
           h("line",{x1:padL,x2:W-padR,y1:yA(100),y2:yA(100),stroke:"var(--line-strong)",strokeDasharray:"4 4",strokeWidth:1}),
-          h("text",{x:W-padR,y:yA(100)-3,"textAnchor":"end",fontSize:9,fill:"var(--muted)"},"100% BP"),
+          h("text",{x:padL+2,y:yA(100)-3,"textAnchor":"start",fontSize:9,fill:"var(--muted)"},"100% BP"),
           MONTHS.map((mm,i)=>h("g",{key:i},
             h("rect",{x:padL+iw*i,y:padT,width:iw,height:H-padT-padB,fill:"transparent",
               "data-tip":MONTHS[i].slice(0,3)+" "+year+"\nBP "+Math.round(S.bp[i]).toLocaleString()+" · FCST "+Math.round(S.fc[i]).toLocaleString()+" · Actual "+Math.round(S.ac[i]).toLocaleString()+(S.bp[i]?" · "+pct(S.ac[i],S.bp[i])+"% of BP":"")}),
             (isMonth&&i===m)? h("rect",{x:padL+iw*i,y:padT,width:iw,height:H-padT-padB,fill:"var(--azure)",opacity:.08,pointerEvents:"none"}):null,
             bar(i,S.bp,"var(--blue-pale)",0,"BP",SR.bp), bar(i,S.fc,"var(--blue)",1,"FCST",SR.fc), bar(i,S.ac,"var(--sun)",2,"Actual",SR.ac),
+            achv(i)==null? null : h("text",{x:padL+iw*i+iw/2,y:Math.max(padT+9,yB(Math.max(vv(S.bp,i),vv(S.fc,i),vv(S.ac,i)))-5),"textAnchor":"middle",fontSize:10.5,fontWeight:700,
+              fill:achv(i)>=100?"var(--good)":achv(i)>=80?"var(--warn)":"var(--bad)",stroke:"var(--surface)",strokeWidth:3,paintOrder:"stroke",pointerEvents:"none"}, achv(i)+"%"),
             h("text",{x:padL+iw*i+iw/2,y:H-padB+14,"textAnchor":"middle",fontSize:9.5,
               fill:(isMonth&&i===m)?"var(--azure)":"var(--muted)",fontWeight:(isMonth&&i===m)?700:400}, mm))),
           h("path",{d:path,fill:"none",stroke:"var(--azure)",strokeWidth:2,pointerEvents:"none"}),
-          linePts.map((p,k)=>h("circle",{key:k,cx:p[0],cy:p[1],r:3,fill:"var(--azure)","data-tip":MONTHS[k].slice(0,3)+" "+year+" · "+pct(S.ac[k],S.bp[k])+"% of BP"})));
+          linePts.map((p,k)=>h("circle",{key:k,cx:p[0],cy:p[1],r:3,fill:"var(--azure)","data-tip":MONTHS[p[2]].slice(0,3)+" "+year+" · Actual + FCST "+achv(p[2])+"% of BP"})));
       })()
     ),
 

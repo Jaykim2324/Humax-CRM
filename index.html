@@ -222,7 +222,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v6.16.0 · 2026-12-17"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.16.1 · 2026-12-17"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -1423,46 +1423,42 @@ function SalesSummary({year,setYear,user}){
       // EV monthly chart
       h("div",{className:"card"},
         h("div",{style:{display:"flex",justifyContent:"space-between",flexWrap:"wrap",gap:8,marginBottom:12}},
-          h("div",null,h("h3",null,"EV Monthly — BP vs "+D.fcLabel+" vs "+acName),h("div",{className:"csub",style:{margin:0}},"units · "+year+" · % at the top = Actual + FCST vs BP")),
+          h("div",null,h("h3",null,"EV Monthly — BP vs "+D.fcLabel+" vs "+acName),h("div",{className:"csub",style:{margin:0}},"Bars: BP / "+D.fcLabel+" / Actual (units) · % above the bars and line: Actual + FCST vs BP · "+year)),
           h("div",{className:"legend"},
             h("span",null,h("i",{style:{background:"var(--blue-pale)"}}),"BP"),
             h("span",null,h("i",{style:{background:"var(--blue)"}}),D.fcLabel),
             h("span",null,h("i",{style:{background:"var(--sun)"}}),acName),
-            h("span",null,h("i",{style:{background:"var(--indigo)",width:14,height:3,borderRadius:2}}),"Actual trend"))),
-        // single SVG: BP/DM/Actual bars + Actual trend line (exact alignment)
+            h("span",null,h("i",{style:{background:"var(--azure)",borderRadius:"50%",width:9,height:9}}),"vs BP %"))),
+        // same chart as Performance: BP / FCST / Actual bars, Actual + FCST vs BP % above each month and as a line
         (function(){
-          const W=760,H=230,padL=10,padR=10,padT=22,padB=24;
-          const iw=(W-padL-padR)/12, bw=iw*0.22, plotH=H-padT-padB;
-          const yB=v=> padT+plotH*(1-v/tMax);
+          const W=760,H=240,padL=8,padR=8,padT=16,padB=26;
+          const iw=(W-padL-padR)/12, bw=iw*0.2, plotH=H-padT-padB;
+          const mx=Math.max(1,...MONTHS.map((_,i)=>Math.max(bp[i]||0,fcst[i]||0,ac[i]||0)))*1.12;
+          const yB=v=> padT+plotH*(1-v/mx);
+          const achMax=160, yA=p=> padT+plotH*(1-Math.min(p,achMax)/achMax);
           const cx=i=> padL+iw*i+iw/2;
           const R={bp:D.bpR,fc:D.fcR,ac:D.acR};
-          const tipOf=(i,name,v,k)=> MONTHS[i].slice(0,3)+" "+year+" · "+name+"\n"+Math.round(v).toLocaleString()+" units · "+gbpK((R[k]||[])[i]||0);
-          const bar=(i,v,cls,off,name,k)=> h("rect",{x:padL+iw*i+iw/2-bw*1.5+off*bw, y:yB(v), width:bw, height:Math.max(0,yB(0)-yB(v)), fill:cls, rx:1.5,
-            "data-tip":tipOf(i,name,v,k), style:{cursor:"default"}});
-          const lastAc = ac.reduce((last,v,i)=> v>0?i:last, -1);
-          const pts=[]; for(let i=0;i<=lastAc;i++) pts.push([cx(i),yB(ac[i])]);
+          const fcFromP= +year<CUR_YEAR?12 : +year>CUR_YEAR?0 : CUR_MONTH;
+          const AF=MONTHS.map((_,i)=> i<fcFromP? (ac[i]||0) : Math.max(ac[i]||0,fcst[i]||0));
+          const achv=i=> bp[i]? Math.round(AF[i]/bp[i]*100) : null;
+          const pts=MONTHS.map((_,i)=> achv(i)==null?null:[cx(i),yA(achv(i)),i]).filter(Boolean);
           const path=pts.map((p,k)=>(k?"L":"M")+p[0].toFixed(1)+" "+p[1].toFixed(1)).join(" ");
+          const col=p=> p>=100?"var(--good)":p>=80?"var(--warn)":"var(--bad)";
+          const bar=(i,v,cls,off,name,k)=> h("rect",{x:cx(i)-bw*1.5+off*bw, y:yB(v), width:bw, height:Math.max(0,yB(0)-yB(v)), fill:cls, rx:1.5,
+            "data-tip":MONTHS[i].slice(0,3)+" "+year+" · "+name+"\n"+Math.round(v).toLocaleString()+" units · "+gbpK((R[k]||[])[i]||0)});
           return h("svg",{viewBox:"0 0 "+W+" "+H,width:"100%",style:{display:"block"},preserveAspectRatio:"none"},
+            h("line",{x1:padL,x2:W-padR,y1:yA(100),y2:yA(100),stroke:"var(--line-strong)",strokeDasharray:"4 4",strokeWidth:1}),
+            h("text",{x:padL+2,y:yA(100)-3,textAnchor:"start",fontSize:9,fill:"var(--muted)"},"100% BP"),
             MONTHS.map((mm,i)=>h("g",{key:i},
-              // whole month column: summary on hover (a bar's own tip wins when the pointer is on it)
               h("rect",{x:padL+iw*i,y:padT,width:iw,height:plotH,fill:"transparent",
-                "data-tip":MONTHS[i].slice(0,3)+" "+year+"\nBP "+Math.round(bp[i]).toLocaleString()+" · "+D.fcLabel+" "+Math.round(fcst[i]).toLocaleString()+" · Actual "+Math.round(ac[i]).toLocaleString()}),
-              i===m? h("rect",{x:padL+iw*i,y:padT,width:iw,height:plotH,fill:"var(--azure)",opacity:.06,pointerEvents:"none"}):null,
+                "data-tip":MONTHS[i].slice(0,3)+" "+year+"\nBP "+Math.round(bp[i]).toLocaleString()+" · "+D.fcLabel+" "+Math.round(fcst[i]).toLocaleString()+" · Actual "+Math.round(ac[i]).toLocaleString()+(achv(i)!=null?" · Actual + FCST "+achv(i)+"% of BP":"")}),
+              i===m? h("rect",{x:padL+iw*i,y:padT,width:iw,height:plotH,fill:"var(--azure)",opacity:.08,pointerEvents:"none"}):null,
               bar(i,bp[i],"var(--blue-pale)",0,"BP","bp"), bar(i,fcst[i],"var(--blue)",1,D.fcLabel,"fc"), bar(i,ac[i],"var(--sun)",2,"Actual","ac"),
-              h("text",{x:cx(i),y:H-padB+14,textAnchor:"middle",fontSize:9.5,
-                fill:i===m?"var(--azure)":"var(--muted)",fontWeight:i===m?700:400}, mm))),
-            // Actual trend line + dots
-            path? h("path",{d:path,fill:"none",stroke:"var(--indigo)",strokeWidth:2.5,strokeLinejoin:"round",strokeLinecap:"round",pointerEvents:"none"}):null,
-            pts.map((p,k)=>h("circle",{key:k,cx:p[0],cy:p[1],r:3.5,fill:"var(--surface)",stroke:"var(--indigo)",strokeWidth:2,
-              "data-tip":MONTHS[k].slice(0,3)+" "+year+" · Actual\n"+Math.round(ac[k]).toLocaleString()+" units · "+gbpK(D.acR[k]||0)})),
-            // achievement per month: Actual + FCST ÷ BP (past months Actual; from this month the FCST, or Actual if higher)
-            MONTHS.map((_,i)=>{ const fcFromP= +year<CUR_YEAR?12 : +year>CUR_YEAR?0 : CUR_MONTH;
-              const af= i<fcFromP? ac[i] : Math.max(ac[i]||0,fcst[i]||0); if(!bp[i]) return null; const p=Math.round(af/bp[i]*100);
-              return h("text",{key:"p"+i,x:cx(i),y:padT-8,textAnchor:"middle",fontSize:10.5,fontWeight:700,fill:p>=100?"var(--good)":p>=80?"var(--warn)":"var(--bad)",
-                pointerEvents:"none"},p+"%"); }),
-            // Actual values: last layer, with a halo, so the FCST / BP bars never hide them
-            MONTHS.map((_,i)=> ac[i]? h("text",{key:"v"+i,x:cx(i),y:Math.max(padT+8,yB(ac[i])-8),textAnchor:"middle",fontSize:10,fontWeight:700,fill:"var(--ink)",
-              stroke:"var(--surface)",strokeWidth:3,paintOrder:"stroke",strokeLinejoin:"round",pointerEvents:"none"}, Math.round(ac[i]).toLocaleString()):null));
+              achv(i)==null? null : h("text",{x:cx(i),y:Math.max(padT+9,yB(Math.max(bp[i]||0,fcst[i]||0,ac[i]||0))-5),textAnchor:"middle",fontSize:10.5,fontWeight:700,
+                fill:col(achv(i)),stroke:"var(--surface)",strokeWidth:3,paintOrder:"stroke",pointerEvents:"none"}, achv(i)+"%"),
+              h("text",{x:cx(i),y:H-padB+14,textAnchor:"middle",fontSize:9.5,fill:i===m?"var(--azure)":"var(--muted)",fontWeight:i===m?700:400}, mm))),
+            path? h("path",{d:path,fill:"none",stroke:"var(--azure)",strokeWidth:2,pointerEvents:"none"}):null,
+            pts.map((p,k)=>h("circle",{key:k,cx:p[0],cy:p[1],r:3,fill:"var(--azure)","data-tip":MONTHS[p[2]].slice(0,3)+" "+year+" · Actual + FCST "+achv(p[2])+"% of BP"})));
         })()
       )
     )
@@ -3866,11 +3862,14 @@ function Placeholder({icon,name,desc}){
 /* ============================== INSIGHT ==============================
    Diagnosis, not data: where the year lands, where the gap is, whether the forecast and the pipeline
    can be trusted. Built from the same models as the Dashboard (dashModel) so the numbers agree. */
-function InsightTab({user}){
+function InsightTab({user,year:pYear,setYear:pSetYear}){
   usePipe(); useBpv(); useWeekly();
   const role=user.role, channel=user.channel;
   const years=[...new Set(PIPE_YEARS.concat(BP_YEARS))].sort();
-  const [yr,setYr]=useState(years.indexOf(CUR_YEAR)>=0 ? CUR_YEAR : years[0]); // current year by default
+  const [yr0,setYr0]=useState(years.indexOf(CUR_YEAR)>=0 ? CUR_YEAR : years[0]); // current year by default
+  // one year for the whole Insight page: follows the year picked at the top when it is given
+  const yr = (pYear!=null && years.indexOf(+pYear)>=0)? +pYear : yr0;
+  const setYr = y=>{ setYr0(y); if(pSetYear) pSetYear(y); };
   const lastAct = yr<CUR_YEAR ? 11 : yr===CUR_YEAR ? CUR_MONTH : -1;      // last month that can hold actuals
   const defAsOf = yr<CUR_YEAR ? 11 : yr===CUR_YEAR ? Math.max(0,CUR_MONTH-1) : -1; // last complete month
   const [asOf,setAsOf]=useState(defAsOf);
@@ -4778,7 +4777,7 @@ function App(){
     : tab==="stock" ? h(StockTab,{user})
     : tab==="price"||tab==="profit" ? h(ProfitCenter,{user})
     : tab==="perf" ? h(PerfTab,{user,year})
-    : tab==="insight" ? h("div",null, h(SalesSummary,{year,setYear,user}), h("div",{style:{height:22}}), h(InsightTab,{user}))
+    : tab==="insight" ? h("div",null, h(SalesSummary,{year,setYear,user}), h("div",{style:{height:22}}), h(InsightTab,{user,year,setYear}))
     : tab==="access" && user.manager ? h(AccessTab,{user})
     : h(SettingsTab,{user});
 

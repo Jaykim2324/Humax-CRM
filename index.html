@@ -222,7 +222,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v6.15.7 · 2026-12-17"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.16.0 · 2026-12-17"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -510,6 +510,9 @@ function bpPayload(yr){ return { year:String(yr), versions:(BPV[String(yr)]||[])
   data:Object.fromEntries(Object.entries(v._orig||v.data).map(([seg,o])=>[seg,{mx7:o.mx7.slice(),mxpro:o.mxpro.slice()}]))})) }; }
 /* 2027 Business Plan — EV_FCST_plan_2027_final.xlsx (17 Dec 2026), "Business Plan Summary 2027": 13,291 units.
    Home = MX7, Commercial = MX Pro. Added once as a new active version (earlier versions stay in the history). */
+/* 2027 BP by customer — EV_FCST_plan_2027_final.xlsx, sheet "Business Plan by seg" (2027 Jan–Dec, 13,291 units).
+   Each line uses the Hub name; deals = the Pipeline deals whose FCST is compared with it (matched by product). */
+const BP_CUST_2027=[{"c":"Retail (Stearn + Yesss + CEF + Kelvelec)","ch":"Retail","prod":"mx7","deals":["Stearn","Yesss Electric","CEF","Kelvelec"],"m":[300,180,240,300,300,295,300,360,360,300,300,276],"src":["Stearn (super-distributor)"]},{"c":"eCommerce and Retailer","ch":"eCommerce","prod":"mx7","deals":["eCommerce and Retailer"],"m":[6,6,6,8,8,8,8,10,10,10,10,10],"src":["Argos / eCommerce"]},{"c":"Motability","ch":"Automotive","prod":"mx7","deals":["Motability"],"m":[45,60,105,90,105,120,120,105,210,195,195,150],"src":["Motability (RFP)"]},{"c":"Ascent - Novuna","ch":"Automotive","prod":"mx7","deals":[],"m":[3,4,7,6,7,8,8,7,14,13,13,10],"src":["Novuna(Ascent)"]},{"c":"Northgate","ch":"Automotive","prod":"mx7","deals":["Northgate"],"m":[15,20,35,30,35,40,40,35,70,65,65,50],"src":["Northgate (RFI)"]},{"c":"NZHC - Electric Car Scheme","ch":"Automotive","prod":"mx7","deals":["NZHC - Electric Car Scheme"],"m":[11,14,25,21,25,28,28,24,49,45,45,35],"src":["Electric Car Scheme","NZHC - Electric Car Scheme"]},{"c":"Algeco","ch":"Automotive","prod":"mx7","deals":[],"m":[2,2,3,3,4,4,4,3,7,7,6,5],"src":["Algeco"]},{"c":"Serco - Novuna","ch":"Automotive","prod":"mx7","deals":[],"m":[8,10,18,15,18,20,20,17,35,32,32,25],"src":["Serco - Novuna"]},{"c":"Fleet Operations - Fleet","ch":"Automotive","prod":"mx7","deals":["Fleet Operations - Fleet"],"m":[8,10,18,15,18,20,20,17,35,32,32,25],"src":["Fleet Operations - Fleet"]},{"c":"Fleet Operations - Sal Sac","ch":"Automotive","prod":"mx7","deals":["Fleet Operations - Sal Sac"],"m":[8,10,18,15,18,20,20,17,35,32,32,25],"src":["Fleet Operations - Salary Sac"]},{"c":"Octopus Fleet","ch":"Automotive","prod":"mx7","deals":["Octopus Fleet"],"m":[8,10,18,15,18,20,20,17,35,32,32,25],"src":["Octopus Fleet/Electroverse"]},{"c":"Axle Energy","ch":"Automotive","prod":"mx7","deals":[],"m":[8,10,18,15,18,20,20,17,35,32,32,25],"src":["Axle Energy"]},{"c":"Powerverse","ch":"Automotive","prod":"mx7","deals":["Powerverse"],"m":[8,10,18,15,18,20,20,17,35,32,32,25],"src":["Powerverse"]},{"c":"Allstar","ch":"Automotive","prod":"mx7","deals":["Allstar"],"m":[5,6,11,9,11,12,12,10,21,19,19,15],"src":["Allstar/Referral"]},{"c":"Toyota (OCS + ETC · Fleet · OCS other)","ch":"Automotive","prod":"mx7","deals":["Toyota (OCS + ETC)","Toyota - Fleet","OCS other"],"m":[8,10,18,15,18,20,20,17,35,32,32,25],"src":["Toyota GB"]},{"c":"BYD (Harmony)","ch":"Automotive","prod":"mx7","deals":["BYD (Harmony)"],"m":[11,14,24,21,25,28,28,24,49,46,45,35],"src":["BYD (Harmony)"]},{"c":"Volkswagen Group","ch":"Automotive","prod":"mx7","deals":["Volkswagen Group"],"m":[45,60,105,90,105,120,120,105,210,195,195,150],"src":["VW GB"]},{"c":"Maxus","ch":"Automotive","prod":"mx7","deals":[],"m":[15,20,35,30,35,40,40,35,70,65,65,50],"src":["Maxus"]},{"c":"VW Employees","ch":"Automotive","prod":"mx7","deals":["VW Employees"],"m":[6,8,14,12,14,16,16,14,28,26,26,20],"src":["VW FS"]},{"c":"Honda Fleet","ch":"Automotive","prod":"mx7","deals":[],"m":[4,5,9,8,9,10,10,14,17,16,16,12],"src":["Honda Fleet"]},{"c":"Xpeng Fleet","ch":"Automotive","prod":"mx7","deals":[],"m":[8,10,18,15,18,20,20,17,35,32,32,25],"src":["Xpeng Fleet"]},{"c":"Geely Fleet","ch":"Automotive","prod":"mx7","deals":[],"m":[8,10,18,15,18,20,20,17,35,32,32,25],"src":["Geely Fleet"]},{"c":"Farizon","ch":"Automotive","prod":"mx7","deals":[],"m":[8,10,18,15,18,20,20,17,35,32,32,25],"src":["Farizon"]},{"c":"WPYC - Fleet co","ch":"Installer/Reseller","prod":"mx7","deals":["WPYC - Fleet co"],"m":[15,20,35,30,35,40,40,35,70,65,65,50],"src":["WPYC - Tusker"]},{"c":"Sal Sac - Eden Red","ch":"Automotive","prod":"mx7","deals":[],"m":[1,1,2,3,3,3,3,3,3,3,3,2],"src":["Sal Sac - Eden Red"]},{"c":"Driveway Vehicle Solutions","ch":"Automotive","prod":"mx7","deals":[],"m":[1,1,2,3,3,3,3,3,3,3,3,2],"src":["Driveway Vehicle Solutions"]},{"c":"ePassi","ch":"Automotive","prod":"mx7","deals":[],"m":[1,1,2,3,3,3,3,3,3,3,3,2],"src":["ePassi"]},{"c":"Fleet Evolution","ch":"Automotive","prod":"mx7","deals":[],"m":[1,1,2,3,3,3,3,3,3,3,3,2],"src":["Fleet Evolution"]},{"c":"So Go Mobility","ch":"Automotive","prod":"mx7","deals":[],"m":[1,1,2,3,3,3,3,3,3,3,3,2],"src":["So Go Mobility"]},{"c":"CEF (MX Pro)","ch":"Retail","prod":"mxpro","deals":["CEF"],"m":[0,0,0,10,10,10,10,10,10,10,10,10],"src":["CEF National account"]},{"c":"Drax","ch":"Automotive","prod":"mxpro","deals":["Drax"],"m":[0,0,0,15,15,15,30,30,30,30,30,30],"src":["Drax(Greenflux)"]},{"c":"Radius","ch":"Automotive","prod":"mxpro","deals":["Radius"],"m":[0,0,0,20,20,20,30,30,30,30,30,30],"src":["Radius"]},{"c":"ParkRecharge - NIUKS","ch":"Automotive","prod":"mxpro","deals":["ParkRecharge - NIUKS"],"m":[0,0,0,30,30,30,30,30,30,30,30,30],"src":["ParkRecharge - NIUKS"]},{"c":"Mer UK","ch":"Automotive","prod":"mxpro","deals":["Mer UK"],"m":[0,0,0,15,15,15,30,30,30,30,30,30],"src":["MerUK(driivz)"]},{"c":"Novuna Vehicle Solution","ch":"Automotive","prod":"mxpro","deals":["Novuna Vehicle Solution"],"m":[0,0,0,10,10,10,20,20,20,20,20,20],"src":["Novuna Vehicle Solution"]}];
 const BP2027_FINAL={
   "Retail":            {mx7:[300,180,240,300,300,295,300,360,360,300,300,276], mxpro:[0,0,0,10,10,10,10,10,10,10,10,10]},
   "Automotive":        {mx7:[247,318,563,485,570,641,641,561,1110,1027,1025,792], mxpro:[0,0,0,90,90,90,140,140,140,140,140,140]},
@@ -1464,6 +1467,82 @@ function SalesSummary({year,setYear,user}){
       )
     )
   );
+}
+
+/* ============================== BP vs FCST BY CUSTOMER (Performance, 2027) ==============================
+   ① in the BP and in the Pipeline · ② in the BP only (target with no deal behind it) · ③ in the Pipeline only (upside). */
+function BpCustCard({user,year,repCh}){
+  usePipe();
+  const [open,setOpen]=useState({1:true,2:true,3:true});
+  if(String(year)!=="2027") return h("div",{className:"card",style:{marginTop:14}},h("h3",null,"BP vs FCST by customer"),
+    h("div",{className:"muted",style:{fontSize:12.5}},"Customer-level BP is set for 2027 (EV_FCST_plan_2027_final.xlsx). Pick 2027 to compare."));
+  const inCh=ch=> user.role==="rep"? ch===user.channel : (repCh==="all"||ch===repCh);
+  const STG=["Live","Awarded","Proposal","RFP"];
+  const deals=pipeFor("2027").filter(d=>FC_STAGES.includes(normStage(d.stage)));
+  const used=new Set(); // deal base · product pairs already compared with a BP line
+  const unitsOf=(bases,prod,ch)=>{ const o={Live:0,Awarded:0,Proposal:0,RFP:0};
+    deals.filter(d=>bases.includes(dealBase(d.c))).forEach(d=>{ const u=sum((d.m&&d.m[prod])||[]); if(!u) return; o[normStage(d.stage)]+=u; used.add(dealBase(d.c)+"||"+d.ch+"||"+prod); });
+    return o; };
+  const L1=[], L2=[];
+  BP_CUST_2027.filter(b=>inCh(b.ch)).forEach(b=>{ const st=unitsOf(b.deals,b.prod,b.ch), fc=STG.reduce((a,s)=>a+st[s],0), bp=sum(b.m);
+    const has=b.deals.some(n=>PIPE_YEARS.some(y=>pipeFor(y).some(d=>dealBase(d.c)===n)));
+    (fc? L1 : L2).push({c:b.c,ch:b.ch,prod:b.prod,bp,st,fc,src:b.src,note:!fc&&has?"in the Pipeline, no "+(b.prod==="mxpro"?"MX Pro ":"")+"FCST yet":""}); });
+  const L3=[]; const m3=new Map();
+  deals.filter(d=>inCh(d.ch)).forEach(d=>["mx7","mxpro"].forEach(prod=>{ const u=sum((d.m&&d.m[prod])||[]); if(!u) return;
+    const k=dealBase(d.c)+"||"+d.ch+"||"+prod; if(used.has(k)) return;
+    const x=m3.get(k)||{c:dealBase(d.c),ch:d.ch,prod,bp:0,st:{Live:0,Awarded:0,Proposal:0,RFP:0},fc:0}; x.st[normStage(d.stage)]+=u; x.fc+=u; m3.set(k,x); }));
+  m3.forEach(v=>L3.push(v));
+  const sortG=a=>a.sort((x,y)=>(y.bp+y.fc)-(x.bp+x.fc));
+  [L1,L2,L3].forEach(sortG);
+  const tot=L=>({bp:L.reduce((a,x)=>a+x.bp,0),fc:L.reduce((a,x)=>a+x.fc,0),st:Object.fromEntries(STG.map(s=>[s,L.reduce((a,x)=>a+x.st[s],0)]))});
+  const T1=tot(L1),T2=tot(L2),T3=tot(L3), BP=T1.bp+T2.bp, FC=T1.fc+T2.fc+T3.fc;
+  const f=v=>v? Math.round(v).toLocaleString() : "–", pc=(a,b)=> b? Math.round(a/b*100) : null;
+  const col=p=> p==null?"var(--muted)": p>=100?"var(--good)":p>=80?"var(--warn)":"var(--bad)";
+  const pname=p=>p==="mxpro"?"MX Pro":"MX7";
+  const row=(x,i)=>{ const g=x.fc-x.bp, p=pc(x.fc,x.bp);
+    return h("tr",{key:i},
+      h("td",{style:{textAlign:"left"}}, x.c==="Retail (Stearn + Yesss + CEF + Kelvelec)"||!PIPE_YEARS.some(y=>pipeFor(y).some(d=>dealBase(d.c)===x.c))? x.c : CustLink(x.c,x.ch),
+        x.src&&x.src.length&&x.src[0]!==x.c? h("div",{className:"muted",style:{fontSize:10.5}},"BP: "+x.src.join(" + ")):null,
+        x.note? h("div",{style:{fontSize:10.5,color:"var(--warn)"}},x.note):null),
+      h("td",null,h("span",{className:"badge",style:x.prod==="mxpro"?{color:"var(--blue)",borderColor:"var(--blue)"}:null},pname(x.prod))),
+      h("td",{className:"muted",style:{fontSize:12}},x.ch),
+      h("td",{className:"tnum",style:{fontWeight:600}},f(x.bp)),
+      STG.map(s=>h("td",{key:s,className:"tnum",style:{color:"var(--muted)"}},f(x.st[s]))),
+      h("td",{className:"tnum",style:{fontWeight:700}},f(x.fc)),
+      h("td",{className:"tnum",style:{fontWeight:700,color:g<0?"var(--bad)":g>0?"var(--good)":null}},g? (g>0?"+":"−")+Math.abs(Math.round(g)).toLocaleString() : "0"),
+      h("td",{className:"tnum",style:{fontWeight:700,color:col(p)}},p==null?"new":p+"%")); };
+  const grp=(n,title,sub,L,T,tone)=>[
+    h("tr",{key:"g"+n,className:"grp",style:{cursor:"pointer"},onClick:()=>setOpen(o=>Object.assign({},o,{[n]:!o[n]}))},
+      h("td",{colSpan:3,style:{textAlign:"left"}},(open[n]?"▾ ":"▸ "),h("b",{style:{color:tone}},title),h("span",{className:"muted",style:{fontSize:11,marginLeft:8,fontWeight:400}},sub+" · "+L.length)),
+      h("td",{className:"tnum"},f(T.bp)), STG.map(s=>h("td",{key:s,className:"tnum"},f(T.st[s]))), h("td",{className:"tnum"},f(T.fc)),
+      h("td",{className:"tnum",style:{color:T.fc-T.bp<0?"var(--bad)":"var(--good)"}},(T.fc-T.bp>0?"+":T.fc-T.bp<0?"−":"")+Math.abs(Math.round(T.fc-T.bp)).toLocaleString()),
+      h("td",{className:"tnum",style:{color:col(pc(T.fc,T.bp))}},pc(T.fc,T.bp)==null?"":pc(T.fc,T.bp)+"%")),
+    ...(open[n]? L.map(row) : [])];
+  // bridge: BP → ① gap → ② missing → ③ upside → FCST
+  const steps=[["BP",BP,"var(--ink)",true],["① in BP and Pipeline",T1.fc-T1.bp,"var(--blue)"],["② BP without a deal",-T2.bp,"var(--bad)"],["③ Pipeline outside BP",T3.fc,"var(--good)"],["FCST",FC,"var(--azure)",true]];
+  const mx=Math.max(BP,FC,BP+Math.max(0,T1.fc-T1.bp),1)*1.05; let run=0;
+  const bridge=h("div",{style:{display:"grid",gridTemplateColumns:"repeat(5,1fr)",gap:10,alignItems:"end",height:150,margin:"6px 0 14px"}},
+    steps.map(([l,v,c,full],i)=>{ let lo,hi; if(full){ lo=0; hi=v; run=v; } else { lo=Math.min(run,run+v); hi=Math.max(run,run+v); run+=v; }
+      return h("div",{key:i,style:{display:"flex",flexDirection:"column",alignItems:"center",height:"100%",justifyContent:"flex-end"}},
+        h("div",{className:"tnum",style:{fontSize:12,fontWeight:700,color:c,marginBottom:3}},(full?"":v>0?"+":v<0?"−":"")+Math.abs(Math.round(v)).toLocaleString()),
+        h("div",{style:{position:"relative",width:"60%",height:(hi/mx*100)+"%"}},
+          h("div",{style:{position:"absolute",left:0,right:0,bottom:(lo/hi*100||0)+"%",top:0,background:c,borderRadius:3,opacity:full?1:.8}})),
+        h("div",{className:"muted",style:{fontSize:11,marginTop:4,textAlign:"center"}},l)); }));
+  return h("div",{className:"card",style:{marginTop:14,padding:0,overflow:"hidden"}},
+    h("div",{style:{padding:"13px 16px 0"}},
+      h("h3",null,"BP vs FCST by customer — 2027"),
+      h("div",{className:"csub",style:{margin:0}},"Customer targets from the 2027 plan (Business Plan by seg) against the Pipeline FCST by stage, by product. Gap = FCST − BP."),
+      bridge),
+    h("div",{className:"tbl-wrap"},h("table",null,
+      h("thead",null,h("tr",null,h("th",{style:{textAlign:"left"}},"Customer"),h("th",null,"Product"),h("th",null,"Segment"),h("th",null,"BP"),
+        STG.map(s=>h("th",{key:s},s)),h("th",null,"FCST"),h("th",null,"Gap"),h("th",null,"FCST / BP"))),
+      h("tbody",null,
+        grp(1,"① In the BP and the Pipeline","FCST against each target",L1,T1,"var(--blue)"),
+        grp(2,"② In the BP only","target with no deal — risk",L2,T2,"var(--bad)"),
+        grp(3,"③ In the Pipeline only","not in the BP — upside",L3,T3,"var(--good)"),
+        h("tr",{className:"tot"},h("td",{colSpan:3,style:{textAlign:"left"}},"Total"),h("td",{className:"tnum"},f(BP)),
+          STG.map(s=>h("td",{key:s,className:"tnum"},f(T1.st[s]+T2.st[s]+T3.st[s]))),h("td",{className:"tnum"},f(FC)),
+          h("td",{className:"tnum"},(FC-BP>0?"+":FC-BP<0?"−":"")+Math.abs(Math.round(FC-BP)).toLocaleString()),h("td",{className:"tnum"},pc(FC,BP)+"%"))))));
 }
 /* ============================== DASHBOARD — business status ==============================
    1 headline band · 2 stage funnel · 3 pipeline overview · 4 BP coverage · 5 this month's momentum */
@@ -3058,6 +3137,7 @@ function PerfTab({user,year:yearProp}){
           )))
     ),
     h("div",{style:{marginTop:14}}, h(SalesTab,{key:"seg"+year,user,year,segOnly:true,month:isMonth?m:LM})),
+    h(BpCustCard,{user,year,repCh}),
     h("div",{className:"muted",style:{fontSize:11.5,marginTop:12,lineHeight:1.6}},
       "Pick a Sales rep, then a period: YTD shows the year-to-date performance; a month shows that month's summary. "+
       "Everything is measured against Business Plan and Forecast, broken down by customer, with the monthly trend and a downloadable report.")

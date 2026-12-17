@@ -222,7 +222,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v6.16.3 · 2026-12-17"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.16.4 · 2026-12-17"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -5094,6 +5094,17 @@ async function afterLoad(){
   applyPending();
   try{ splitProducts(); }catch(e){ console.warn("split",e); }
   applyBp2027Final();
+  try{ // merge: a deal that belongs inside another one moves its FCST there and disappears (Argos → eCommerce and Retailer)
+    const MERGE_DEALS={"Argos||Retail":["eCommerce and Retailer","eCommerce"],"Argos||eCommerce":["eCommerce and Retailer","eCommerce"]};
+    PIPE_YEARS.forEach(y=>{ const L=pipeFor(y); let ch=false;
+      L.slice().forEach(d=>{ const to=MERGE_DEALS[pkeyOf(d)]; if(!to) return;
+        let t=L.find(x=>x.c===to[0]&&x.ch===to[1]);
+        if(!t){ t={c:to[0],ch:to[1],stage:d.stage,isNew:false,prod:"MX7",m:{mx7:Array(12).fill(0),mxpro:Array(12).fill(0)}}; L.push(t); }
+        ["mx7","mxpro"].forEach(k=>((d.m&&d.m[k])||[]).forEach((v,i)=>{ t.m[k][i]=(+t.m[k][i]||0)+(+v||0); }));
+        L.splice(L.indexOf(d),1); removedFor(y).delete(pkeyOf(d)); ch=true; });
+      Object.keys(MERGE_DEALS).forEach(k=>{ if(removedFor(y).has(k)){ removedFor(y).delete(k); ch=true; } });
+      if(ch && ME&&can("pipeline")&&!ME.channel) markUnsaved("pipeline",y); });
+  }catch(e){ console.warn("merge",e); }
   try{ // purge: if a deleted-for-good deal is still in the Sheet, drop it and save once
     PIPE_YEARS.forEach(y=>{ const L=pipeFor(y), had=L.some(d=>PURGE_DEALS.has(pkeyOf(d)))||[...removedFor(y)].some(k=>PURGE_DEALS.has(k));
       if(had){ PIPE_BY_YEAR[String(y)]=L.filter(d=>!PURGE_DEALS.has(pkeyOf(d))); PURGE_DEALS.forEach(k=>removedFor(y).delete(k)); if(ME&&can("pipeline")&&!ME.channel) markUnsaved("pipeline",y); } });

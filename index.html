@@ -222,7 +222,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v6.16.4 · 2026-12-17"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.16.5 · 2026-12-17"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -3738,6 +3738,50 @@ function AvgPriceCard(){
         h("tr",{className:"tot"},h("td",{style:{textAlign:"left"}},"All segments"),cols.map(([c,k])=>h(React.Fragment,{key:c},cell(avg(null,c,k)))))))
       : h("div",{className:"muted",style:{marginTop:10}},"No Live / Contract prices yet — add them in Profit center → Price book."));
 }
+
+/* ============================== DATA CHECK — duplicate customers ==============================
+   Looks across Pipeline deals (every year), sales customers (weekly + monthly), prices and deal→account links for
+   names that are probably the same customer: same name in two segments, names equal once spaces, case, punctuation
+   and words like "Ltd", "(online)", "UK" are ignored, one name inside another, and prices with no deal. */
+function dataCheck(){
+  const norm=n=>String(n||"").toLowerCase().replace(/\(mx pro\)/g,"").replace(/\b(ltd|limited|plc|uk|gb|group|the|online|national account)\b/g,"")
+    .replace(/[^a-z0-9]/g,"");
+  const src={}; const add=(c,ch,where)=>{ if(!c) return; const k=c+"||"+ch; (src[k]=src[k]||{c,ch,where:new Set()}).where.add(where); };
+  PIPE_YEARS.forEach(y=>pipeFor(y).forEach(d=>add(dealBase(d.c),d.ch,"Pipeline "+y)));
+  Object.keys(SALES_BY_YEAR).concat(Object.keys(WEEKLY)).forEach(y=>custFor(y).forEach(r=>{ if((r.ac||[]).some(v=>v)) add(r.c,r.ch,"Sales "+y); }));
+  PRICEBOOK.rows.forEach(r=>add(r.c,r.ch,"Price book"));
+  const all=Object.values(src), out=[];
+  // the same customer name in two segments
+  const byName={}; all.forEach(x=>{ (byName[x.c]=byName[x.c]||[]).push(x); });
+  Object.values(byName).filter(L=>L.length>1).forEach(L=>out.push({kind:"Same name, different segments",items:L}));
+  // names that normalise to the same thing (and are not linked as deal ↔ account)
+  // a deal and one of its own sales accounts are fine; two deals for one customer are not
+  const isDeal=x=>[...x.where].some(w=>w.startsWith("Pipeline"));
+  const linked=(a,b)=> !(isDeal(a)&&isDeal(b)) && [a,b].some(x=>[a,b].some(y=>x!==y && accountsOf(x.c,x.ch).some(([c,ch])=>c===y.c&&ch===y.ch)));
+  const byNorm={}; all.forEach(x=>{ const n=norm(x.c); if(n) (byNorm[n]=byNorm[n]||[]).push(x); });
+  Object.values(byNorm).forEach(L=>{ const names=new Set(L.map(x=>x.c)); if(names.size<2) return;
+    const unl=L.filter((x,i)=>L.some((y,j)=>i!==j&&x.c!==y.c&&!linked(x,y))); if(unl.length>1) out.push({kind:"Similar names",items:unl}); });
+  // one name contained in another, same segment, not linked
+  all.forEach((x,i)=>all.forEach((y,j)=>{ if(j<=i||x.ch!==y.ch) return; const a=norm(x.c), b=norm(y.c); if(a.length<4||b.length<4||a===b) return;
+    if((a.includes(b)||b.includes(a)) && !linked(x,y)) out.push({kind:"One name contains the other",items:[x,y]}); }));
+  // prices with no deal
+  all.filter(x=>x.where.has("Price book") && ![...x.where].some(w=>w.startsWith("Pipeline")) && !PIPE_YEARS.some(y=>pipeFor(y).some(d=>accountsOf(d.c,d.ch).some(([c,ch])=>c===x.c&&ch===x.ch))))
+    .forEach(x=>out.push({kind:"Price with no Pipeline deal",items:[x]}));
+  // de-duplicate findings
+  const seen=new Set(); return out.filter(f=>{ const k=f.kind+"|"+f.items.map(x=>x.c+"||"+x.ch).sort().join(","); if(seen.has(k)) return false; seen.add(k); return true; })
+    .map(f=>({kind:f.kind,items:f.items.map(x=>({c:x.c,ch:x.ch,where:[...x.where].sort()}))})); }
+function DataCheckCard(){ usePipe(); usePrice(); useWeekly();
+  const [show,setShow]=useState(false); const F=show? dataCheck() : null;
+  return h("div",{className:"card",style:{marginTop:14}},
+    h("div",{style:{display:"flex",justifyContent:"space-between",alignItems:"center",gap:10,flexWrap:"wrap"}},
+      h("div",null,h("h3",{style:{margin:0}},"Data check — duplicate customers"),
+        h("div",{className:"csub",style:{margin:0}},"Names in the Pipeline, Sales and Price book that are probably the same customer. Fix with ✎ in the Pipeline or by editing the price line.")),
+      h("button",{className:"btn",onClick:()=>setShow(!show)},show?"Hide":"Run check")),
+    F? (F.length? h("table",{style:{width:"100%",marginTop:10,fontSize:12.5}},
+        h("thead",null,h("tr",null,h("th",{style:{textAlign:"left"}},"Finding"),h("th",{style:{textAlign:"left"}},"Customer · segment · where"))),
+        h("tbody",null,F.map((f,i)=>h("tr",{key:i},h("td",{style:{verticalAlign:"top",fontWeight:600,whiteSpace:"nowrap"}},f.kind),
+          h("td",null,f.items.map((x,j)=>h("div",{key:j},CustLink(x.c,x.ch)," · "+x.ch+" · ",h("span",{className:"muted"},x.where.join(", ")))))))))
+      : h("div",{style:{marginTop:10,color:"var(--good)",fontWeight:600}},"No duplicates found.")) : null); }
 function SettingsTab({user}){
   const role=user.role;
   const ro = !user.manager; // only the Manager edits settings
@@ -3762,6 +3806,7 @@ function SettingsTab({user}){
         h("div",{className:"wt"},"Settings"),
         h("div",{className:"ws"},"These are set by the Manager. You can view the current values."))):null,
     h(AvgPriceCard),
+    h(DataCheckCard),
     h("div",{className:"card",style:{marginBottom:14}},
       h("h3",null,"Currency"),
       h("div",{className:"csub"},"Reporting currency is GBP. FX only applies when consolidating EU entities later."),

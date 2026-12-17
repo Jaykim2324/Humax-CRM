@@ -222,7 +222,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v6.15.2 · 2026-12-16"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.15.3 · 2026-12-17"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -1835,6 +1835,14 @@ function SalesTab({user,year:yearProp,segOnly,month}){
     h("td",{className:"tnum",style:{fontWeight:600}}, fmt(fy(arr)))
   );
 
+  // achievement line: Actual + FCST ÷ BP per month, YTD and FY
+  const pctLine=(label,af,bp,strong)=>{ const pc=(a,b)=> b? Math.round(a/b*100) : null;
+    const cell=(v,extra)=> v==null? "–" : h("span",{style:{color:v>=100?"var(--good)":v>=80?"var(--warn)":"var(--bad)",fontWeight:700}},v+"%");
+    return h("tr",{className:strong?"tot":"",key:"pc"+label},
+      h("td",{style:strong?null:{paddingLeft:"22px",fontWeight:700,color:"var(--muted)"}},label),
+      MONTHS.map((_,i)=>h("td",{key:i,className:"tnum",style:i===m&&!strong?{background:"var(--azure-soft)"}:null},cell(pc(af[i],bp[i])))),
+      h("td",{className:"tnum"},cell(pc(ytd(af),ytd(bp)))), h("td",{className:"tnum"},cell(pc(fy(af),fy(bp))))); };
+  const totBp=Array(12).fill(0);
   const segCard=h("div",{className:"card",style:{padding:0,overflow:"hidden"}},
       h("div",{style:{padding:"13px 16px"}},
         h("h3",null,"Monthly BP / FCST / Actual by segment"),
@@ -1854,6 +1862,7 @@ function SalesTab({user,year:yearProp,segOnly,month}){
                 const sbp=segBp(seg,segRows), sfc=Array(12).fill(0), sac=Array(12).fill(0), saf=Array(12).fill(0);
                 if(!segRows.length && !sbp.some(v=>v)) return null;
                 segRows.forEach(r=>{ const c=comb(r); MONTHS.forEach((_,i)=>{sfc[i]+=pv(r,"fc")[i];sac[i]+=pv(r,"ac")[i];saf[i]+=c[i];}); });
+                sbp.forEach((v,i)=>totBp[i]+=v||0);
                 return [
                   h("tr",{className:"grp",key:"g"+seg},
                     h("td",null, h("span",{style:{display:"inline-block",width:8,height:8,borderRadius:"50%",background:CH_COLOR[seg]||"var(--indigo)",marginRight:7}}),
@@ -1863,18 +1872,24 @@ function SalesTab({user,year:yearProp,segOnly,month}){
                   line(fcLabel,sfc,"fc"),
                   line("Actual",sac,"ac"),
                   line("Actual + FCST",saf,"af"),
+                  pctLine("Achievement (A+F ÷ BP)",saf,sbp),
                 ];
               }).filter(Boolean),
-            // overall total across all shown segments (Actual)
+            // overall totals across the shown segments: BP, Actual, Actual + FCST and achievement
+            h("tr",{className:"tot",key:"totbp"},
+              h("td",null,"Total BP"),
+              MONTHS.map((_,i)=>h("td",{key:i,className:"tnum"}, totBp[i]?fmt(totBp[i]):"–")),
+              h("td",{className:"tnum"}, fmt(ytd(totBp))), h("td",{className:"tnum"}, fmt(fy(totBp)))),
             h("tr",{className:"tot",key:"tot"},
               h("td",null,"Total Actual"),
               MONTHS.map((_,i)=>h("td",{key:i,className:"tnum"}, tot.ac[i]?fmt(tot.ac[i]):"–")),
               h("td",{className:"tnum"}, fmt(ytd(tot.ac))), h("td",{className:"tnum"}, fmt(fy(tot.ac)))),
             (()=>{ const taf=Array(12).fill(0); rows.filter(r=>role==="rep"||chFilter==="all"||r.ch===chFilter).forEach(r=>comb(r).forEach((v,i)=>taf[i]+=v));
-              return h("tr",{className:"tot",key:"totaf"},
+              return [h("tr",{className:"tot",key:"totaf"},
                 h("td",null,"Total Actual + FCST"),
                 MONTHS.map((_,i)=>h("td",{key:i,className:"tnum"}, taf[i]?fmt(taf[i]):"–")),
-                h("td",{className:"tnum"}, fmt(ytd(taf))), h("td",{className:"tnum"}, fmt(fy(taf)))); })()
+                h("td",{className:"tnum"}, fmt(ytd(taf))), h("td",{className:"tnum"}, fmt(fy(taf)))),
+                pctLine("Achievement (A+F ÷ BP)",taf,totBp,true)]; })()
           ))),
     );
   if(segOnly) return h("div",{style:{marginBottom:14}},

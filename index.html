@@ -222,7 +222,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v6.15.6 · 2026-12-17"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.15.7 · 2026-12-17"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -3828,11 +3828,16 @@ function InsightTab({user}){
     read? h("div",{style:{fontSize:12.5,marginTop:8,paddingTop:8,borderTop:"1px dashed var(--line)"}},read):null);
   const empty=msg=>h("div",{className:"muted",style:{padding:"34px 10px",textAlign:"center",fontSize:13}},msg);
 
-  // ---------- 1. Burn-up
+  // ---------- 1. Burn-up — Actual to date, then three year-end scenarios by pipeline stage
+  const SCN=(()=>{ const L=pipeFor(yr).filter(d=>scopeSegs.includes(d.ch)), start=noAct?0:k+1;
+    const mon=st=>MONTHS.map((_,i)=>L.filter(d=>st.includes(normStage(d.stage))).reduce((a,d)=>a+((+(d.m.mx7||[])[i]||0)+(+(d.m.mxpro||[])[i]||0)),0));
+    const mk=(lab,st,col)=>{ const f=mon(st), c=[]; let run=noAct?0:S(D.ac,k);
+      for(let i=0;i<12;i++){ if(i>=start) run+=f[i]; c.push(i<start? S(D.ac,i) : run); } return {lab,col,c,end:c[11]}; };
+    return [mk("Actual + Live FCST",["Live"],"var(--good)"), mk("Actual + Live + Awarded",["Live","Awarded"],"#0bb3a2"), mk("Actual + all FCST",FC_STAGES,"var(--blue)")]; })();
   const burn=(()=>{
-    const W=760,H=290,L=46,R=16,Tp=14,B=26, iw=(W-L-R)/11;
+    const W=760,H=290,L=46,R=150,Tp=14,B=26, iw=(W-L-R)/11;
     const cum=a=>a.map((_,i)=>S(a,i)), cA=cum(D.ac), cB=cum(D.bp), cF=cum(D.fc);
-    const maxY=Math.max(1,cB[11],cF[11],landing)*1.06, x=i=>L+iw*i, y=v=>Tp+(H-Tp-B)*(1-v/maxY);
+    const maxY=Math.max(1,cB[11],...SCN.map(o=>o.end),landing)*1.06, x=i=>L+iw*i, y=v=>Tp+(H-Tp-B)*(1-v/maxY);
     const path=pts=>pts.map((p,j)=>(j?"L":"M")+x(p[0]).toFixed(1)+" "+y(p[1]).toFixed(1)).join(" ");
     const proj=[]; if(!noAct) for(let i=k;i<=11;i++) proj.push([i,acY+rr*(i-k)]);
     const g=[]; for(let j=0;j<=4;j++){ const v=maxY*j/4; g.push(h("line",{key:"g"+j,x1:L,x2:W-R,y1:y(v),y2:y(v),stroke:"var(--line)"}), T(L-6,y(v)+4,fu(v),{key:"t"+j,textAnchor:"end"})); }
@@ -3840,19 +3845,23 @@ function InsightTab({user}){
       g, !noAct? h("rect",{x:x(k),y:Tp,width:W-R-x(k),height:H-Tp-B,fill:"var(--azure)",opacity:.06,pointerEvents:"none"}):null,
       MONTHS.map((m,i)=>T(x(i),H-6,m.slice(0,3),{key:"m"+i,textAnchor:"middle",fill:i===k?"var(--azure)":"var(--muted)",fontWeight:i===k?700:400})),
       h("path",{d:path(cB.map((v,i)=>[i,v])),fill:"none",stroke:"var(--blue-pale)",strokeWidth:3}),
-      h("path",{d:path(cF.map((v,i)=>[i,v])),fill:"none",stroke:"var(--blue)",strokeWidth:2.5}),
+      SCN.map((o,j)=>h("path",{key:"s"+j,d:path(o.c.map((v,i)=>[i,v]).filter(p=>noAct||p[0]>=k)),fill:"none",stroke:o.col,strokeWidth:2.5,strokeDasharray:j===2?null:"7 4"})),
+      // year-end labels: each scenario's landing and % of BP (nudged apart so they never overlap)
+      (()=>{ const ys=[]; return SCN.map((o,j)=>{ let yy=y(o.end)+4; ys.forEach(v=>{ if(Math.abs(v-yy)<13) yy=v+13; }); ys.push(yy);
+        return h("text",{key:"l"+j,x:W-R+8,y:yy,fontSize:10.5,fontWeight:700,fill:o.col},fu(o.end)+" · "+(cB[11]?Math.round(o.end/cB[11]*100):0)+"% BP"); }); })(),
       !noAct? h("path",{d:path(cA.slice(0,k+1).map((v,i)=>[i,v])),fill:"none",stroke:"var(--sun)",strokeWidth:3.5}):null,
       proj.length? h("path",{d:path(proj),fill:"none",stroke:"var(--sun)",strokeWidth:2.5,strokeDasharray:"6 5"}):null,
       MONTHS.map((m,i)=> h("circle",{key:"c"+i,cx:x(i),cy:y(i<=k?cA[i]:cB[i]),r:i<=k?4:2.5,fill:"var(--surface)",stroke:i<=k?"var(--sun)":"var(--blue-pale)",strokeWidth:2,
         "data-tip":m.slice(0,3)+" "+yr+" · cumulative\nBP "+fu(cB[i])+" · "+fcName+" "+fu(cF[i])+(i<=k?" · Actual "+fu(cA[i])+" ("+P(cA[i],cB[i])+"% of BP)":"")})),
-      T(W-R,y(cB[11])-6,"BP "+fu(cB[11]),{textAnchor:"end",fontWeight:700}),
+      T(W-R+8,y(cB[11])+4,"BP "+fu(cB[11]),{fontWeight:700,fill:"var(--ink)"}),
       !noAct? T(W-R,y(landing)-8,"Landing ≈ "+fu(landing),{textAnchor:"end",fontWeight:700,fill:"var(--sun)"}):null);
   })();
+  const scnRead=h("span",null," Year end: Live only ",h("b",null,fu(SCN[0].end))," (",P(SCN[0].end,bpFY),"%), with Awarded ",h("b",null,fu(SCN[1].end))," (",P(SCN[1].end,bpFY),"%), all FCST ",h("b",null,fu(SCN[2].end))," (",P(SCN[2].end,bpFY),"% of BP ",fu(bpFY),").");
   const burnRead = noAct
-    ? h("span",null,"No ",yr," actuals yet — the line starts with the first weekly entry. Plan: BP ",h("b",null,fu(bpFY))," units (",gbpK(bpRFY),"), ",fcName," ",h("b",null,fu(fcFY))," (",P(fcFY,bpFY),"% of BP).")
+    ? h("span",null,"No ",yr," actuals yet — the scenarios start in January.",scnRead)
     : h("span",null,"End of ",h("b",null,MONTHS[k])," — cumulative gap to BP ",h("b",{className:"dn"},fu(bpY-acY)+" units"),". ",
         left>0? h("span",null,"At ",fu(rr)," units/month the year lands near ",h("b",null,fu(landing))," (",P(landing,bpFY),"% of BP); BP needs ",fu(need)," a month from here.")
-              : "The year closes at "+P(acY,bpY)+"% of BP.");
+              : "The year closes at "+P(acY,bpY)+"% of BP.", left>0? scnRead : null);
 
   // ---------- 2. Bridge by segment
   const bridge=(()=>{
@@ -4005,11 +4014,12 @@ function InsightTab({user}){
         noAct? "BP spread over 12 months ("+gbpK(bpRFY/12)+" a month)"
              : left>0? "vs run-rate "+fu(rr)+"/month"+(rr>0?" — "+(need/rr).toFixed(1)+"× today's pace":"") : "Final: "+P(acY,bpY)+"% of BP")),
     h("div",{className:"grid",style:{gridTemplateColumns:"1.6fr 1fr",marginBottom:14}},
-      card("Where will the year land?","Cumulative units — Actual vs BP vs "+fcName+", run-rate projection dashed",
+      card("Where will the year land?","Cumulative units — Actual to date, then three year-end scenarios by stage · run-rate projection in yellow",
         h(React.Fragment,null,
           h("div",{className:"legend",style:{marginBottom:4}},
             h("span",null,h("i",{style:{background:"var(--sun)"}}),"Actual (cum.)"), h("span",null,h("i",{style:{background:"var(--sun)",opacity:.5}}),"Projection"),
-            h("span",null,h("i",{style:{background:"var(--blue-pale)"}}),"BP (cum.)"), h("span",null,h("i",{style:{background:"var(--blue)"}}),fcName+" (cum.)")),
+            h("span",null,h("i",{style:{background:"var(--blue-pale)"}}),"BP (cum.)"),
+            SCN.map(o=>h("span",{key:o.lab},h("i",{style:{background:o.col}}),o.lab))),
           burn), burnRead),
       card("Where is the gap?","BP → Actual, "+asOfLbl+" — bridge by segment", bridge, bridgeRead)),
     h("div",{className:"grid",style:{gridTemplateColumns:"1fr 1fr 1fr",marginBottom:14}},

@@ -222,7 +222,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v6.15.5 · 2026-12-17"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.15.6 · 2026-12-17"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -1305,6 +1305,31 @@ function SalesSummary({year,setYear,user}){
       h("div",{className:"muted",style:{fontSize:11.5,marginTop:4}},"Total "+data.reduce((a,d)=>a+d.u,0).toLocaleString()+" units · "+gbpK(data.reduce((a,d)=>a+d.r,0))+(data.some(d=>d.fc!=null)?" · "+D.fcLabel+" "+Math.round(data.reduce((a,d)=>a+(d.fc||0),0)).toLocaleString():"")));
   };
 
+  // ---- BP achievement by stage, for the whole year (a year with actuals: Actual to date + FCST) ----
+  const StageAch=()=>{
+    const segs= role==="rep"? [channel] : CHANNELS;
+    const E=effDeals(year,ch=>segs.includes(ch)), U=d=>sum((d.m&&d.m.mx7)||[])+sum((d.m&&d.m.mxpro)||[]);
+    const by=st=>E.filter(d=>normStage(d.stage)===st).reduce((a,d)=>a+U(d),0);
+    const live=by("Live"), aw=by("Awarded"), pr=by("Proposal"), rf=by("RFP"), bpY=sum(bp);
+    const acfc= +year<=CUR_YEAR;
+    const tiers=[["Live",live,"Live"+(acfc?" (incl. actual sales)":"")],["Live + Awarded",live+aw,"won"],["Live + Awarded + Proposal",live+aw+pr,""],["All FCST (+ RFP)",live+aw+pr+rf,"Live → RFP"]];
+    const mxv=Math.max(bpY,live+aw+pr+rf,1)*1.05, col=p=>p>=100?"var(--good)":p>=80?"var(--warn)":"var(--bad)";
+    return h("div",{className:"card",style:{marginTop:14}},
+      h("div",{style:{display:"flex",justifyContent:"space-between",flexWrap:"wrap",gap:8,marginBottom:10}},
+        h("div",null,h("h3",null,"BP achievement by stage — "+year),
+          h("div",{className:"csub",style:{margin:0}},(acfc?"Actual sales to date plus the FCST for the rest of the year":"Pipeline FCST for the year")+", adding one stage at a time, against the "+year+" BP of "+Math.round(bpY).toLocaleString()+" units"+(role==="rep"?" · "+channel:""))),
+        h("div",{className:"legend"},h("span",null,h("i",{style:{background:"var(--ink)",width:2,height:12}}),"BP"))),
+      tiers.map(([lab,v,sub],i)=>{ const p=bpY?Math.round(v/bpY*100):0;
+        return h("div",{key:i,style:{display:"grid",gridTemplateColumns:"210px 1fr 120px 60px",gap:14,alignItems:"center",padding:"8px 0",borderTop:i?"1px solid var(--line)":"none"}},
+          h("div",null,h("div",{style:{fontWeight:600,fontSize:13}},lab),sub?h("div",{className:"muted",style:{fontSize:11}},sub):null),
+          h("div",{style:{position:"relative",height:16,borderRadius:4,background:"var(--surface-2)",border:"1px solid var(--line)"}},
+            h("div",{style:{position:"absolute",left:0,top:0,bottom:0,width:(v/mxv*100)+"%",borderRadius:4,background:col(p),opacity:.85}}),
+            bpY? h("div",{style:{position:"absolute",left:(bpY/mxv*100)+"%",top:-5,bottom:-5,width:2,background:"var(--ink)"}}):null),
+          h("div",{className:"tnum",style:{textAlign:"right",fontWeight:700,fontSize:13}},Math.round(v).toLocaleString()+" / "+Math.round(bpY).toLocaleString()),
+          h("div",{className:"tnum",style:{textAlign:"right",fontWeight:700,fontSize:14,color:col(p)}},p+"%")); }),
+      h("div",{className:"muted",style:{fontSize:11.5,marginTop:6}}, (()=>{ const g=bpY-(live+aw+pr+rf); return g>0? "Even with every open deal won, "+Math.round(g).toLocaleString()+" units are still missing against the BP." : "If every open deal is won the FCST is "+Math.round(-g).toLocaleString()+" units above the BP; won so far (Live + Awarded) covers "+(bpY?Math.round((live+aw)/bpY*100):0)+"%."; })()));
+  };
+
   // ---- pacing bars: where the period stands vs where it should be today ----
   const Pacing=()=>{
     const now=new Date(), cy=now.getFullYear(), cm=now.getMonth();
@@ -1374,6 +1399,8 @@ function SalesSummary({year,setYear,user}){
 
     // weekly sales by segment: last 8 weeks, stacked by segment, against the weekly share of the month FCST
     WeeklySeg(),
+    // BP achievement by pipeline stage (cumulative): Live → + Awarded → + Proposal → + RFP (= all FCST)
+    StageAch(),
     // pacing bars: actual against target, with the point the period should have reached by today
     Pacing(),
     // units sold by SKU / segment / customer
@@ -1393,7 +1420,7 @@ function SalesSummary({year,setYear,user}){
       // EV monthly chart
       h("div",{className:"card"},
         h("div",{style:{display:"flex",justifyContent:"space-between",flexWrap:"wrap",gap:8,marginBottom:12}},
-          h("div",null,h("h3",null,"EV Monthly — BP vs "+D.fcLabel+" vs "+acName),h("div",{className:"csub",style:{margin:0}},"units · "+year)),
+          h("div",null,h("h3",null,"EV Monthly — BP vs "+D.fcLabel+" vs "+acName),h("div",{className:"csub",style:{margin:0}},"units · "+year+" · % at the top = Actual + FCST vs BP")),
           h("div",{className:"legend"},
             h("span",null,h("i",{style:{background:"var(--blue-pale)"}}),"BP"),
             h("span",null,h("i",{style:{background:"var(--blue)"}}),D.fcLabel),
@@ -1425,6 +1452,11 @@ function SalesSummary({year,setYear,user}){
             path? h("path",{d:path,fill:"none",stroke:"var(--indigo)",strokeWidth:2.5,strokeLinejoin:"round",strokeLinecap:"round",pointerEvents:"none"}):null,
             pts.map((p,k)=>h("circle",{key:k,cx:p[0],cy:p[1],r:3.5,fill:"var(--surface)",stroke:"var(--indigo)",strokeWidth:2,
               "data-tip":MONTHS[k].slice(0,3)+" "+year+" · Actual\n"+Math.round(ac[k]).toLocaleString()+" units · "+gbpK(D.acR[k]||0)})),
+            // achievement per month: Actual + FCST ÷ BP (past months Actual; from this month the FCST, or Actual if higher)
+            MONTHS.map((_,i)=>{ const fcFromP= +year<CUR_YEAR?12 : +year>CUR_YEAR?0 : CUR_MONTH;
+              const af= i<fcFromP? ac[i] : Math.max(ac[i]||0,fcst[i]||0); if(!bp[i]) return null; const p=Math.round(af/bp[i]*100);
+              return h("text",{key:"p"+i,x:cx(i),y:padT-8,textAnchor:"middle",fontSize:10.5,fontWeight:700,fill:p>=100?"var(--good)":p>=80?"var(--warn)":"var(--bad)",
+                pointerEvents:"none"},p+"%"); }),
             // Actual values: last layer, with a halo, so the FCST / BP bars never hide them
             MONTHS.map((_,i)=> ac[i]? h("text",{key:"v"+i,x:cx(i),y:Math.max(padT+8,yB(ac[i])-8),textAnchor:"middle",fontSize:10,fontWeight:700,fill:"var(--ink)",
               stroke:"var(--surface)",strokeWidth:3,paintOrder:"stroke",strokeLinejoin:"round",pointerEvents:"none"}, Math.round(ac[i]).toLocaleString()):null));

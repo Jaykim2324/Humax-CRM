@@ -246,7 +246,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v6.18.3 · 2026-12-18"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.18.4 · 2026-12-18"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -3640,7 +3640,8 @@ function StockTab({user}){
    opens or refreshes the console. The owner's row is fixed (Manager, everything). */
 function AccessTab({user}){
   useUnsaved();
-  const fresh=()=>ACCESS.list.map(u=>Object.assign({},u,{perms:Object.assign({},u.perms)}));
+  // a channel typed straight into the Sheet that is not a segment (e.g. "HQ") means all channels
+  const fresh=()=>ACCESS.list.map(u=>Object.assign({},u,{channel:CHANNELS.includes(u.channel)?u.channel:"",perms:Object.assign({},u.perms)}));
   const [rows,setRows]=useState(fresh);
   const [saving,setSaving]=useState(false);
   const [msg,setMsg]=useState("");
@@ -3665,7 +3666,7 @@ function AccessTab({user}){
   const save=async()=>{
     if(bad.some(Boolean)){ alert("Fix the rows marked in red first."); return; }
     setSaving(true); setMsg("");
-    const r=await pushChecked("users",{rows:rows.map(u=>({email:String(u.email).trim().toLowerCase(),name:u.name||"",channel:u.manager?"":(u.channel||""),
+    const r=await pushChecked("users",{rows:rows.map(u=>({email:String(u.email).trim().toLowerCase(),name:u.name||"",channel:u.manager||!CHANNELS.includes(u.channel)?"":u.channel,
       active:u.active!==false,manager:!!u.manager,perms:u.perms}))});
     setSaving(false);
     if(r.ok){ ACCESS.list=r.access||ACCESS.list; ACCESS.loaded=true; setRows(fresh()); clearUnsaved("access");

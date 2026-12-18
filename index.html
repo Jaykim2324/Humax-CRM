@@ -247,7 +247,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v6.20.2 · 2026-12-18"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.20.3 · 2026-12-18"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -2216,6 +2216,13 @@ function BranchTable({user,year}){
   const segsIn=[...new Set(list.map(g=>g.ch))], bySeg=segsIn.length>1;
   const segSum=ch=>{ const t=Array(12).fill(0); list.filter(g=>g.ch===ch).forEach(g=>g.v.forEach((v,i)=>t[i]+=v)); return t; };
   const grand=Array(12).fill(0); list.forEach(g=>g.v.forEach((v,i)=>grand[i]+=v));
+  // BP for the same scope (segment filter / own channel, product) from the active plan
+  const bpRow=Array(12).fill(0); (()=>{ const ab=activeBp(+year); if(!ab||!ab.data) return;
+    CHANNELS.filter(c=>(role!=="rep"||c===channel)&&(seg==="all"||c===seg)).forEach(c=>{ const d=ab.data[c]; if(!d) return;
+      (prod==="All"?["mx7","mxpro"]:[prod==="MX Pro"?"mxpro":"mx7"]).forEach(k=>(d[k]||[]).forEach((v,i)=>bpRow[i]+=+v||0)); }); })();
+  const hasBp=bpRow.some(v=>v);
+  const achC=p=> p==null?"var(--faint)": p>=100?"var(--good)": p>=80?"var(--warn)":"var(--bad)";
+  const pct=(a,b)=> b? Math.round(a/b*100) : null;
   const nBr=list.reduce((a,g)=>a+Object.keys(g.br).length,0);
   // in Actual + FCST, months from the current one on are forecast: shown in the FCST colour
   const cells=(arr,bold,isFc)=>MONTHS.map((_,i)=>{ const f=isFc&&i>=fcFrom;
@@ -2229,6 +2236,8 @@ function BranchTable({user,year}){
       out.push([g.c,"",g.ch].concat(g.v).concat([tot(g.v)]));
       Object.entries(g.br).sort((a,b)=>tot(b[1])-tot(a[1])).forEach(([bn,a])=>out.push([g.c,bn,g.ch].concat(a).concat([tot(a)]))); });
     out.push(["Grand Total","",""].concat(grand).concat([tot(grand)]));
+    if(hasBp){ out.push(["BP","",""].concat(bpRow).concat([tot(bpRow)]));
+      out.push(["Achievement %","",""].concat(grand.map((v,i)=>bpRow[i]?Math.round(v/bpRow[i]*100)+"%":"")).concat([tot(bpRow)?Math.round(tot(grand)/tot(bpRow)*100)+"%":""])); }
     const blob=new Blob(["\ufeff"+out.map(r=>r.map(q).join(",")).join("\r\n")],{type:"text/csv;charset=utf-8"});
     const a=document.createElement("a"); a.href=URL.createObjectURL(blob);
     a.download=(withFc?"Actual_FCST_by_branch_":"Actual_by_branch_")+year+(seg==="all"?"":"_"+seg.replace(/\W+/g,""))+(prod==="All"?"":"_"+prod.replace(/\s/g,""))+".csv";
@@ -2267,7 +2276,11 @@ function BranchTable({user,year}){
                 cells(g.v,true,withFc)),
               open? brs.map(([bn,a])=>h("tr",{key:bn}, h("td",null,""), h("td",{style:{textAlign:"left"}},bn), cells(a,false))) : null);
           }) : h("tr",null,h("td",{colSpan:15,style:{padding:18,textAlign:"center",color:"var(--muted)"}},"No weekly actuals for "+year+" in this view.")),
-          h("tr",{className:"tot"}, h("td",null,"Grand Total"), h("td",null,""), cells(grand,true,withFc))))));
+          h("tr",{className:"tot"}, h("td",null,"Grand Total"), h("td",null,""), cells(grand,true,withFc)),
+          hasBp? h("tr",null, h("td",{style:{fontWeight:700,textAlign:"left"}},"BP"), h("td",null,""), cells(bpRow,true,false)) : null,
+          hasBp? h("tr",null, h("td",{style:{fontWeight:700,textAlign:"left"}},"Achievement",h("span",{className:"muted",style:{fontWeight:400,fontSize:11,marginLeft:6}},withFc?"(Actual + FCST ÷ BP)":"(Actual ÷ BP)")), h("td",null,""),
+            MONTHS.map((_,i)=>{ const p=pct(grand[i],bpRow[i]); return h("td",{key:i,className:"tnum",style:{textAlign:"right",fontWeight:700,color:achC(p)}},p==null?"–":p+"%"); })
+              .concat([(()=>{ const p=pct(tot(grand),tot(bpRow)); return h("td",{key:"t",className:"tnum",style:{textAlign:"right",fontWeight:800,color:achC(p)}},p==null?"–":p+"%"); })()])) : null))));
 }
 
 /* ============================== PIPELINE (stage only) ============================== */

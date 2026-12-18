@@ -246,7 +246,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v6.19.2 · 2026-12-18"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.19.3 · 2026-12-18"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -4965,9 +4965,11 @@ function CustPanel({user}){
   const acM=Array(12).fill(0); cust.forEach(r=>(r.ac||[]).forEach((v,i)=>acM[i]+=+v||0));
   const fcM=Array(12).fill(0); if(!parent) deals(yr).filter(d=>FC_STAGES.includes(normStage(d.stage))).forEach(d=>["mx7","mxpro"].forEach(k=>((d.m&&d.m[k])||[]).forEach((v,i)=>fcM[i]+=+v||0)));
   const fcFrom=+yr<CUR_YEAR?12:+yr>CUR_YEAR?0:CUR_MONTH;
-  const yrU={mx7:0,mxpro:0};
-  if(parent){ cust.forEach(r=>{ const s=acProd(r); yrU.mx7+=sum(s.mx7); yrU.mxpro+=sum(s.mxpro); }); } // an account: its actual sales (FCST is kept on the deal)
-  else effDeals(yr,x=>x===ch).filter(d=>dealBase(d.c)===c&&FC_STAGES.includes(normStage(d.stage))).forEach(d=>{ yrU.mx7+=sum(d.m.mx7||[]); yrU.mxpro+=sum(d.m.mxpro||[]); });
+  const unitsOf=y=>{ const o={mx7:0,mxpro:0};
+    if(parent){ custFor(y).filter(r=>isAcc(r.c,r.ch)).forEach(r=>{ const s=acProd(r); o.mx7+=sum(s.mx7); o.mxpro+=sum(s.mxpro); }); } // an account: its actual sales (FCST is kept on the deal)
+    else effDeals(y,x=>x===ch).filter(d=>dealBase(d.c)===c&&FC_STAGES.includes(normStage(d.stage))).forEach(d=>{ o.mx7+=sum(d.m.mx7||[]); o.mxpro+=sum(d.m.mxpro||[]); });
+    return o; };
+  const yrU=unitsOf(yr);
   const ytd=sum(acM.slice(0,Math.max(fcFrom,0)+(fcFrom<12?1:0)));
   const allWk=[].concat(...Object.values(WEEKLY)).filter(w=>w&&w.units>0&&isAcc(w.c,w.ch)).sort((a,b)=>a.we<b.we?1:-1);
   const last=allWk[0], days=last? Math.round((Date.now()-new Date(last.we+"T12:00:00"))/864e5) : null;
@@ -5016,7 +5018,10 @@ function CustPanel({user}){
       h("div",{style:{display:"flex",justifyContent:"flex-end",marginTop:8}},
         h("div",{className:"seg"},PIPE_YEARS.map(y=>h("button",{key:y,className:String(yr)===String(y)?"on":"",onClick:()=>setYr(String(y))},String(y))))),
       h("div",{style:{display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:8,marginTop:8}},
-        fcFrom>0? kv(yr+" actual",f(ytd),ytdFc?"vs FCST "+f(ytdFc)+" ("+Math.round(ytd/ytdFc*100)+"%)":"no FCST to date") : kv(yr+" FCST",f(yrU.mx7+yrU.mxpro),"MX7 "+f(yrU.mx7)+" · Pro "+f(yrU.mxpro)),
+        fcFrom>0? kv(yr+" actual",f(ytd),ytdFc?"vs FCST "+f(ytdFc)+" ("+Math.round(ytd/ytdFc*100)+"%)":"no FCST to date")
+          : (()=>{ const py=String(+yr-1), pu=unitsOf(py), pt=pu.mx7+pu.mxpro, nt=yrU.mx7+yrU.mxpro, pf=+py<CUR_YEAR?12:+py>CUR_YEAR?0:CUR_MONTH;
+              return kv(py+(pf>0&&pf<12?" Actual + FCST":pf>=12?" actual":" FCST"),f(pt), pt? yr+" vs "+py+": "+(nt>=pt?"+":"−")+Math.abs(Math.round((nt-pt)/pt*100))+"%" : "no units in "+py,
+                pt&&nt<pt?"var(--bad)":null); })(),
         kv(yr+(fcFrom>0&&fcFrom<12?" Actual + FCST":fcFrom>=12?" total":" FCST"),f(yrU.mx7+yrU.mxpro),"MX7 "+f(yrU.mx7)+" · MX Pro "+f(yrU.mxpro)),
         canPL&&uRows.length&&uRows[0].mg!=null? kv("Margin / unit",fU(uRows[0].mg),(Math.round(uRows[0].rate*10)/10)+"% · "+(uRows[0].k==="mxpro"?"MX Pro":"MX7"),uRows[0].mg<0?"var(--bad)":null)
           : kv("Revenue "+yr,pl?gbpK(pl.net):"—","net of rebates")),

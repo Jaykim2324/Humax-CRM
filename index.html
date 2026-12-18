@@ -246,7 +246,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v6.19.1 · 2026-12-18"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.19.2 · 2026-12-18"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -1488,16 +1488,15 @@ function Next3Card({user,repCh}){
       h("td",{style:{textAlign:"left",fontWeight:600}},r.seg),
       r.per.map((x,j)=>gapCell(x.fc,x.bp)),
       h("td",{className:"tnum",style:{fontWeight:600}},f(r.bp)),
-      h("td",{className:"tnum"},f(r.firm)), h("td",{className:"tnum"},f(r.open)), h("td",{className:"tnum",style:{fontWeight:600}},f(r.fc)),
+      h("td",{className:"tnum",style:{fontWeight:600}},f(r.fc)),
       gapCell(r.fc,r.bp,true),
-      h("td",{className:"tnum",style:{color:cov==null?"var(--good)":cov>=1?"var(--good)":cov>=.5?"var(--warn)":"var(--bad)",fontWeight:600}}, cov==null?"covered":(Math.round(cov*10)/10)+"×"),
       h("td",{className:"tnum",style:{fontWeight:800,color:need?"var(--bad)":"var(--good)"}}, need? f(need) : "✓"),
       isTot? h("td") : h("td",{style:{width:"24%"}},bar(r))); };
   const span=lab(MS[0])+" – "+lab(MS[2]), needT=needOf(tot);
   return h("div",{className:"card",style:{marginTop:14,padding:0,overflow:"hidden"}},
     h("div",{style:{padding:"13px 16px",display:"flex",justifyContent:"space-between",gap:10,flexWrap:"wrap",alignItems:"flex-start"}},
       h("div",null,h("h3",null,"Next 3 months — BP vs FCST by segment ("+span+")"),
-        h("div",{className:"csub",style:{margin:0}},"Firm = Live + Awarded · Open = Proposal + RFP · Coverage = Open ÷ (BP − Firm) · Need = BP − all FCST: units still to add to the FCST / Pipeline (total = sum of the segments short).")),
+        h("div",{className:"csub",style:{margin:0}},"FCST = Live + Awarded + Proposal + RFP · bar: firm = Live + Awarded, open = Proposal + RFP · Need = BP − FCST: units still to add to the FCST / Pipeline (total = sum of the segments short).")),
       h("div",{style:{display:"flex",gap:10,alignItems:"center"}},
         h("div",{className:"seg"},[["all","All"],["mx7","MX7"],["mxpro","MX Pro"]].map(([k,n])=>h("button",{key:k,className:prod===k?"on":"",onClick:()=>setProd(k)},n))),
         h("div",{style:{textAlign:"right"}},h("div",{className:"muted",style:{fontSize:11}},"Need to add"),
@@ -1505,7 +1504,7 @@ function Next3Card({user,repCh}){
     h("div",{className:"tbl-wrap",style:{border:"none",borderRadius:0}},h("table",null,
       h("thead",null,
         h("tr",null,h("th",{style:{textAlign:"left"}},"Segment"),MS.map((m,j)=>h("th",{key:j},"Gap "+lab(m))),
-          h("th",null,"BP"),h("th",null,"Firm"),h("th",null,"Open"),h("th",null,"FCST"),h("th",null,"Gap"),h("th",null,"Coverage"),h("th",null,"Need"),
+          h("th",null,"BP"),h("th",null,"FCST"),h("th",null,"Gap"),h("th",null,"Need"),
           h("th",{style:{textAlign:"left"}},h("span",{style:{color:"#7fd8b8"}},"■")," firm ",h("span",{style:{color:"#b3aadf"}},"■")," open  | BP"))),
       h("tbody",null, rows.map(r=>line(r)), segs.length>1? line(tot,true) : null))));
 }

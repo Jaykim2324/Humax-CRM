@@ -246,7 +246,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v6.18.0 · 2026-12-18"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.18.1 · 2026-12-18"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -4446,7 +4446,7 @@ function PriceTab({user,view:fv}){
 
   // Payment terms: kept on the customer's current price lines (one value for all its SKUs)
   const setTerms=(d,v)=>{ curOf(d).forEach(r=>{ r.terms=v; }); bumpPrice(); markUnsaved("price","rows"); };
-  const termsOpts=[...new Set(["30 days","30 days EOM","45 days EOM","60 days","60 days EOM","90 days","Proforma (prepayment)"].concat(PRICEBOOK.rows.map(r=>r.terms).filter(Boolean)))];
+  const termsOpts=[...new Set(["30 days","30 days EOM","30 days EOM with settlement","45 days EOM","60 days","60 days EOM","90 days","Proforma (prepayment)"].concat(PRICEBOOK.rows.map(r=>r.terms).filter(Boolean)))];
   const termsOf=d=>[...new Set(curOf(d).map(r=>r.terms||""))];
   const nSet=deals.filter(d=>termsOf(d).some(Boolean)).length, nPriced=deals.filter(d=>curOf(d).length).length;
   const termsView=h("div",{className:"card",style:{padding:0,overflow:"hidden"}},

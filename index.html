@@ -247,7 +247,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v6.20.1 · 2026-12-18"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.20.2 · 2026-12-18"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -2901,7 +2901,8 @@ function greeting(){ const hr=new Date().getHours(); return hr<12?"Good morning"
 function Welcome({user}){
   usePipe();
   const isMgr=user.role!=="rep"; // manager, Sales admin and viewer all see every channel
-  const pend=pendingDeals(user);
+  // Pending items: Sales reps see their own segment, the owner sees everything; nobody else gets the card
+  const pend=(user.owner||(user.role==="rep"&&user.channel))? pendingDeals(user) : [];
   return h("div",null, h("div",{className:"welcome"},
     h("div",{className:"wav"}, isMgr?"👋":"👋"),
     h("div",null,
@@ -4834,7 +4835,7 @@ const HELP=[
      "Stage funnel and Pipeline overview: units and deals by stage (Suspect → Live).",
      "BP coverage: how much of the plan is covered by Actual + FCST.",
      "This month’s momentum: deals that moved stage this month.",
-     "Pending items (top card): your Proposal / RFP / Prospect / Suspect deals with no activity update for 14 days or more."]},
+     "Pending items (top card, Sales reps and the owner): Proposal / RFP / Prospect / Suspect deals in your segment with no activity update for 14 days or more."]},
   {id:"insight",page:"insight",title:"Insight",intro:"Diagnosis: how sales track against plan and where the year is likely to land.",
    use:["Sales vs BP by week and month, pacing bars and monthly trend with achievement %.",
      "Year landing: three scenarios — Actual + Live, + Awarded, and all FCST.",

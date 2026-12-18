@@ -246,7 +246,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v6.17.0 · 2026-12-17"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.18.0 · 2026-12-18"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -4444,6 +4444,29 @@ function PriceTab({user,view:fv}){
         h("tbody",null,Object.entries(installers).map(([k,L])=>h("tr",{key:k},h("td",null,k),h("td",{className:"tnum",style:{textAlign:"right"}},new Set(L.map(r=>r.c)).size),
           h("td",{className:"tnum",style:{textAlign:"right"}},fmtP(L.reduce((a,r)=>a+(r.instCost||0),0)/L.length))))))) : null);
 
+  // Payment terms: kept on the customer's current price lines (one value for all its SKUs)
+  const setTerms=(d,v)=>{ curOf(d).forEach(r=>{ r.terms=v; }); bumpPrice(); markUnsaved("price","rows"); };
+  const termsOpts=[...new Set(["30 days","30 days EOM","45 days EOM","60 days","60 days EOM","90 days","Proforma (prepayment)"].concat(PRICEBOOK.rows.map(r=>r.terms).filter(Boolean)))];
+  const termsOf=d=>[...new Set(curOf(d).map(r=>r.terms||""))];
+  const nSet=deals.filter(d=>termsOf(d).some(Boolean)).length, nPriced=deals.filter(d=>curOf(d).length).length;
+  const termsView=h("div",{className:"card",style:{padding:0,overflow:"hidden"}},
+    h("div",{style:{padding:"13px 16px"}},h("h3",null,"Payment terms"),
+      h("div",{className:"csub",style:{margin:0}},nSet+" of "+nPriced+" priced customers have payment terms. Terms apply to all the customer's current price lines and show in the customer panel.")),
+    h("datalist",{id:"terms-opts"},termsOpts.map(t=>h("option",{key:t,value:t}))),
+    h("div",{className:"tbl-wrap",style:{border:"none",borderRadius:0}},h("table",null,
+      h("thead",null,h("tr",null,h("th",{style:{textAlign:"left"}},"Customer"),h("th",{style:{textAlign:"left"}},"Segment"),h("th",{style:{textAlign:"left"}},"Stage"),
+        h("th",{style:{textAlign:"left"}},"Price status"),h("th",{style:{textAlign:"left",minWidth:240}},"Payment terms"))),
+      h("tbody",null, deals.length? deals.map(d=>{ const L=curOf(d), T=termsOf(d), kd=L.length?L.slice().sort(sortPrice).pop().kind:null;
+        return h("tr",{key:d.c+"||"+d.ch},
+          h("td",{style:{textAlign:"left",fontWeight:600}},CustLink(d.c,d.ch)),h("td",{style:{textAlign:"left"},className:"muted"},d.ch),
+          h("td",{style:{textAlign:"left",color:STAGE_COLOR[d.stage]}},d.noDeal?"—":d.stage),
+          h("td",{style:{textAlign:"left"}},kd?KindBadge(kd):h("span",{className:"muted"},"No price yet")),
+          h("td",{style:{textAlign:"left"}}, !L.length? h("span",{className:"muted",style:{fontSize:12}},"Add a price first")
+            : edit? h("input",{list:"terms-opts",value:T.length>1?"":T[0],placeholder:T.length>1?"Mixed: "+T.filter(Boolean).join(" / "):"e.g. 60 days EOM",
+                "aria-label":"Payment terms for "+d.c,onChange:e=>setTerms(d,e.target.value),style:{...inp,width:230,padding:"5px 8px"}})
+            : (T.filter(Boolean).join(" / ")||h("span",{className:"muted"},"Not set")))); })
+        : h("tr",null,h("td",{colSpan:5,className:"muted",style:{padding:18,textAlign:"center"}},"No customers in this filter."))))));
+
   const hist=PRICEBOOK.rows.filter(r=>inCh(r.ch) && (!q||r.c.toLowerCase().includes(q.toLowerCase()))).slice().sort(sortPrice).reverse();
   const histView=h("div",{className:"card",style:{padding:0,overflow:"hidden"}},
     h("div",{style:{padding:"13px 16px"}},h("h3",null,"Price history"),h("div",{className:"csub",style:{margin:0}},hist.length+" entries, newest first — proposal → final proposal → awarded → contract.")),
@@ -4462,9 +4485,9 @@ function PriceTab({user,view:fv}){
 
   return h("div",null,
     h("div",{className:"toolbar"},
-      fv? null : h("div",{className:"seg"},[["book","Price book"],["inst","Installation"],["hist","History"]].map(([k,n])=>h("button",{key:k,className:view===k?"on":"",onClick:()=>setView(k)},n))),
+      fv? null : h("div",{className:"seg"},[["book","Price book"],["inst","Installation"],["terms","Payment terms"],["hist","History"]].map(([k,n])=>h("button",{key:k,className:view===k?"on":"",onClick:()=>setView(k)},n))),
       role!=="rep"? h("select",{value:chF,onChange:e=>setChF(e.target.value)},h("option",{value:"all"},"All segments"),CHANNELS.map(c=>h("option",{key:c,value:c},c))) : null,
-      view==="book"? h("select",{value:stF,onChange:e=>setStF(e.target.value)},h("option",{value:"quoted"},"Live · Awarded · Proposal · RFP"),h("option",{value:"all"},"All stages"),STAGES.map(s=>h("option",{key:s,value:s},s))) : null,
+      view==="book"||view==="terms"? h("select",{value:stF,onChange:e=>setStF(e.target.value)},h("option",{value:"quoted"},"Live · Awarded · Proposal · RFP"),h("option",{value:"all"},"All stages"),STAGES.map(s=>h("option",{key:s,value:s},s))) : null,
       h("input",{type:"search",value:q,placeholder:"Search customer",onChange:e=>setQ(e.target.value),style:{...inp,width:170}}),
       !edit? h("span",{className:"badge",style:{marginLeft:"auto"}},"View only") :
       h("div",{style:{marginLeft:"auto",display:"flex",gap:10,alignItems:"center"}},
@@ -4475,7 +4498,7 @@ function PriceTab({user,view:fv}){
       noContract.length? h("div",null,h("b",null,noContract.length+" Live deal"+(noContract.length>1?"s":"")+" without a Live or Contract price: "),noContract.map(d=>d.c).join(", ")," — revenue uses the list price until one is entered."):null,
       nExpired? h("div",null,h("b",null,nExpired+" proposal price"+(nExpired>1?"s":"")+" past the valid-until date.")):null) : null,
     editor,
-    view==="book"?book : view==="inst"?instView : histView);
+    view==="book"?book : view==="inst"?instView : view==="terms"?termsView : histView);
 }
 
 /* ---------- Profit center: customer P&L ---------- */
@@ -4709,11 +4732,11 @@ function ProfitTab({user,view:fv,onCost}){
    Sales with Price access see only the pricing tabs; margins and landed cost stay with Profit center access. */
 function ProfitCenter({user}){
   const tabs=[].concat(
-    can("price","view")? [["book","Price book"],["inst","Installation"],["hist","Price history"]] : [],
+    can("price","view")? [["book","Price book"],["inst","Installation"],["terms","Payment terms"],["hist","Price history"]] : [],
     can("profit","view")? [["pl","Customer P&L"],["cost","Variable cost"]] : []);
   const [t0,setT]=useState(null); const t=(tabs.find(x=>x[0]===t0)||tabs[0]||[])[0];
   if(!t) return h("div",{className:"card muted"},"No access — ask the Manager for Price or Profit center access.");
-  const isPrice=["book","inst","hist"].includes(t);
+  const isPrice=["book","inst","terms","hist"].includes(t);
   return h("div",null,
     h("div",{style:{marginBottom:10}},h("div",{className:"seg"},tabs.map(([k,n],i)=>h("button",{key:k,className:t===k?"on":"",onClick:()=>setT(k),
       style:i>0&&["pl"].includes(k)&&tabs.length>2?{borderLeft:"2px solid var(--line-strong)"}:null},n)))),
@@ -4962,6 +4985,9 @@ function CustPanel({user}){
             h("td",{className:"tnum",style:{textAlign:"right",padding:"4px 6px",fontWeight:700}},r.hw!=null?fmtP(Math.round(r.hw*(1-(r.rebPct||0)/100)*100)/100):"—"),
             h("td",{className:"muted",style:{fontSize:11,padding:"4px 6px"}},r.inst?"+ install "+fmtP(r.instPrice):"")))))
         : h("div",{className:"muted",style:{fontSize:12.5}},"No price yet — revenue uses the list price."),
+        prices.length? (()=>{ const T=[...new Set(prices.map(r=>r.terms).filter(Boolean))];
+          return h("div",{style:{display:"flex",justifyContent:"space-between",gap:10,fontSize:12.5,marginTop:8,padding:"7px 8px",background:"var(--surface-2)",borderRadius:8}},
+            h("span",{className:"muted"},"Payment terms"), T.length? h("b",null,T.join(" / ")) : h("span",{style:{color:"var(--warn)",fontWeight:600}},"Not set")); })() : null,
         h("div",{className:"muted",style:{fontSize:11,marginTop:4}},"Delivery "+(opt.single?"single":"bulk")+" · Jumptech "+(opt.jt?"yes":"no"))) : null,
       canPL && uRows.length? sec("P&L per unit",
         h("table",{style:{width:"100%",fontSize:12.5}},

@@ -246,7 +246,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v6.19.0 · 2026-12-18"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.19.1 · 2026-12-18"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -2210,7 +2210,11 @@ function BranchTable({user,year}){
   // (the FCST of the current month includes what is already sold, e.g. Dec = 11 confirmed + 97 likely = 108)
   Object.entries(groups).forEach(([k,g])=>{ const f=withFc&&fcMap[k]?fcMap[k].m:Array(12).fill(0);
     g.v = withFc ? g.m.map((a,i)=> i<fcFrom ? a : Math.max(a, f[i]||0)) : g.m; });
-  const list=Object.values(groups).sort((a,b)=>tot(b.v)-tot(a.v));
+  // grouped by segment (in the usual segment order), biggest customer first within each segment
+  const segIx=ch=>{ const i=CHANNELS.indexOf(ch); return i<0?99:i; };
+  const list=Object.values(groups).sort((a,b)=>segIx(a.ch)-segIx(b.ch)||tot(b.v)-tot(a.v));
+  const segsIn=[...new Set(list.map(g=>g.ch))], bySeg=segsIn.length>1;
+  const segSum=ch=>{ const t=Array(12).fill(0); list.filter(g=>g.ch===ch).forEach(g=>g.v.forEach((v,i)=>t[i]+=v)); return t; };
   const grand=Array(12).fill(0); list.forEach(g=>g.v.forEach((v,i)=>grand[i]+=v));
   const nBr=list.reduce((a,g)=>a+Object.keys(g.br).length,0);
   // in Actual + FCST, months from the current one on are forecast: shown in the FCST colour
@@ -2221,7 +2225,8 @@ function BranchTable({user,year}){
     const q=v=>'"'+String(v).replace(/"/g,'""')+'"';
     const hdr=MONTHS.map((m,i)=>m.slice(0,3)+(withFc?(i<fcFrom?" (Act)":" (FCST)"):"")).concat(["Total"]);
     const out=[["Customer","Branch","Segment"].concat(hdr)];
-    list.forEach(g=>{ out.push([g.c,"",g.ch].concat(g.v).concat([tot(g.v)]));
+    list.forEach((g,j)=>{ if(bySeg&&(j===0||list[j-1].ch!==g.ch)){ const t=segSum(g.ch); out.push([g.ch+" total","",g.ch].concat(t).concat([tot(t)])); }
+      out.push([g.c,"",g.ch].concat(g.v).concat([tot(g.v)]));
       Object.entries(g.br).sort((a,b)=>tot(b[1])-tot(a[1])).forEach(([bn,a])=>out.push([g.c,bn,g.ch].concat(a).concat([tot(a)]))); });
     out.push(["Grand Total","",""].concat(grand).concat([tot(grand)]));
     const blob=new Blob(["\ufeff"+out.map(r=>r.map(q).join(",")).join("\r\n")],{type:"text/csv;charset=utf-8"});
@@ -2249,11 +2254,15 @@ function BranchTable({user,year}){
           MONTHS.map((m,i)=>h("th",{key:m,style:{textAlign:"right"}},m.slice(0,3), withFc&&i>=fcFrom? h("div",{style:{fontSize:9.5,fontWeight:500,opacity:.8}},"FCST"):null)),
           h("th",{style:{textAlign:"right"}},"Total"))),
         h("tbody",null,
-          list.length? list.map(g=>{
+          list.length? list.map((g,j)=>{
+            const segHead= bySeg&&(j===0||list[j-1].ch!==g.ch) ? (()=>{ const t=segSum(g.ch), n=list.filter(x=>x.ch===g.ch).length;
+              return h("tr",{style:{background:"var(--azure-soft)"}},
+                h("td",{style:{fontWeight:800,textAlign:"left",color:"var(--ink)"}},g.ch, h("span",{style:{fontWeight:400,fontSize:11,color:"var(--muted)",marginLeft:6}},n+" customer"+(n>1?"s":""))),
+                h("td",null,""), cells(t,true,withFc)); })() : null;
             const k=g.c+"||"+g.ch, brs=Object.entries(g.br).sort((a,b)=>tot(b[1])-tot(a[1])||a[0].localeCompare(b[0])), open=!!closed[k]; // folded by default
-            return h(React.Fragment,{key:k},
+            return h(React.Fragment,{key:k}, segHead,
               h("tr",{className:"grp",style:{cursor:brs.length?"pointer":"default"},onClick:()=>brs.length&&setClosed(x=>({...x,[k]:!open}))},
-                h("td",{style:{fontWeight:700}}, brs.length?(open?"▾ ":"▸ "):"", g.c, h("span",{style:{fontWeight:400,fontSize:11,color:"var(--muted)",marginLeft:6}},g.ch)),
+                h("td",{style:{fontWeight:700,paddingLeft:bySeg?26:undefined}}, brs.length?(open?"▾ ":"▸ "):"", g.c, bySeg?null:h("span",{style:{fontWeight:400,fontSize:11,color:"var(--muted)",marginLeft:6}},g.ch)),
                 h("td",{style:{fontSize:11,color:"var(--muted)",textAlign:"left"}}, brs.length? brs.length+" branch"+(brs.length>1?"es":"") : ""),
                 cells(g.v,true,withFc)),
               open? brs.map(([bn,a])=>h("tr",{key:bn}, h("td",null,""), h("td",{style:{textAlign:"left"}},bn), cells(a,false))) : null);

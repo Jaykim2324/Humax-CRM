@@ -247,7 +247,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v6.20.0 · 2026-12-18"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.20.1 · 2026-12-18"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -4895,7 +4895,7 @@ const HELP=[
   {id:"settings",always:true,title:"Settings",intro:"Data connection, currency and data checks.",
    use:["Data connection shows whether the Hub is connected to the Google Sheet (if not, it shows built-in data).","Data check lists possible duplicate customers and prices with no Pipeline deal (Managers can delete those prices)."]}];
 function helpVisible(s,user){ return s.always || (s.manager? user.manager : can(s.page,"view")); }
-function HelpTab({user,focus}){
+function HelpTab({user,focus,onClose}){
   const L=HELP.filter(s=>helpVisible(s,user));
   useEffect(()=>{ if(focus){ const el=document.getElementById("help-"+focus); if(el) setTimeout(()=>el.scrollIntoView({behavior:"smooth",block:"start"}),60); } },[focus]);
   const list=(title,items,col)=> items&&items.length? h("div",{style:{marginTop:10}},
@@ -4908,7 +4908,8 @@ function HelpTab({user,focus}){
       h("div",{style:{display:"flex",gap:8,flexWrap:"wrap"}},
         L.map(s=>h("a",{key:s.id,href:"#help-"+s.id,className:"btn",style:{padding:"4px 10px",fontSize:12,textDecoration:"none"},
           onClick:e=>{ e.preventDefault(); const el=document.getElementById("help-"+s.id); if(el) el.scrollIntoView({behavior:"smooth",block:"start"}); }},s.title)),
-        h("button",{className:"btn",onClick:()=>window.print()},"⎙ Print / PDF"))),
+        h("button",{className:"btn",onClick:()=>window.print()},"⎙ Print / PDF"),
+        onClose? h("button",{className:"btn",onClick:onClose,title:"Close the manual"},"✕ Close") : null)),
     L.map(s=>{ const ed=s.page? can(s.page,"edit") : s.manager? user.manager : false;
       return h("div",{key:s.id,id:"help-"+s.id,className:"card",style:{marginTop:14,scrollMarginTop:"calc(var(--hdrH,90px) + 12px)"}},
         h("div",{style:{display:"flex",alignItems:"center",gap:10}},h("h3",{style:{margin:0}},s.title),
@@ -4917,7 +4918,9 @@ function HelpTab({user,focus}){
         list("What you see",s.use),
         ed? list("What you can do",s.edit,"var(--good)") : null,
         list("Good to know",s.tips)); }),
-    h("div",{className:"muted",style:{fontSize:12,margin:"16px 2px"}},"Questions or access changes: contact the Manager."));
+    h("div",{style:{display:"flex",justifyContent:"space-between",alignItems:"center",margin:"16px 2px"}},
+      h("span",{className:"muted",style:{fontSize:12}},"Questions or access changes: contact the Manager."),
+      onClose? h("button",{className:"btn",onClick:onClose},"✕ Close") : null));
 }
 /* ============================== APP ============================== */
 const NAV=[
@@ -4967,6 +4970,9 @@ function App(){
   const hash0=String(location.hash||"").replace("#","");
   const [tab,setTab]=useState(hash0.startsWith("help")?"help":"dashboard");
   const [helpFocus,setHelpFocus]=useState(hash0.startsWith("help-")?hash0.slice(5):"");
+  const [helpBack,setHelpBack]=useState("dashboard"); // where Close returns to
+  const closeHelp=()=>{ if(String(location.hash).startsWith("#help")) try{ history.replaceState(null,"",location.pathname+location.search); }catch(e){}
+    setTab(helpBack&&helpBack!=="help"?helpBack:"dashboard"); };
   const [year,setYear]=useState(CUR_YEAR);
   const [navOpen,setNavOpen]=useState(false);
   // theme: "system" (follow OS) | "light" | "dark"; remembered per browser
@@ -4997,13 +5003,14 @@ function App(){
     : tab==="perf" ? h(PerfTab,{user,year})
     : tab==="insight" ? h("div",null, h(SalesSummary,{year,setYear,user}), h("div",{style:{height:22}}), h(InsightTab,{user,year,setYear}))
     : tab==="access" && user.manager ? h(AccessTab,{user})
-    : tab==="help" ? h(HelpTab,{user,focus:helpFocus})
+    : tab==="help" ? h(HelpTab,{user,focus:helpFocus,onClose:closeHelp})
     : h(SettingsTab,{user});
 
   const pick=(id)=>{
     const u=unsavedList();
     if(u.length && id!==tab && !confirm("Not saved to the Google Sheet yet:\n• "+u.join("\n• ")+"\n\nYour numbers stay in this window, but nobody else sees them and they are lost if you close or refresh.\n\nGo to the other menu anyway?")) return;
-    setTab(id);setNavOpen(false); if(id==="help") setHelpFocus(""); };
+    if(id==="help"&&tab!=="help"){ setHelpBack(tab); setHelpFocus(""); }
+    setTab(id);setNavOpen(false); };
   const helpFor={dashboard:"dashboard",insight:"insight",sales:"sales",fcst:"fcst",pipeline:"pipeline",stock:"stock",price:"price",profit:can("price","view")?"price":"profit",perf:"perf",bp:"bp",access:"access",settings:"settings"};
   return h("div",{className:"shell"},
     navOpen?h("div",{className:"scrim open",onClick:()=>setNavOpen(false)}):null,
@@ -5030,7 +5037,8 @@ function App(){
           h("div",{style:{display:"flex",alignItems:"center",gap:10}},
             h(AutoSaveBadge),
             ["sales","fcst","pipeline","stock","price","profit","perf","insight","bp"].includes(tab)? h("button",{className:"btn",onClick:()=>exportPage(T[0]),title:"Download the tables on this page (CSV, opens in Excel)"},"⤓ Excel") : null,
-            tab!=="help"? h("button",{className:"btn",title:"How to use this page",onClick:()=>{ setHelpFocus(""); setTimeout(()=>setHelpFocus(helpFor[tab]||"start"),0); setTab("help"); }},"? Help") : null,
+            tab!=="help"? h("button",{className:"btn",title:"How to use this page",onClick:()=>{ setHelpBack(tab); setHelpFocus(""); setTimeout(()=>setHelpFocus(helpFor[tab]||"start"),0); setTab("help"); }},"? Help")
+              : h("button",{className:"btn",onClick:closeHelp,title:"Close the manual"},"✕ Close"),
             ThemeToggle,
             h("span",{className:"badge"}, scopeLabel(user))))),
       h("div",{className:"content"},

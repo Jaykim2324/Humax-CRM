@@ -211,6 +211,7 @@
   }
 .cust-link{color:inherit;cursor:pointer;text-decoration:underline;text-decoration-color:color-mix(in srgb,currentColor 25%,transparent);text-underline-offset:3px}
 .cust-link:hover,.cust-link:focus-visible{color:var(--azure);text-decoration-color:var(--azure);outline:none}
+  @media print{ .sidebar,.hdr,.mobtop,.help .btn{display:none!important} .main{margin:0!important} .help .card{break-inside:avoid;box-shadow:none} }
 </style>
 <script>
 // Table headers follow the page scroll (tables no longer scroll on their own vertically)
@@ -246,7 +247,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v6.19.3 · 2026-12-18"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.20.0 · 2026-12-18"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -4815,6 +4816,109 @@ function ProfitCenter({user}){
       style:i>0&&["pl"].includes(k)&&tabs.length>2?{borderLeft:"2px solid var(--line-strong)"}:null},n)))),
     isPrice? h(PriceTab,{user,view:t}) : h(ProfitTab,{user,view:t,onCost:v=>setT(v)}));
 }
+/* ============================== HELP (user manual) ==============================
+   One section per menu. Each person sees only the sections for the pages they can open;
+   "Edit" lines show only where they can enter numbers. Link straight to a section with #help-<id>. */
+const HELP=[
+  {id:"start",title:"Getting started",always:true,intro:"The Humax Sales Hub is the one place for sales, forecast, pipeline, stock, pricing and plan numbers. Everything you enter is saved to the shared Google Sheet.",
+   use:["Sign in with the Google account that is registered in Access. Any other account sees “not approved for this console yet” — ask the Manager.",
+     "The menu on the left only shows the pages you can open. Some pages are view-only for you; inputs appear only where you can edit.",
+     "Click any customer name to open its detail panel: status, monthly actual vs FCST, deals, recent activity and — if you have the rights — current price, payment terms and P&L.",
+     "“⤓ Excel” in the top bar downloads the tables on the page as CSV (opens in Excel).",
+     "Auto / ☀ / 🌙 switches between system, light and dark mode."],
+   tips:["Saving: the top bar shows “All changes saved ✓” when everything is in the Sheet. Pipeline, FCST and prices save automatically a few seconds after you type; other pages have a Save button.",
+     "If you see “Not saved”, don’t close or refresh the window until it is saved — unsaved numbers stay only in your browser.",
+     "Tables scroll with the page; the header row stays at the top. Customers with branches (CEF, Stearn, Yesss…) are folded — click the name to show branches."]},
+  {id:"dashboard",page:"dashboard",title:"Dashboard",intro:"The business status at a glance for the selected year.",
+   use:["Headline band: live customers, pipeline, units won and % of the Business Plan.",
+     "Stage funnel and Pipeline overview: units and deals by stage (Suspect → Live).",
+     "BP coverage: how much of the plan is covered by Actual + FCST.",
+     "This month’s momentum: deals that moved stage this month.",
+     "Pending items (top card): your Proposal / RFP / Prospect / Suspect deals with no activity update for 14 days or more."]},
+  {id:"insight",page:"insight",title:"Insight",intro:"Diagnosis: how sales track against plan and where the year is likely to land.",
+   use:["Sales vs BP by week and month, pacing bars and monthly trend with achievement %.",
+     "Year landing: three scenarios — Actual + Live, + Awarded, and all FCST.",
+     "BP achievement by stage and forecast accuracy (Actual vs the FCST fixed for each month)."]},
+  {id:"sales",page:"sales",title:"Sales",intro:"Monthly BP / FCST / Actual by customer, and the weekly entry of actual sales.",
+   use:["Tiles at the top: this week, month to date and year to date against BP and FCST.",
+     "The chart shows BP, FCST and Actual per month with achievement %.",
+     "“Actual by customer / branch” is grouped by segment with subtotals; switch to Actual + FCST, filter by product, or download the table."],
+   edit:["Weekly Sales Entry: pick the month, type units per customer (and per branch with “+ Branch”) for each week, then “Save to Sheet”.",
+     "Weekly and month-to-date revenue (Total / MX7 / MX Pro) is calculated from the units and the customer price in Profit center.",
+     "To remove a wrong entry, clear the cell (or use ×) and “Save to Sheet” — every copy in the Sheet is removed."]},
+  {id:"fcst",page:"fcst",title:"FCST",intro:"The forecast by month for deals at Live, Awarded, Proposal and RFP.",
+   use:["One row per deal and product (MX7 or MX Pro), with stage and monthly units.",
+     "Past months show Actual; this month and later show the forecast.",
+     "Each month’s FCST is fixed after the first weekend of the month before; fixed months are read-only and used for forecast accuracy."],
+   edit:["Type units into the open months — changes save automatically and are kept in the FCST change history.",
+     "Only next month is being fixed; reach the deadline before the first weekend.",
+     "Managers can reopen or re-lock the next month for everyone."]},
+  {id:"pipeline",page:"pipeline",title:"Pipeline",intro:"Every opportunity and its stage, per year (2026 / 2027).",
+   use:["Stages: Suspect → Prospect → RFP → Proposal → Awarded → Live. Deals at RFP and above feed the FCST.",
+     "One deal = one product. A customer buying MX7 and MX Pro has two deals (the MX Pro one ends with “(MX Pro)”).",
+     "Click the customer name for its detail panel: Activity, expected close, last update and recent history."],
+   edit:["Add a deal, change its stage, product or units — the Pipeline saves automatically.",
+     "For Proposal / RFP / Prospect / Suspect deals, write the latest step in Activity (in the customer panel). It is logged in Recent history and clears the deal from Pending items.",
+     "Rename a deal with ✎; every page follows the new name."]},
+  {id:"stock",page:"stock",title:"Stock",intro:"Production plan, shipments Korea → UK and stock, linked to Sales.",
+   use:["Overview: UK stock for the next 14 weeks, stock by SKU and next deliveries — filter All / MX7 / MX Pro.",
+     "Production plan: weekly production and ETD (air / vessel) per SKU, opened at the current week.",
+     "Shipments: ETD, ETA at the UK port and delivery to our warehouse (vessel ≈ 9 weeks + 1 week to the warehouse)."],
+   edit:["Enter or paste the weekly plan (“Paste from HQ Excel”), update shipments, and record stock counts.",
+     "Stock settings: SKU list and the names used in the HQ sheet."]},
+  {id:"price",page:"price",title:"Profit center — Pricing",intro:"The price book: final proposal and contract prices per customer and SKU.",
+   use:["Price book: current price per deal and SKU with rebate and net price; filter by segment, stage or customer.",
+     "Installation: contracts and proposals that include installation, the partner and install prices.",
+     "Payment terms: one term per customer, shown in the customer panel under Current price.",
+     "Price history: every price ever entered — nothing is overwritten."],
+   edit:["“+ Price” adds a new price line (SKU, status, HW price, rebate, payment terms). Changes save automatically.",
+     "Set or change payment terms in the Payment terms tab (pick from the list or “Other…”).",
+     "Sales revenue is calculated from these prices — keep them current."]},
+  {id:"profit",page:"profit",title:"Profit center — P&L",intro:"Margin per customer and the cost behind it.",
+   use:["Customer P&L: per unit for each customer and product — net price, product cost, delivery, Jumptech, margin £ and margin %.",
+     "Variable cost: cost per unit by SKU (product, delivery, installation-related costs).",
+     "The customer panel shows P&L per unit and for the year (Actual + FCST)."],
+   edit:["Update variable costs per SKU; the P&L follows."]},
+  {id:"perf",page:"perf",title:"Performance report",intro:"BP / FCST / Actual by segment and customer, for a month, a quarter or year to date.",
+   use:["Segment table: BP, FCST, Actual and achievement (Actual + FCST ÷ BP) per month, with totals.",
+     "Next 3 months — BP vs FCST by segment: the gap per month and the units still needed in the FCST / Pipeline.",
+     "BP vs FCST by customer (2027): ① in the BP and the Pipeline, ② in the BP only (no deal — risk), ③ in the Pipeline only (upside).",
+     "Monthly report by customer with download."]},
+  {id:"bp",page:"bp",title:"Business plan (KPI)",intro:"The fixed annual target by segment and product, with version history.",
+   use:["The active version is the BP used everywhere in the Hub.","Older versions are kept for comparison."],
+   edit:["Create a new version or switch the active one; changes are saved to the Sheet."]},
+  {id:"access",manager:true,title:"Access",intro:"Who can open the Hub and what they can do (Manager only).",
+   use:["One row per person: Google e-mail, name, Manager tick, channel (All channels or one segment) and per-page rights.",
+     "Per page: Edit = can enter and save, View = read only, — = page hidden. Presets fill a row in one click.",
+     "Untick Active to pause someone without deleting them."],
+   tips:["A row needs at least one page switched on, and a valid e-mail, before the list can be saved.","A Sales rep limited to a segment only sees that segment’s customers, prices and numbers."]},
+  {id:"settings",always:true,title:"Settings",intro:"Data connection, currency and data checks.",
+   use:["Data connection shows whether the Hub is connected to the Google Sheet (if not, it shows built-in data).","Data check lists possible duplicate customers and prices with no Pipeline deal (Managers can delete those prices)."]}];
+function helpVisible(s,user){ return s.always || (s.manager? user.manager : can(s.page,"view")); }
+function HelpTab({user,focus}){
+  const L=HELP.filter(s=>helpVisible(s,user));
+  useEffect(()=>{ if(focus){ const el=document.getElementById("help-"+focus); if(el) setTimeout(()=>el.scrollIntoView({behavior:"smooth",block:"start"}),60); } },[focus]);
+  const list=(title,items,col)=> items&&items.length? h("div",{style:{marginTop:10}},
+    h("div",{style:{fontSize:11,fontWeight:700,letterSpacing:".04em",textTransform:"uppercase",color:col||"var(--muted)"}},title),
+    h("ul",{style:{margin:"6px 0 0",paddingLeft:18,lineHeight:1.6}},items.map((t,i)=>h("li",{key:i},t)))) : null;
+  return h("div",{className:"help"},
+    h("div",{className:"card",style:{display:"flex",justifyContent:"space-between",alignItems:"center",gap:12,flexWrap:"wrap"}},
+      h("div",null,h("h3",null,"User manual"),
+        h("div",{className:"csub",style:{margin:0}},"Showing the "+(L.length)+" sections for your access · "+scopeLabel(user)+" · "+APP_VERSION)),
+      h("div",{style:{display:"flex",gap:8,flexWrap:"wrap"}},
+        L.map(s=>h("a",{key:s.id,href:"#help-"+s.id,className:"btn",style:{padding:"4px 10px",fontSize:12,textDecoration:"none"},
+          onClick:e=>{ e.preventDefault(); const el=document.getElementById("help-"+s.id); if(el) el.scrollIntoView({behavior:"smooth",block:"start"}); }},s.title)),
+        h("button",{className:"btn",onClick:()=>window.print()},"⎙ Print / PDF"))),
+    L.map(s=>{ const ed=s.page? can(s.page,"edit") : s.manager? user.manager : false;
+      return h("div",{key:s.id,id:"help-"+s.id,className:"card",style:{marginTop:14,scrollMarginTop:"calc(var(--hdrH,90px) + 12px)"}},
+        h("div",{style:{display:"flex",alignItems:"center",gap:10}},h("h3",{style:{margin:0}},s.title),
+          s.page? h("span",{className:"badge",style:ed?{color:"var(--good)",borderColor:"var(--good)"}:null},ed?"You can edit":"View only") : null),
+        h("div",{className:"csub",style:{margin:"4px 0 0"}},s.intro),
+        list("What you see",s.use),
+        ed? list("What you can do",s.edit,"var(--good)") : null,
+        list("Good to know",s.tips)); }),
+    h("div",{className:"muted",style:{fontSize:12,margin:"16px 2px"}},"Questions or access changes: contact the Manager."));
+}
 /* ============================== APP ============================== */
 const NAV=[
   {grp:"Overview"},
@@ -4832,6 +4936,7 @@ const NAV=[
   {grp:"Settings"},
   {id:"access",ic:"⚿",name:"Access"},
   {id:"settings",ic:"⚙",name:"Settings"},
+  {id:"help",ic:"?",name:"Help"},
 ];
 const TITLES={
   dashboard:["Dashboard","Business status · customers, pipeline and plan coverage"],
@@ -4845,7 +4950,8 @@ const TITLES={
   stock:["Stock","Production plan · ETD / ETA / delivery Korea → UK · GB and KR stock, linked to Sales"],
   perf:["Performance report","BP / FCST / Actual by segment and customer · month, quarter and year to date"],
   access:["Access","Who can open the console, which pages they see and where they can enter numbers"],
-  settings:["Settings","Pricing, assumptions & data"]
+  settings:["Settings","Pricing, assumptions & data"],
+  help:["Help","How to use each menu — shown for your access"]
 };
 
 function App(){
@@ -4857,7 +4963,10 @@ function App(){
     try{ sessionStorage.removeItem("hx_pc_user"); }catch(e){}
     if(GMODE){ setIdToken(""); try{ google.accounts.id.disableAutoSelect(); }catch(e){} location.reload(); return; }
     setUser(null); };
-  const [tab,setTab]=useState("dashboard");
+  // a link to #help or #help-<section> opens the manual (e.g. from the welcome e-mail)
+  const hash0=String(location.hash||"").replace("#","");
+  const [tab,setTab]=useState(hash0.startsWith("help")?"help":"dashboard");
+  const [helpFocus,setHelpFocus]=useState(hash0.startsWith("help-")?hash0.slice(5):"");
   const [year,setYear]=useState(CUR_YEAR);
   const [navOpen,setNavOpen]=useState(false);
   // theme: "system" (follow OS) | "light" | "dark"; remembered per browser
@@ -4873,7 +4982,7 @@ function App(){
   if(!user) return h(Gate,{onEnter:setUser});
   const role=user.role, channel=user.channel;
   // only the pages this person may see; Settings for everyone, Access for the Manager
-  const visible=id=> id==="settings" ? true : id==="access" ? user.manager : id==="profit" ? (can("profit","view")||can("price","view")) : can(id,"view");
+  const visible=id=> id==="settings"||id==="help" ? true : id==="access" ? user.manager : id==="profit" ? (can("profit","view")||can("price","view")) : can(id,"view");
   const nav0=NAV.filter(n=>n.grp||visible(n.id));
   const nav=nav0.filter((n,i)=>!n.grp || (nav0[i+1] && !nav0[i+1].grp)); // drop groups left empty
   if(!visible(tab)){ const first=nav.find(n=>!n.grp); if(first && first.id!==tab){ setTimeout(()=>setTab(first.id),0); } }
@@ -4888,12 +4997,14 @@ function App(){
     : tab==="perf" ? h(PerfTab,{user,year})
     : tab==="insight" ? h("div",null, h(SalesSummary,{year,setYear,user}), h("div",{style:{height:22}}), h(InsightTab,{user,year,setYear}))
     : tab==="access" && user.manager ? h(AccessTab,{user})
+    : tab==="help" ? h(HelpTab,{user,focus:helpFocus})
     : h(SettingsTab,{user});
 
   const pick=(id)=>{
     const u=unsavedList();
     if(u.length && id!==tab && !confirm("Not saved to the Google Sheet yet:\n• "+u.join("\n• ")+"\n\nYour numbers stay in this window, but nobody else sees them and they are lost if you close or refresh.\n\nGo to the other menu anyway?")) return;
-    setTab(id);setNavOpen(false)};
+    setTab(id);setNavOpen(false); if(id==="help") setHelpFocus(""); };
+  const helpFor={dashboard:"dashboard",insight:"insight",sales:"sales",fcst:"fcst",pipeline:"pipeline",stock:"stock",price:"price",profit:can("price","view")?"price":"profit",perf:"perf",bp:"bp",access:"access",settings:"settings"};
   return h("div",{className:"shell"},
     navOpen?h("div",{className:"scrim open",onClick:()=>setNavOpen(false)}):null,
     h("aside",{className:"sidebar"+(navOpen?" open":"")},
@@ -4919,6 +5030,7 @@ function App(){
           h("div",{style:{display:"flex",alignItems:"center",gap:10}},
             h(AutoSaveBadge),
             ["sales","fcst","pipeline","stock","price","profit","perf","insight","bp"].includes(tab)? h("button",{className:"btn",onClick:()=>exportPage(T[0]),title:"Download the tables on this page (CSV, opens in Excel)"},"⤓ Excel") : null,
+            tab!=="help"? h("button",{className:"btn",title:"How to use this page",onClick:()=>{ setHelpFocus(""); setTimeout(()=>setHelpFocus(helpFor[tab]||"start"),0); setTab("help"); }},"? Help") : null,
             ThemeToggle,
             h("span",{className:"badge"}, scopeLabel(user))))),
       h("div",{className:"content"},

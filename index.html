@@ -247,7 +247,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v6.20.3 · 2026-12-18"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.20.4 · 2026-12-18"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -1799,13 +1799,25 @@ function WeeklyEntry({user,year}){
   const [hidden,setHidden]=useState(()=>{ try{ return JSON.parse(localStorage.getItem(HID_KEY)||"[]"); }catch(e){ return []; } });
   const saveHidden=(list)=>{ setHidden(list); try{ localStorage.setItem(HID_KEY,JSON.stringify(list)); }catch(e){} };
   const rk=(r)=>r.c+"||"+r.ch;
+  // order inside a segment: units sold this year (both products), fixed when the year/month is opened so rows don't jump while typing
+  const volKey=useMemo(()=>{ const m={}; (WEEKLY[String(year)]||[]).forEach(w=>{ if(w.units>0&&String(w.we).slice(0,4)===String(year)) m[w.c+"||"+w.ch]=(m[w.c+"||"+w.ch]||0)+w.units; }); return m; },[year,emonth]);
+  const vol=r=>volKey[rk(r)]||0;
   const custs = shownBase
     .filter(r=> !hidden.includes(rk(r)) || monthHas(r))   // a row with numbers this month is never hidden
     .filter(r=> efilter==="all" || r.ch===efilter)
-    .sort((a,b)=> a.ch===b.ch ? a.c.localeCompare(b.c) : CHANNELS.indexOf(a.ch)-CHANNELS.indexOf(b.ch));
+    .sort((a,b)=> a.ch===b.ch ? (vol(b)-vol(a) || a.c.localeCompare(b.c)) : CHANNELS.indexOf(a.ch)-CHANNELS.indexOf(b.ch));
   // ad-hoc new customers added during this session (appear in the grid so you can type their actuals)
   const [extra,setExtra]=useState([]);
   extra.forEach(e=>{ if(!hidden.includes(rk(e)) && !custs.some(r=>r.c===e.c&&r.ch===e.ch)) custs.push(e); });
+  // segment header row (subtotal of this product for the weeks shown) — only when more than one segment is listed
+  const segHead=(r,ri)=>{ if(ri>0&&custs[ri-1].ch===r.ch) return null; if(new Set(custs.map(x=>x.ch)).size<2) return null;
+    const inSeg=custs.filter(x=>x.ch===r.ch), wk=weeks.map(w=>inSeg.reduce((a,x)=>a+weeklyUnits(year,x.c,x.ch,pkey,w.we),0));
+    return h("tr",{style:{background:"var(--azure-soft)"}},
+      h("td",{style:{fontWeight:800,textAlign:"left",position:"sticky",left:0,background:"var(--azure-soft)",zIndex:1}},r.ch,
+        h("span",{style:{fontWeight:400,fontSize:11,color:"var(--muted)",marginLeft:6}},inSeg.length+" customer"+(inSeg.length>1?"s":""))),
+      h("td"),
+      wk.map((v,i)=>h("td",{key:i,className:"tnum",style:{textAlign:"center",fontWeight:700}},v||"–")),
+      h("td",{className:"tnum",style:{textAlign:"right",fontWeight:800}},wk.reduce((a,b)=>a+b,0)||"–")); };
   const removeRow=(r)=>{
     const has=weeks.some(w=>weeklyUnits(year,r.c,r.ch,"mx7",w.we)||weeklyUnits(year,r.c,r.ch,"mxpro",w.we));
     if(has){ alert(r.c+" has actuals in "+MONTHS[emonth]+" "+year+". Clear those numbers (MX7 and MX Pro) and save first, then remove the row."); return; }
@@ -1912,7 +1924,7 @@ function WeeklyEntry({user,year}){
             null)),
           h("th",{style:{textAlign:"right"}},"Month"))),
         h("tbody",null,
-          custs.length? custs.map((r,ri)=>{
+          custs.length? custs.map((r,ri)=>{ const __row=(()=>{
             const rowTot=weeks.reduce((a,w)=>a+weeklyUnits(year,r.c,r.ch,pkey,w.we),0);
             const xBtn=(onClick,label)=>h("button",{onClick,title:label,"aria-label":label,
               style:{border:"1px solid var(--line-strong)",background:"var(--surface)",color:"var(--muted)",borderRadius:5,width:22,height:22,lineHeight:"18px",padding:0,marginRight:8,cursor:"pointer",fontSize:13}},"×");
@@ -1953,7 +1965,7 @@ function WeeklyEntry({user,year}){
                   h("td",null,""),
                   weeks.map((w,k)=>h("td",{key:k,style:{padding:"3px 4px",textAlign:"center"}}, cellIn(w,b))),
                   h("td",{className:"tnum",style:{textAlign:"right"}}, bt||"–")); }));
-          }) : h("tr",null,h("td",{colSpan:weeks.length+3,style:{padding:"18px",textAlign:"center",color:"var(--muted)"}},"No customers in scope — add one below.")),
+          })(); return h(React.Fragment,{key:"f"+ri}, segHead(r,ri), __row); }) : h("tr",null,h("td",{colSpan:weeks.length+3,style:{padding:"18px",textAlign:"center",color:"var(--muted)"}},"No customers in scope — add one below.")),
           h("tr",{className:"tot"},
             h("td",{style:{position:"sticky",left:0,background:"var(--sun)",zIndex:1}},"Total "+eprod),
             h("td",null,""),

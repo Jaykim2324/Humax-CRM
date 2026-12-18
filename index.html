@@ -246,7 +246,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v6.18.1 · 2026-12-18"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.18.2 · 2026-12-18"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -4452,7 +4452,6 @@ function PriceTab({user,view:fv}){
   const termsView=h("div",{className:"card",style:{padding:0,overflow:"hidden"}},
     h("div",{style:{padding:"13px 16px"}},h("h3",null,"Payment terms"),
       h("div",{className:"csub",style:{margin:0}},nSet+" of "+nPriced+" priced customers have payment terms. Terms apply to all the customer's current price lines and show in the customer panel.")),
-    h("datalist",{id:"terms-opts"},termsOpts.map(t=>h("option",{key:t,value:t}))),
     h("div",{className:"tbl-wrap",style:{border:"none",borderRadius:0}},h("table",null,
       h("thead",null,h("tr",null,h("th",{style:{textAlign:"left"}},"Customer"),h("th",{style:{textAlign:"left"}},"Segment"),h("th",{style:{textAlign:"left"}},"Stage"),
         h("th",{style:{textAlign:"left"}},"Price status"),h("th",{style:{textAlign:"left",minWidth:240}},"Payment terms"))),
@@ -4462,8 +4461,14 @@ function PriceTab({user,view:fv}){
           h("td",{style:{textAlign:"left",color:STAGE_COLOR[d.stage]}},d.noDeal?"—":d.stage),
           h("td",{style:{textAlign:"left"}},kd?KindBadge(kd):h("span",{className:"muted"},"No price yet")),
           h("td",{style:{textAlign:"left"}}, !L.length? h("span",{className:"muted",style:{fontSize:12}},"Add a price first")
-            : edit? h("input",{list:"terms-opts",value:T.length>1?"":T[0],placeholder:T.length>1?"Mixed: "+T.filter(Boolean).join(" / "):"e.g. 60 days EOM",
-                "aria-label":"Payment terms for "+d.c,onChange:e=>setTerms(d,e.target.value),style:{...inp,width:230,padding:"5px 8px"}})
+            : edit? h("select",{value:T.length>1?"__mixed":(T[0]||""),"aria-label":"Payment terms for "+d.c,style:{...inp,width:250,padding:"5px 8px"},
+                onChange:e=>{ const v=e.target.value; if(v==="__mixed") return;
+                  if(v==="__other"){ const t=(prompt("Payment terms for "+d.c+":",T.length===1?T[0]:"")||"").trim(); if(t) setTerms(d,t); return; }
+                  setTerms(d,v); }},
+                h("option",{value:""},"— Not set —"),
+                T.length>1? h("option",{value:"__mixed"},"Mixed: "+T.filter(Boolean).join(" / ")) : null,
+                termsOpts.map(t=>h("option",{key:t,value:t},t)),
+                h("option",{value:"__other"},"Other…"))
             : (T.filter(Boolean).join(" / ")||h("span",{className:"muted"},"Not set")))); })
         : h("tr",null,h("td",{colSpan:5,className:"muted",style:{padding:18,textAlign:"center"}},"No customers in this filter."))))));
 

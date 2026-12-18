@@ -246,7 +246,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v6.18.4 · 2026-12-18"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.19.0 · 2026-12-18"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -1457,6 +1457,58 @@ function SalesSummary({year,setYear,user}){
 
 /* ============================== BP vs FCST BY CUSTOMER (Performance, 2027) ==============================
    ① in the BP and in the Pipeline · ② in the BP only (target with no deal behind it) · ③ in the Pipeline only (upside). */
+/* Next 3 months: BP against the Pipeline FCST by segment — how many units are short and how much more FCST / Pipeline is needed */
+function Next3Card({user,repCh}){
+  usePipe(); useBpv();
+  const [prod,setProd]=useState("all");
+  const MS=[1,2,3].map(k=>{ const t=CUR_MONTH+k; return {y:CUR_YEAR+Math.floor(t/12), i:t%12}; });
+  const lab=({y,i})=>MONTHS[i].slice(0,3)+(y!==CUR_YEAR||MS.some(x=>x.y!==CUR_YEAR)?" "+String(y).slice(2):"");
+  const PK=prod==="all"?["mx7","mxpro"]:[prod];
+  const inCh=ch=> user.role==="rep"? ch===user.channel : (repCh==="all"||ch===repCh);
+  const segs=CHANNELS.filter(inCh);
+  const bpOf=(seg,{y,i})=>{ const ab=activeBp(y), d=ab&&ab.data&&ab.data[seg]; return d? PK.reduce((a,k)=>a+((d[k]||[])[i]||0),0) : 0; };
+  const fcOf=(seg,{y,i})=>{ const o={Live:0,Awarded:0,Proposal:0,RFP:0};
+    pipeFor(String(y)).filter(d=>d.ch===seg&&FC_STAGES.includes(normStage(d.stage))).forEach(d=>PK.forEach(k=>{ o[normStage(d.stage)]+=((d.m&&d.m[k])||[])[i]||0; })); return o; };
+  const rows=segs.map(seg=>{ const per=MS.map(m=>{ const st=fcOf(seg,m), bp=bpOf(seg,m), fc=st.Live+st.Awarded+st.Proposal+st.RFP; return {bp,st,fc}; });
+    const T=k=>per.reduce((a,x)=>a+x[k],0), S=s=>per.reduce((a,x)=>a+x.st[s],0);
+    return {seg,per,bp:T("bp"),fc:T("fc"),firm:S("Live")+S("Awarded"),open:S("Proposal")+S("RFP")}; });
+  const tot={seg:"Total",per:MS.map((_,j)=>({bp:rows.reduce((a,r)=>a+r.per[j].bp,0),fc:rows.reduce((a,r)=>a+r.per[j].fc,0)})),
+    bp:rows.reduce((a,r)=>a+r.bp,0),fc:rows.reduce((a,r)=>a+r.fc,0),firm:rows.reduce((a,r)=>a+r.firm,0),open:rows.reduce((a,r)=>a+r.open,0)};
+  const f=v=>Math.round(v).toLocaleString(), sg=v=>v>0?"+"+f(v):v<0?"−"+f(-v):"0";
+  const gapCell=(fc,bp,strong)=>h("td",{className:"tnum",style:{fontWeight:strong?700:600,color:fc-bp<0?"var(--bad)":"var(--good)"}},bp||fc?sg(fc-bp):"–");
+  const mx=Math.max(1,...rows.map(r=>Math.max(r.bp,r.fc)));
+  const bar=r=>h("div",{style:{position:"relative",height:14,background:"var(--surface-2)",borderRadius:4,minWidth:160}},
+    h("div",{style:{position:"absolute",left:0,top:0,bottom:0,width:(r.firm/mx*100)+"%",background:"var(--good)",borderRadius:"4px 0 0 4px"}}),
+    h("div",{style:{position:"absolute",left:(r.firm/mx*100)+"%",top:0,bottom:0,width:(r.open/mx*100)+"%",background:"#6b5fb5",opacity:.55}}),
+    r.bp? h("div",{title:"BP "+f(r.bp),style:{position:"absolute",left:"calc("+(r.bp/mx*100)+"% - 1px)",top:-3,bottom:-3,width:2,background:"var(--ink)"}}) : null);
+  // a surplus in one segment does not fill another: the total need is the sum of the segment shortfalls
+  const needOf=r=> r.seg==="Total"? rows.reduce((a,x)=>a+Math.max(0,x.bp-x.fc),0) : Math.max(0,r.bp-r.fc);
+  const line=(r,isTot)=>{ const firmGap=Math.max(0,r.bp-r.firm), need=needOf(r), cov=firmGap? r.open/firmGap : null;
+    return h("tr",{key:r.seg,className:isTot?"tot":null},
+      h("td",{style:{textAlign:"left",fontWeight:600}},r.seg),
+      r.per.map((x,j)=>gapCell(x.fc,x.bp)),
+      h("td",{className:"tnum",style:{fontWeight:600}},f(r.bp)),
+      h("td",{className:"tnum"},f(r.firm)), h("td",{className:"tnum"},f(r.open)), h("td",{className:"tnum",style:{fontWeight:600}},f(r.fc)),
+      gapCell(r.fc,r.bp,true),
+      h("td",{className:"tnum",style:{color:cov==null?"var(--good)":cov>=1?"var(--good)":cov>=.5?"var(--warn)":"var(--bad)",fontWeight:600}}, cov==null?"covered":(Math.round(cov*10)/10)+"×"),
+      h("td",{className:"tnum",style:{fontWeight:800,color:need?"var(--bad)":"var(--good)"}}, need? f(need) : "✓"),
+      isTot? h("td") : h("td",{style:{width:"24%"}},bar(r))); };
+  const span=lab(MS[0])+" – "+lab(MS[2]), needT=needOf(tot);
+  return h("div",{className:"card",style:{marginTop:14,padding:0,overflow:"hidden"}},
+    h("div",{style:{padding:"13px 16px",display:"flex",justifyContent:"space-between",gap:10,flexWrap:"wrap",alignItems:"flex-start"}},
+      h("div",null,h("h3",null,"Next 3 months — BP vs FCST by segment ("+span+")"),
+        h("div",{className:"csub",style:{margin:0}},"Firm = Live + Awarded · Open = Proposal + RFP · Coverage = Open ÷ (BP − Firm) · Need = BP − all FCST: units still to add to the FCST / Pipeline (total = sum of the segments short).")),
+      h("div",{style:{display:"flex",gap:10,alignItems:"center"}},
+        h("div",{className:"seg"},[["all","All"],["mx7","MX7"],["mxpro","MX Pro"]].map(([k,n])=>h("button",{key:k,className:prod===k?"on":"",onClick:()=>setProd(k)},n))),
+        h("div",{style:{textAlign:"right"}},h("div",{className:"muted",style:{fontSize:11}},"Need to add"),
+          h("div",{style:{fontSize:22,fontWeight:800,color:needT?"var(--bad)":"var(--good)"}},needT?f(needT)+" units":"On plan")))),
+    h("div",{className:"tbl-wrap",style:{border:"none",borderRadius:0}},h("table",null,
+      h("thead",null,
+        h("tr",null,h("th",{style:{textAlign:"left"}},"Segment"),MS.map((m,j)=>h("th",{key:j},"Gap "+lab(m))),
+          h("th",null,"BP"),h("th",null,"Firm"),h("th",null,"Open"),h("th",null,"FCST"),h("th",null,"Gap"),h("th",null,"Coverage"),h("th",null,"Need"),
+          h("th",{style:{textAlign:"left"}},h("span",{style:{color:"#7fd8b8"}},"■")," firm ",h("span",{style:{color:"#b3aadf"}},"■")," open  | BP"))),
+      h("tbody",null, rows.map(r=>line(r)), segs.length>1? line(tot,true) : null))));
+}
 function BpCustCard({user,year,repCh}){
   usePipe();
   const [open,setOpen]=useState({1:true,2:true,3:true});
@@ -3097,6 +3149,7 @@ function PerfTab({user,year:yearProp}){
                 h("td",{className:"tnum",style:{textAlign:"right"}},f(sum(tot)))) : null)))); })(),
 
     h("div",{style:{marginTop:14}}, h(SalesTab,{key:"seg"+year,user,year,segOnly:true,month:isMonth?m:LM})),
+    h(Next3Card,{user,repCh}),
     h(BpCustCard,{user,year,repCh}),
     h("div",{className:"muted",style:{fontSize:11.5,marginTop:12,lineHeight:1.6}},
       "Pick a Sales rep, then a period: YTD shows the year-to-date performance; a month shows that month's summary. "+

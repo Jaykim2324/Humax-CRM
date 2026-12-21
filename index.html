@@ -247,7 +247,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v6.21.0 · 2026-12-21"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.21.1 · 2026-12-21"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -2376,7 +2376,8 @@ function PipelineTab({user,year}){
   const rowTot=(seg)=> new Set(scoped.filter(d=>d.ch===seg).map(d=>d.c)).size;
   const grand = new Set(scoped.filter(d=>segs.includes(d.ch)).map(d=>d.c)).size;
   const deals=scoped.filter(d=> stageFilter==="all"||d.stage===stageFilter)
-    .slice().sort((a,b)=>STAGES.indexOf(a.stage)-STAGES.indexOf(b.stage) || a.c.localeCompare(b.c));
+    .slice().sort((a,b)=>CHANNELS.indexOf(a.ch)-CHANNELS.indexOf(b.ch) || STAGES.indexOf(a.stage)-STAGES.indexOf(b.stage) || a.c.localeCompare(b.c));
+  const multiSeg=new Set(deals.map(d=>d.ch)).size>1;
   const scopeLabel = (chFilter==="all"?"All channels":chFilter)+(role==="rep"&&chFilter!==channel?" · view only outside "+channel:"");
   const annual=(d)=> sum(pm(d.m,"All"));
 
@@ -2507,7 +2508,12 @@ function PipelineTab({user,year}){
             h("th",{style:{width:60}},""))),
           h("tbody",null,
             deals.length? deals.map((d,ri)=>{ const fc=FC_STAGES.includes(d.stage), ed=canEditDeal(d,"pipeline");
-              return h("tr",{key:d.c+"|"+d.ch},
+              const segHead= multiSeg&&(ri===0||deals[ri-1].ch!==d.ch) ? (()=>{ const L=deals.filter(x=>x.ch===d.ch), u=L.filter(x=>FC_STAGES.includes(x.stage)).reduce((a,x)=>a+annual(x),0);
+                return h("tr",{key:"seg-"+d.ch,style:{background:"var(--azure-soft)"}},
+                  h("td",{colSpan:5,style:{fontWeight:800,textAlign:"left"}},d.ch,
+                    h("span",{style:{fontWeight:400,fontSize:11,color:"var(--muted)",marginLeft:6}},L.length+" deal"+(L.length>1?"s":"")+(role==="rep"&&d.ch===channel?" · mine":""))),
+                  h("td",{className:"tnum",style:{textAlign:"right",fontWeight:800}},u?u.toLocaleString():"–"), h("td")); })() : null;
+              return h(React.Fragment,{key:d.c+"|"+d.ch}, segHead, h("tr",null,
                 h("td",{style:{whiteSpace:"nowrap"}}, CustLink(d.c,d.ch),
                   d.isNew? h("span",{className:"badge",style:{marginLeft:6,background:"var(--azure-soft)",color:"var(--azure)",borderColor:"var(--azure)"}},"NEW"):null),
                 h("td",null, role!=="rep" && can("pipeline")
@@ -2529,7 +2535,7 @@ function PipelineTab({user,year}){
                   h("button",{onClick:()=>editName(d),title:"Rename "+d.c,"aria-label":"Rename "+d.c,
                     style:{border:"1px solid var(--line-strong)",background:"var(--surface)",color:"var(--muted)",borderRadius:5,width:22,height:22,lineHeight:"18px",padding:0,cursor:"pointer",fontSize:12,marginRight:4}},"✎"),
                   h("button",{onClick:()=>removeDeal(d),title:"Delete "+d.c,"aria-label":"Delete "+d.c,
-                    style:{border:"1px solid var(--line-strong)",background:"var(--surface)",color:"var(--muted)",borderRadius:5,width:22,height:22,lineHeight:"18px",padding:0,cursor:"pointer",fontSize:13}},"×"))));
+                    style:{border:"1px solid var(--line-strong)",background:"var(--surface)",color:"var(--muted)",borderRadius:5,width:22,height:22,lineHeight:"18px",padding:0,cursor:"pointer",fontSize:13}},"×")))));
             }) : h("tr",null,h("td",{colSpan:7,style:{padding:"18px",textAlign:"center",color:"var(--muted)"}},"No deals at this stage."))
           )))
     ),

@@ -247,7 +247,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v6.20.4 · 2026-12-18"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.21.0 · 2026-12-21"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -764,6 +764,8 @@ function AutoSaveBadge(){ const [,t]=useState(0); useUnsaved();
   return h("span",{className:"muted",style:{fontSize:12,whiteSpace:"nowrap",color:AUTOSAVE.state==="error"?"var(--bad)":null},title:AUTOSAVE.at?"Last saved "+AUTOSAVE.at.toLocaleTimeString():null},txt); }
 // deals still to be won: these get an Activity, an expected close month and a "last update" (Live / Awarded need none)
 const ACT_STAGES=["Proposal","RFP","Prospect","Suspect"];
+// a Sales rep can see every segment in Pipeline / FCST but change only deals in their own segment
+function canEditDeal(d,page){ return can(page||"pipeline") && !(ME&&ME.channel&&d.ch!==ME.channel); }
 function setDealFieldAll(key,k,v){ PIPE_YEARS.forEach(y=>pipeFor(y).forEach(d=>{ if(pkeyOf(d)===key){ d[k]=v; markUnsaved("pipeline",y); } })); touchDeal(key); bumpPipe(); }
 // log an activity on a deal: kept in the history (Config stage_log) and as the deal's latest note
 async function logActivity(d,text){
@@ -2367,15 +2369,15 @@ function PipelineTab({user,year}){
   const [prodFilter,setProdFilter]=useState("All");
   const uns=useUnsaved();
   const setDirty=()=>markUnsaved("pipeline",pyear);
-  const scoped=pipe.filter(d=> (role==="rep" ? d.ch===channel : (chFilter==="all"||d.ch===chFilter)) && prodHas(d,prodFilter));
-  const segs = role==="rep" ? [channel] : (chFilter==="all"? CHANNELS : [chFilter]);
+  const scoped=pipe.filter(d=> (chFilter==="all"||d.ch===chFilter) && prodHas(d,prodFilter));
+  const segs = chFilter==="all"? CHANNELS : [chFilter];
   const cell=(seg,st)=> new Set(scoped.filter(d=>d.ch===seg&&d.stage===st).map(d=>d.c)).size;
   const colTot=(st)=> new Set(scoped.filter(d=>segs.includes(d.ch)&&d.stage===st).map(d=>d.c)).size;
   const rowTot=(seg)=> new Set(scoped.filter(d=>d.ch===seg).map(d=>d.c)).size;
   const grand = new Set(scoped.filter(d=>segs.includes(d.ch)).map(d=>d.c)).size;
   const deals=scoped.filter(d=> stageFilter==="all"||d.stage===stageFilter)
     .slice().sort((a,b)=>STAGES.indexOf(a.stage)-STAGES.indexOf(b.stage) || a.c.localeCompare(b.c));
-  const scopeLabel = role==="rep"?channel:(chFilter==="all"?"All channels":chFilter);
+  const scopeLabel = (chFilter==="all"?"All channels":chFilter)+(role==="rep"&&chFilter!==channel?" · view only outside "+channel:"");
   const annual=(d)=> sum(pm(d.m,"All"));
 
   // A deal is one customer+segment across years: each year's tab (Pipeline_2026, Pipeline_2027) holds its own
@@ -2440,9 +2442,9 @@ function PipelineTab({user,year}){
     h("div",{className:"toolbar"},
       h("div",{className:"seg"}, PIPE_YEARS.map(yy=>
         h("button",{key:yy,className:pyear===yy?"on":"",onClick:()=>setPyear(yy)}, String(yy)))),
-      role!=="rep" ? h("select",{value:chFilter,onChange:e=>setChFilter(e.target.value)},
+      h("select",{value:chFilter,onChange:e=>setChFilter(e.target.value),"aria-label":"Segment filter"},
         h("option",{value:"all"},"All segments"),
-        CHANNELS.map(c=>h("option",{key:c,value:c}, c))) : null,
+        CHANNELS.map(c=>h("option",{key:c,value:c}, c+(role==="rep"&&c===channel?" (mine)":"")))),
       h("select",{value:stageFilter,onChange:e=>setStageFilter(e.target.value)},
         h("option",{value:"all"},"All stages"),
         STAGES.map(s=>h("option",{key:s,value:s}, s))),
@@ -2504,7 +2506,7 @@ function PipelineTab({user,year}){
             h("th",{style:{textAlign:"right"}},pyear+" FCST units"),
             h("th",{style:{width:60}},""))),
           h("tbody",null,
-            deals.length? deals.map((d,ri)=>{ const fc=FC_STAGES.includes(d.stage);
+            deals.length? deals.map((d,ri)=>{ const fc=FC_STAGES.includes(d.stage), ed=canEditDeal(d,"pipeline");
               return h("tr",{key:d.c+"|"+d.ch},
                 h("td",{style:{whiteSpace:"nowrap"}}, CustLink(d.c,d.ch),
                   d.isNew? h("span",{className:"badge",style:{marginLeft:6,background:"var(--azure-soft)",color:"var(--azure)",borderColor:"var(--azure)"}},"NEW"):null),
@@ -2512,18 +2514,18 @@ function PipelineTab({user,year}){
                   ? h("select",{value:d.ch,onChange:e=>setDealChan(d,e.target.value),style:selStyle,"aria-label":"Segment for "+d.c},
                       CHANNELS.map(c=>h("option",{key:c,value:c}, c)))
                   : d.ch),
-                h("td",null, can("pipeline")
+                h("td",null, ed
                   ? h("select",{value:dealProd(d),onChange:e=>setDealProd(d,e.target.value),style:selStyle,"aria-label":"Product for "+d.c},
                       DEAL_PRODS_UI.map(p=>h("option",{key:p,value:p}, p)))
                   : dealProd(d)),
                 h("td",{style:{whiteSpace:"nowrap"}},
                   h("span",{style:{display:"inline-block",width:8,height:8,borderRadius:"50%",background:STAGE_COLOR[d.stage]||"#9aa7b8",marginRight:6}}),
-                  !can("pipeline")? d.stage : h("select",{value:d.stage,onChange:e=>setDealStage(d,e.target.value),style:selStyle,"aria-label":"Stage for "+d.c},
+                  !ed? d.stage : h("select",{value:d.stage,onChange:e=>setDealStage(d,e.target.value),style:selStyle,"aria-label":"Stage for "+d.c},
                     STAGES.map(s=>h("option",{key:s,value:s}, s)))),
                 h("td",null, fc? h("span",{className:"badge",style:{background:"var(--good-bg)",color:"var(--good)",borderColor:"var(--good)"}},"In FCST")
                                 : h("span",{className:"muted",style:{fontSize:12}},"—")),
                 h("td",{className:"tnum",style:{textAlign:"right",color:fc?"var(--ink)":"var(--faint)"},title:fc?"In the FCST tab":"Quantities only from RFP"}, fc? annual(d).toLocaleString() : "–"),
-                h("td",{style:{textAlign:"center",whiteSpace:"nowrap"}}, !can("pipeline")? null : h(React.Fragment,null,
+                h("td",{style:{textAlign:"center",whiteSpace:"nowrap"}}, !ed? null : h(React.Fragment,null,
                   h("button",{onClick:()=>editName(d),title:"Rename "+d.c,"aria-label":"Rename "+d.c,
                     style:{border:"1px solid var(--line-strong)",background:"var(--surface)",color:"var(--muted)",borderRadius:5,width:22,height:22,lineHeight:"18px",padding:0,cursor:"pointer",fontSize:12,marginRight:4}},"✎"),
                   h("button",{onClick:()=>removeDeal(d),title:"Delete "+d.c,"aria-label":"Delete "+d.c,
@@ -2569,7 +2571,7 @@ function FcstTab({user,year}){
     if(!v && !FC_FROM_DM(NEXT_M.yr)){ const r2=await takeFcstSnapshot(NEXT_M.yr, NEXT_M.mi, "re-locked"); if(!r2.ok && res.ok) alert(failMsg(r2,"Fixed FCST snapshot · "+nmKey)); }
   };
   const editable = prod!=="All" && can("fcst");
-  const inScope=(d)=> FC_STAGES.includes(d.stage) && (role==="rep" ? d.ch===channel : (chFilter==="all"||d.ch===chFilter)) && prodHas(d,prod);
+  const inScope=(d)=> FC_STAGES.includes(d.stage) && (chFilter==="all"||d.ch===chFilter) && prodHas(d,prod);
   // rows for a year: that year's Live/Contract/Awarded deals, plus this year's ones not yet in that year's list
   // (e.g. in December, Jan entries for next year). A carried-over row is written into that year's list on first entry.
   const rowsFor=(yr)=>{ const own=pipeFor(yr).filter(inScope); const seen=new Set(own.map(d=>d.c+"||"+d.ch));
@@ -2634,9 +2636,10 @@ function FcstTab({user,year}){
     h("div",{className:"toolbar"},
       h("div",{className:"seg"}, PIPE_YEARS.map(yy=>
         h("button",{key:yy,className:fyear===yy?"on":"",onClick:()=>setFyear(yy)}, String(yy)))),
-      role!=="rep" ? h("select",{value:chFilter,onChange:e=>setChFilter(e.target.value)},
+      h("select",{value:chFilter,onChange:e=>setChFilter(e.target.value),"aria-label":"Segment filter"},
         h("option",{value:"all"},"All channels"),
-        CHANNELS.map(c=>h("option",{key:c,value:c}, c))) : null,
+        CHANNELS.map(c=>h("option",{key:c,value:c}, c+(role==="rep"&&c===channel?" (mine)":"")))),
+      role==="rep"&&chFilter!==channel? h("span",{className:"muted",style:{fontSize:12}},"View only outside "+channel) : null,
       ProdToggle(prod,setProd),
       h("div",{className:"seg"},
         h("button",{className:unit==="units"?"on":"",onClick:()=>setUnit("units")},"Units"),
@@ -2662,7 +2665,7 @@ function FcstTab({user,year}){
       h("div",{className:"hlc fc"},
         h("div",{className:"hk"},fyear+" annual forecast"+(prod==="All"?"":" · "+prod)),
         (()=>{ // units + revenue (each product at its own price) + share of the active Business Plan for the same scope
-          const segs = role==="rep" ? [channel] : (chFilter==="all"?CHANNELS:[chFilter]);
+          const segs = chFilter==="all"?CHANNELS:[chFilter];
           const ks = prod==="All" ? ["mx7","mxpro"] : [PKEY[prod]];
           const fcRev = rows.reduce((a,d)=>a+ks.reduce((x,k)=>x+sum((d.m&&d.m[k])||[])*unitPD(d.c,d.ch,k),0),0);
           const ab=activeBp(fyear);
@@ -2707,7 +2710,7 @@ function FcstTab({user,year}){
               h("td",{style:{whiteSpace:"nowrap"}},
                 h("span",{style:{display:"inline-block",width:8,height:8,borderRadius:"50%",background:STAGE_COLOR[d.stage],marginRight:6}}), d.stage),
               h("td",{style:{whiteSpace:"nowrap"}},h("span",{className:"badge",style:dealProd(d)==="MX Pro"?{color:"var(--blue)",borderColor:"var(--blue)"}:null},dealProd(d))),
-              MONTHS.map((_,i)=>{ const st=status(fyear,i); const ro=!editable||st==="closed"||st==="fixed"; const v=val(d,i);
+              MONTHS.map((_,i)=>{ const st=status(fyear,i); const ro=!editable||st==="closed"||st==="fixed"||!canEditDeal(d,"fcst"); const v=val(d,i);
                 return h("td",{key:i,style:{padding:"3px 2px",textAlign:"center",background:st==="fixing"?"rgba(183,121,31,.07)":undefined}},
                   ro ? h("span",{className:"tnum",style:{fontSize:11.5,color:st==="open"?"var(--ink)":"var(--muted)",fontVariantNumeric:"tabular-nums"}}, v||"–")
                      : h("input",{type:"number",min:0,value:v||"",onFocus:e=>e.target.select(),placeholder:"0",onChange:e=>setVal(d,i,e.target.value),"aria-label":d.c+" "+MONTHS[i],
@@ -4875,14 +4878,16 @@ const HELP=[
   {id:"fcst",page:"fcst",title:"FCST",intro:"The forecast by month for deals at Live, Awarded, Proposal and RFP.",
    use:["One row per deal and product (MX7 or MX Pro), with stage and monthly units.",
      "Past months show Actual; this month and later show the forecast.",
-     "Each month’s FCST is fixed after the first weekend of the month before; fixed months are read-only and used for forecast accuracy."],
+     "Each month’s FCST is fixed after the first weekend of the month before; fixed months are read-only and used for forecast accuracy.",
+     "Sales reps can view every segment; only deals in your own segment can be changed."],
    edit:["Type units into the open months — changes save automatically and are kept in the FCST change history.",
      "Only next month is being fixed; reach the deadline before the first weekend.",
      "Managers can reopen or re-lock the next month for everyone."]},
   {id:"pipeline",page:"pipeline",title:"Pipeline",intro:"Every opportunity and its stage, per year (2026 / 2027).",
    use:["Stages: Suspect → Prospect → RFP → Proposal → Awarded → Live. Deals at RFP and above feed the FCST.",
      "One deal = one product. A customer buying MX7 and MX Pro has two deals (the MX Pro one ends with “(MX Pro)”).",
-     "Click the customer name for its detail panel: Activity, expected close, last update and recent history."],
+     "Click the customer name for its detail panel: Activity, expected close, last update and recent history.",
+     "Sales reps open on their own segment and can pick any other segment to look at; deals outside your segment are view only."],
    edit:["Add a deal, change its stage, product or units — the Pipeline saves automatically.",
      "For Proposal / RFP / Prospect / Suspect deals, write the latest step in Activity (in the customer panel). It is logged in Recent history and clears the deal from Pending items.",
      "Rename a deal with ✎; every page follows the new name."]},
@@ -5181,7 +5186,7 @@ function CustPanel({user}){
             h("text",{x:x(i)+bw/2,y:H-5,textAnchor:"middle",fontSize:9,fill:"var(--muted)"},m.slice(0,1))))),
         h("div",{className:"muted",style:{fontSize:11}},"Bars = actual · dashed = FCST still to come · line = FCST of a past month")),
       sec("Deals",
-        latestDeals.length? latestDeals.map(({d,y})=>{ const fy=pipeFor(yr).find(x=>x.c===d.c&&x.ch===d.ch), open=ACT_STAGES.includes(normStage(d.stage)), ed=can("pipeline");
+        latestDeals.length? latestDeals.map(({d,y})=>{ const fy=pipeFor(yr).find(x=>x.c===d.c&&x.ch===d.ch), open=ACT_STAGES.includes(normStage(d.stage)), ed=canEditDeal(d,"pipeline");
           const age=d.upd? Math.floor((Date.now()-new Date(d.upd+"T12:00:00"))/864e5) : null;
           return h("div",{key:d.c,style:{padding:"8px 0",borderBottom:"1px solid var(--line)",fontSize:13}},
             h("div",{style:{display:"flex",justifyContent:"space-between",gap:10}},

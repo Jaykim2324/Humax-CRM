@@ -247,7 +247,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v6.21.2 · 2026-12-22"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.21.3 · 2026-12-22"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -4387,6 +4387,15 @@ function KindBadge(k){ return h("span",{className:"badge",style:{color:PRICE_KIN
 // Payment terms offered in the dropdowns (plus any terms already used in the Price book)
 function payTermsOpts(){ return [...new Set(["30 days","30 days EOM","30 days EOM with settlement","45 days EOM","60 days","60 days EOM","90 days","Proforma (prepayment)"]
   .concat(PRICEBOOK.rows.map(r=>r.terms).filter(Boolean)))]; }
+// insert a segment header row before each segment's first line (only when more than one segment is listed)
+function segRows(list,chOf,cols,render,noun){ noun=noun||({9:"deal",5:"deal",8:"customer"})[cols]||"line"; const multi=new Set(list.map(chOf)).size>1, out=[];
+  list.forEach((x,i)=>{ const ch=chOf(x);
+    if(multi&&(i===0||chOf(list[i-1])!==ch)){ const n=list.filter(y=>chOf(y)===ch).length;
+      out.push(h("tr",{key:"seg-"+ch+"-"+i,style:{background:"var(--azure-soft)"}},h("td",{colSpan:cols,style:{fontWeight:800,textAlign:"left"}},ch,
+        h("span",{style:{fontWeight:400,fontSize:11,color:"var(--muted)",marginLeft:6}},n+" "+noun+(n>1?"s":""))))); }
+    out.push(render(x,i)); });
+  return out; }
+const segIx=ch=>{ const i=CHANNELS.indexOf(ch); return i<0?99:i; };
 function PriceTab({user,view:fv}){
   usePrice(); usePipe(); const uns=useUnsaved();
   const role=user.role, channel=user.channel, edit=can("price");
@@ -4405,7 +4414,7 @@ function PriceTab({user,view:fv}){
     dl.push({c:r.c,ch:r.ch,stage:SELLING_KINDS.includes(kd)?"Live":kd==="Awarded"?"Awarded":"Proposal",prod:"MX7",noDeal:true}); });
   const deals=dl.filter(d=>inCh(d.ch) && (stF==="all" || (stF==="quoted" ? PRICE_STAGES.includes(d.stage) : d.stage===stF))
       && (!q || d.c.toLowerCase().includes(q.toLowerCase())))
-    .sort((a,b)=>STAGES.indexOf(a.stage)-STAGES.indexOf(b.stage)||a.c.localeCompare(b.c));
+    .sort((a,b)=>segIx(a.ch)-segIx(b.ch)||STAGES.indexOf(a.stage)-STAGES.indexOf(b.stage)||a.c.localeCompare(b.c));
   const cur=currentPrices();
   const curOf=d=>cur.filter(r=>r.c===d.c&&r.ch===d.ch).sort((a,b)=>(listPriceOf(a.sku)||0)-(listPriceOf(b.sku)||0)||a.sku.localeCompare(b.sku)); // Socket, 5m, 7.5m
   const hasContract=d=>PRICEBOOK.rows.some(r=>r.c===d.c&&r.ch===d.ch&&SELLING_KINDS.includes(r.kind));
@@ -4505,7 +4514,7 @@ function PriceTab({user,view:fv}){
     h("div",{className:"tbl-wrap"},h("table",null,
       h("thead",null,h("tr",null,h("th",{style:{textAlign:"left"}},"Customer"),h("th",{style:{textAlign:"left"}},"Stage"),h("th",{style:{textAlign:"left"}},"SKU"),th("Status"),th("HW £/unit",1),
         th("Rebate",1),th("Net £/unit",1),h("th",{style:{textAlign:"right"},title:"Installation margin per install = customer price − installer cost"},"Install margin ⓘ"),th(""))),
-      h("tbody",null, deals.length? deals.map(d=>{ const L=curOf(d);
+      h("tbody",null, deals.length? segRows(deals,d=>d.ch,9,(d)=>{ const L=curOf(d);
         const head=(i)=> i===0 ? [h("td",{key:"c",style:{whiteSpace:"normal",fontWeight:600,minWidth:150,maxWidth:230,textAlign:"left"}},CustLink(d.c,d.ch),
             h("div",{className:"muted",style:{fontSize:11,fontWeight:400}},d.ch+" · "+d.prod+(d.noDeal?" · not in Pipeline":"")),
             d.stage==="Live"&&!hasContract(d)? h("div",{style:{fontSize:11,color:"var(--warn)",fontWeight:400}},"no Live / contract price"):null),
@@ -4529,7 +4538,7 @@ function PriceTab({user,view:fv}){
         : h("tr",null,h("td",{colSpan:9,className:"muted",style:{padding:18,textAlign:"center"}},"No deals in this filter."))))));
 
   // one installation price per customer (same for every SKU): the latest line with installation
-  const instRows=(()=>{ const m=new Map(); cur.filter(r=>r.inst && inCh(r.ch)).sort(sortPrice).forEach(r=>m.set(r.c+"||"+r.ch,r)); return [...m.values()].sort((a,b)=>a.c.localeCompare(b.c)); })();
+  const instRows=(()=>{ const m=new Map(); cur.filter(r=>r.inst && inCh(r.ch)).sort(sortPrice).forEach(r=>m.set(r.c+"||"+r.ch,r)); return [...m.values()].sort((a,b)=>segIx(a.ch)-segIx(b.ch)||a.c.localeCompare(b.c)); })();
   const installers={}; instRows.forEach(r=>{ const k=r.installer||"(not named)"; (installers[k]=installers[k]||[]).push(r); });
   const IL=profitLines(instYr,"acfc",inCh).filter(x=>x.pl.instN>0);
   const IT=IL.reduce((t,x)=>({n:t.n+x.pl.instN,rev:t.rev+x.pl.instRev,m:t.m+x.pl.inst}),{n:0,rev:0,m:0});
@@ -4547,7 +4556,7 @@ function PriceTab({user,view:fv}){
         h("div",{className:"csub",style:{margin:0}},"Per install: what the customer pays, what we pay the installer. Installation revenue is kept apart from HW revenue (to be tracked by job later).")),
       h("div",{className:"tbl-wrap"},h("table",null,
         h("thead",null,h("tr",null,h("th",{style:{textAlign:"left"}},"Customer"),h("th",{style:{textAlign:"left"}},"Segment"),th("Status"),h("th",{style:{textAlign:"left"}},"Installer"),th("Customer £/install",1),th("Installer £/install",1),th("Margin £",1),th("Margin %",1))),
-        h("tbody",null, instRows.length? instRows.map(r=>h("tr",{key:r.c+r.ch},
+        h("tbody",null, instRows.length? segRows(instRows,r=>r.ch,8,r=>h("tr",{key:r.c+r.ch},
           h("td",{style:{textAlign:"left",fontWeight:600}},r.c),h("td",{style:{textAlign:"left"},className:"muted"},r.ch),h("td",null,KindBadge(r.kind)),h("td",{style:{textAlign:"left"}},r.installer||"—"),
           h("td",{className:"tnum",style:{textAlign:"right"}},fmtP(r.instPrice)),h("td",{className:"tnum",style:{textAlign:"right"}},fmtP(r.instCost)),
           h("td",{className:"tnum",style:{textAlign:"right",fontWeight:700}},fmtP((r.instPrice||0)-(r.instCost||0))),
@@ -4569,7 +4578,7 @@ function PriceTab({user,view:fv}){
     h("div",{className:"tbl-wrap",style:{border:"none",borderRadius:0}},h("table",null,
       h("thead",null,h("tr",null,h("th",{style:{textAlign:"left"}},"Customer"),h("th",{style:{textAlign:"left"}},"Segment"),h("th",{style:{textAlign:"left"}},"Stage"),
         h("th",{style:{textAlign:"left"}},"Price status"),h("th",{style:{textAlign:"left",minWidth:240}},"Payment terms"))),
-      h("tbody",null, deals.length? deals.map(d=>{ const L=curOf(d), T=termsOf(d), kd=L.length?L.slice().sort(sortPrice).pop().kind:null;
+      h("tbody",null, deals.length? segRows(deals,d=>d.ch,5,d=>{ const L=curOf(d), T=termsOf(d), kd=L.length?L.slice().sort(sortPrice).pop().kind:null;
         return h("tr",{key:d.c+"||"+d.ch},
           h("td",{style:{textAlign:"left",fontWeight:600}},CustLink(d.c,d.ch)),h("td",{style:{textAlign:"left"},className:"muted"},d.ch),
           h("td",{style:{textAlign:"left",color:STAGE_COLOR[d.stage]}},d.noDeal?"—":d.stage),
@@ -4699,7 +4708,7 @@ function ProfitTab({user,view:fv,onCost}){
   const fcFrom = +yr<CUR_YEAR ? 12 : +yr>CUR_YEAR ? 0 : CUR_MONTH;
   const useAc = basis==="acfc" && fcFrom>0;
   const lines=profitLines(yr,basis,inCh);
-  const L=lines.filter(x=>x.pl.units>0).sort((a,b)=>b.pl.contrib-a.pl.contrib);
+  const L=lines.filter(x=>x.pl.units>0).sort((a,b)=>segIx(a.ch)-segIx(b.ch)||b.pl.contrib-a.pl.contrib);
   const T=L.reduce((t,x)=>{ ["units","gross","reb","net","cost","hwm","inst","instRev","contrib"].forEach(k=>t[k]+=x.pl[k]); return t; },{units:0,gross:0,reb:0,net:0,cost:0,hwm:0,inst:0,instRev:0,contrib:0});
   const costMissing=L.some(x=>x.pl.costMissing);
   const missProd=[...new Set([].concat(...L.map(x=>x.pl.miss||[])))];
@@ -4714,14 +4723,14 @@ function ProfitTab({user,view:fv,onCost}){
     const net=b.price-b.rebU, sp=b.split, cost=sp? sp.base+sp.deliv+sp.jt : null, mg=cost==null? null : net-cost;
     const opt=custCostOpt(x.c,x.ch);
     UR.push({x,k,prod:k==="mxpro"?"MX Pro":"MX7",u:b.u,price:b.price,rebU:b.rebU,net,sp,mg,rate:mg==null||!net?null:mg/net*100,instU:b.instU,contrib:mg==null?null:mg+b.instU,opt,src:x.pl.src}); }));
-  UR.sort((a,b)=>(a.mg==null?1e9:a.mg)-(b.mg==null?1e9:b.mg));
+  UR.sort((a,b)=>segIx(a.x.ch)-segIx(b.x.ch)||(a.mg==null?1e9:a.mg)-(b.mg==null?1e9:b.mg));
   const avgM=key=>{ const R=UR.filter(r=>r.k===key&&r.mg!=null); const u=R.reduce((a,r)=>a+r.u,0); return u? {mg:R.reduce((a,r)=>a+r.mg*r.u,0)/u, net:R.reduce((a,r)=>a+r.net*r.u,0)/u} : null; };
   const a7=avgM("mx7"), aP=avgM("mxpro"), below=UR.filter(r=>r.rate!=null&&r.rate<floor), low1=UR.find(r=>r.mg!=null);
   const fU=v=> v==null? "—" : (v<0?"−£":"£")+Math.abs(Math.round(v)).toLocaleString();
   const unitTable=h("div",{className:"tbl-wrap"},h("table",null,
     h("thead",null,h("tr",null,th("Customer · product"),th("Price"),th("Price £",1),th("Rebate",1),th("Net £",1),
       th("Product cost",1),th("Delivery",1),th("Jumptech",1),th("Margin £",1),th("Margin rate",1),th("Install",1),th("Contribution",1))),
-    h("tbody",null, UR.length? UR.map((r,i)=>{ const low=r.rate!=null&&r.rate<floor;
+    h("tbody",null, UR.length? segRows(UR,r=>r.x.ch,12,(r,i)=>{ const low=r.rate!=null&&r.rate<floor;
       return h("tr",{key:i},
         h("td",{style:{maxWidth:210}},h("b",null,CustLink(r.x.c,r.x.ch)),h("div",{className:"muted",style:{fontSize:11}},h("b",{style:{color:"var(--ink)",fontWeight:600}},r.prod)," · "+r.x.ch+" · "+r.x.stage)),
         h("td",null,r.src==="List"? h("span",{className:"badge",title:"No contract or proposal price: list price (estimate)"},"List · est.") : KindBadge(r.src)),
@@ -4766,7 +4775,7 @@ function ProfitTab({user,view:fv,onCost}){
             h("input",{type:"number",value:floor,onChange:e=>setFloor(+e.target.value||0),style:{...inp,width:60}}),"%"))),
       perUnit? unitTable : h("div",{className:"tbl-wrap"},h("table",null,
         h("thead",null,h("tr",null,th("Customer"),th("Price"),th("Units",1),th("Avg £/unit",1),th("Gross £",1),th("Rebate £",1),th("Net £",1),th("Variable cost £",1),th("HW margin",1),th("Install margin £",1),th("Contribution",1),th(""))),
-        h("tbody",null, L.length? L.map(x=>{ const p=x.pl, m=mPct(p.hwm,p.net), low=!p.costMissing&&m<floor;
+        h("tbody",null, L.length? segRows(L,x=>x.ch,12,x=>{ const p=x.pl, m=mPct(p.hwm,p.net), low=!p.costMissing&&m<floor;
           return h("tr",{key:x.c+x.ch},
             h("td",{style:{whiteSpace:"nowrap"}},h("b",null,CustLink(x.c,x.ch)),h("div",{className:"muted",style:{fontSize:11}},x.ch+" · "+x.stage)),
             h("td",null,p.src==="List"? h("span",{className:"badge"},"List") : KindBadge(p.src)),

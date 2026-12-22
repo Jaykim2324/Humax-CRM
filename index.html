@@ -247,7 +247,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v6.21.4 · 2026-12-22"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.22.0 · 2026-12-22"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","eCommerce","Installer/Reseller","Automotive"]; // display order everywhere: Retail, eCommerce, Installer/Reseller, Automotive
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -723,6 +723,9 @@ const prodHas=(d,p)=> p==="All" || dealProd(d)===p || dealProd(d)==="MX7 + MX Pr
 async function savePipeYears(years){
   const ok=[], bad=[];
   for(const y of years){ const r=await saveToSheet("pipeline",{ year:String(y), rows: pipeRows(y) }); clearUnsaved("pipeline",y); (r.ok?ok:bad).push(r.ok?y:{y,r}); }
+  if(!bad.length && PIPE_FINAL_PENDING){ PIPE_FINAL_PENDING=false;
+    STAGE_LOG=STAGE_LOG.concat([{d:ymd(new Date()),c:"__import",ch:"",type:"act",text:PIPE_FINAL_MARK,by:(ME&&ME.email)||"",from:"",to:""}]);
+    try{ await saveToSheet("stagelog",{list:STAGE_LOG}); }catch(e){} }
   if(!bad.length){ if(PIPE_V2_PENDING){ try{ localStorage.setItem("hx_pipe2027_v2","1"); }catch(e){} PIPE_V2_PENDING=false; }
     if(PIPE_V3_PENDING){ try{ localStorage.setItem("hx_pipe_v3","1"); }catch(e){} PIPE_V3_PENDING=false; }
     if(PIPE_V4_PENDING){ try{ localStorage.setItem("hx_pipe_v4","1"); }catch(e){} PIPE_V4_PENDING=false; } await logStageMoves(); }
@@ -870,7 +873,11 @@ function splitRetailDeals(){
    every other deal is removed from the Pipeline. Applied once for the Manager, then saved with Pipeline → Save to Sheet
    (it is not applied again once the Sheet has the "OCS other" deal). */
 const PIPE_2027_EV=[{"c":"Stearn","ch":"Retail","stage":"Live","mx7":[0,50,0,50,0,50,0,50,0,50,0,50],"mxpro":[0,0,0,5,10,20,30,40,50,50,50,50],"prod":"MX7 + MX Pro"},{"c":"CEF","ch":"Retail","stage":"Live","mx7":[20,20,20,20,20,20,20,20,20,20,20,20],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0],"prod":"MX7"},{"c":"Yesss Electric","ch":"Retail","stage":"Live","mx7":[20,20,20,20,20,20,20,20,20,20,20,20],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0],"prod":"MX7"},{"c":"Kelvelec","ch":"Retail","stage":"Live","mx7":[5,5,5,5,5,5,5,5,5,5,5,5],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0],"prod":"MX7"},{"c":"Direct Installer","ch":"Installer/Reseller","stage":"Live","mx7":[10,20,30,50,50,50,50,50,50,50,50,50],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0],"prod":"MX7"},{"c":"eCommerce and Retailer","ch":"eCommerce","stage":"Live","mx7":[8,8,8,8,8,8,8,8,8,8,8,8],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0],"prod":"MX7"},{"c":"BYD (Harmony)","ch":"Automotive","stage":"Live","mx7":[15,20,35,30,35,40,40,35,70,65,65,50],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0],"prod":"MX7"},{"c":"Toyota (OCS + ETC)","ch":"Automotive","stage":"Live","mx7":[50,50,67,0,0,0,0,0,0,0,0,0],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0],"prod":"MX7"},{"c":"OCS other","ch":"Automotive","stage":"Live","mx7":[0,0,0,80,90,90,90,90,90,90,90,90],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0],"prod":"MX7"},{"c":"NZHC - Electric Car Scheme","ch":"Automotive","stage":"Live","mx7":[1,3,5,5,5,5,5,5,5,5,5,5],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0],"prod":"MX7"},{"c":"Fleet Operations - Fleet","ch":"Automotive","stage":"Live","mx7":[30,40,70,60,70,80,80,70,140,130,130,100],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0],"prod":"MX7"},{"c":"Fleet Operations - Sal Sac","ch":"Automotive","stage":"Live","mx7":[30,40,70,60,70,80,80,70,140,130,130,100],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0],"prod":"MX7"},{"c":"Powerverse","ch":"Automotive","stage":"Live","mx7":[10,20,30,30,30,30,30,30,35,35,35,35],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0],"prod":"MX7"},{"c":"Novuna Vehicle Solution","ch":"Automotive","stage":"Awarded","mx7":[15,20,35,30,35,40,40,35,70,65,65,50],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0],"prod":"MX7"},{"c":"Toyota - Fleet","ch":"Automotive","stage":"Awarded","mx7":[0,0,0,20,40,60,80,100,120,140,160,180],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0],"prod":"MX7"},{"c":"Radius","ch":"Automotive","stage":"Awarded","mx7":[9,12,21,18,21,24,24,21,42,39,39,30],"mxpro":[0,0,0,15,25,25,25,25,25,25,25,25],"prod":"MX7 + MX Pro"},{"c":"VW Employees","ch":"Automotive","stage":"Awarded","mx7":[12,16,28,24,28,32,32,28,56,52,52,40],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0],"prod":"MX7"},{"c":"WPYC - Fleet co","ch":"Installer/Reseller","stage":"Proposal","mx7":[0,0,30,60,70,80,80,70,140,130,130,100],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0],"prod":"MX7"},{"c":"EV Heroes","ch":"Installer/Reseller","stage":"Proposal","mx7":[0,0,50,100,100,100,100,100,100,100,100,100],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0],"prod":"MX7"},{"c":"Allstar","ch":"Automotive","stage":"Proposal","mx7":[0,30,30,30,30,30,30,30,30,30,30,30],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0],"prod":"MX7"},{"c":"Octopus Fleet","ch":"Automotive","stage":"Proposal","mx7":[0,0,15,30,35,40,40,35,70,65,65,50],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0],"prod":"MX7"},{"c":"Motability","ch":"Automotive","stage":"RFP","mx7":[0,0,0,0,0,0,0,0,0,0,0,0],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0],"prod":"MX7"},{"c":"Volkswagen Group","ch":"Automotive","stage":"RFP","mx7":[0,20,20,60,70,80,80,70,140,130,130,100],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0],"prod":"MX7"},{"c":"Northgate","ch":"Automotive","stage":"RFP","mx7":[0,20,20,60,70,80,80,70,140,130,130,100],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0],"prod":"MX7"},{"c":"OVO","ch":"Automotive","stage":"RFP","mx7":[0,0,0,0,0,175,40,35,70,65,65,50],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0],"prod":"MX7"},{"c":"Mer UK","ch":"Automotive","stage":"RFP","mx7":[0,0,0,0,0,0,0,0,0,0,0,0],"mxpro":[0,0,0,5,21,24,24,21,42,39,39,30],"prod":"MX Pro"},{"c":"3TI","ch":"Automotive","stage":"Proposal","mx7":[0,0,0,0,0,0,0,0,0,0,0,0],"mxpro":[0,0,0,0,0,0,0,0,0,0,0,0],"prod":"MX7"},{"c":"Drax","ch":"Automotive","stage":"Awarded","mx7":[0,0,0,0,0,0,0,0,0,0,0,0],"mxpro":[0,0,0,5,21,24,24,21,42,39,39,30],"prod":"MX Pro"},{"c":"ParkRecharge - NIUKS","ch":"Automotive","stage":"Awarded","mx7":[0,0,0,0,0,0,0,0,0,0,0,0],"mxpro":[0,0,0,5,49,56,56,49,98,91,91,70],"prod":"MX Pro"}];
-let PIPE_V2_PENDING=false, PIPE_V3_PENDING=false, PIPE_V4_PENDING=false;
+let PIPE_V2_PENDING=false, PIPE_V3_PENDING=false, PIPE_V4_PENDING=false, PIPE_FINAL_PENDING=false;
+/* 2027 FCST from HUK_EV_Business_Plan_Final.xlsx (22 Dec 2026): monthly units per deal, Hub names. MX7 12,880 + MX Pro 1,575 = 14,455.
+   Numbers only — stages stay as they are. Applied once by the owner / a manager; a marker in the stage log (Config) stops it running again. */
+const PIPE_2027_FINAL=[{"c":"Stearn","ch":"Retail","k":"mx7","m":[65,45,45,50,50,55,55,55,60,65,65,50]},{"c":"CEF","ch":"Retail","k":"mx7","m":[0,0,0,0,0,0,0,0,0,0,0,0]},{"c":"Yesss Electric","ch":"Retail","k":"mx7","m":[0,0,0,0,0,0,0,0,0,0,0,0]},{"c":"Kelvelec","ch":"Retail","k":"mx7","m":[2,2,2,2,2,2,2,2,2,2,2,2]},{"c":"Direct Installer","ch":"Installer/Reseller","k":"mx7","m":[0,30,30,50,50,80,80,120,120,150,150,100]},{"c":"Argos (Online)","ch":"eCommerce","k":"mx7","m":[5,5,10,10,10,10,15,15,15,15,20,20]},{"c":"Humax Direct (online)","ch":"eCommerce","k":"mx7","m":[5,5,10,10,10,10,15,15,15,15,20,20]},{"c":"BYD (Harmony)","ch":"Automotive","k":"mx7","m":[15,20,35,30,35,40,40,35,70,65,65,50]},{"c":"Toyota (OCS + ETC)","ch":"Automotive","k":"mx7","m":[100,50,67,0,0,0,0,0,0,0,0,0]},{"c":"OCS other","ch":"Automotive","k":"mx7","m":[0,0,0,80,90,90,90,90,90,90,90,90]},{"c":"NZHC - Electric Car Scheme","ch":"Automotive","k":"mx7","m":[1,3,5,5,5,5,5,5,5,5,5,5]},{"c":"Fleet Operations - Fleet","ch":"Automotive","k":"mx7","m":[30,40,70,60,70,80,80,70,140,130,130,100]},{"c":"Fleet Operations - Sal Sac","ch":"Automotive","k":"mx7","m":[30,40,70,60,70,80,80,70,140,130,130,100]},{"c":"Powerverse","ch":"Automotive","k":"mx7","m":[10,20,30,30,30,30,30,30,35,35,35,35]},{"c":"Novuna Vehicle Solution","ch":"Automotive","k":"mx7","m":[15,20,35,30,35,40,40,35,70,65,65,50]},{"c":"Toyota - Fleet","ch":"Automotive","k":"mx7","m":[0,0,0,20,40,60,80,100,120,140,160,180]},{"c":"Radius","ch":"Automotive","k":"mx7","m":[9,12,21,18,21,24,24,21,42,39,39,30]},{"c":"VW Employees","ch":"Automotive","k":"mx7","m":[12,16,28,24,28,32,32,28,56,52,52,40]},{"c":"WPYC - Fleet co","ch":"Installer/Reseller","k":"mx7","m":[0,0,30,60,70,80,80,70,140,130,130,100]},{"c":"EV Heroes","ch":"Installer/Reseller","k":"mx7","m":[0,0,50,100,100,100,100,100,100,100,100,100]},{"c":"Allstar","ch":"Automotive","k":"mx7","m":[0,30,30,30,30,30,30,30,30,30,30,30]},{"c":"Octopus Fleet","ch":"Automotive","k":"mx7","m":[0,0,15,30,35,40,40,35,70,65,65,50]},{"c":"Motability","ch":"Automotive","k":"mx7","m":[0,0,0,0,0,0,0,0,0,0,0,0]},{"c":"Volkswagen Group","ch":"Automotive","k":"mx7","m":[0,20,20,60,70,80,80,70,140,130,130,100]},{"c":"Northgate","ch":"Automotive","k":"mx7","m":[0,20,20,60,70,80,80,70,140,130,130,100]},{"c":"OVO","ch":"Automotive","k":"mx7","m":[0,0,0,0,0,175,40,35,70,65,65,50]},{"c":"Mer UK","ch":"Automotive","k":"mxpro","m":[0,0,0,5,21,24,24,21,42,39,39,30]},{"c":"Drax","ch":"Automotive","k":"mxpro","m":[0,0,0,5,21,24,24,21,42,39,39,30]},{"c":"Radius (MX Pro)","ch":"Automotive","k":"mxpro","m":[0,0,0,15,25,25,25,25,25,25,25,25]},{"c":"Stearn (MX Pro)","ch":"Retail","k":"mxpro","m":[0,0,0,5,10,20,30,40,50,50,50,50]},{"c":"ParkRecharge - NIUKS","ch":"Automotive","k":"mxpro","m":[0,0,0,5,49,56,56,49,98,91,91,70]}];
+const PIPE_FINAL_MARK="pipe2027:bp-final-2212";
 /* One product per deal. Any deal with both MX7 and MX Pro quantities is split: the MX7 part keeps the name, the MX Pro
    part goes to "<name> (MX Pro)" (its MX Pro quantities are set from the combined deal). Runs on every load.
    One-off (Dec 2026, Excel ONBOARDING → Proposal): the 2027 MX Pro opportunities of Stearn, Radius, Drax and
@@ -887,21 +894,23 @@ function splitProducts(){
         d.m.mxpro=Array(12).fill(0); d.prod="MX7"; ch=true; }
       else if(d.prod==="MX7 + MX Pro" || !DEAL_PRODS_UI.includes(d.prod)){ const np= hp&&!h7? "MX Pro" : /MX ?Pro/i.test(d.c)&&!h7? "MX Pro" : "MX7"; if(d.prod!==np){ d.prod=np; ch=true; } } });
     if(ch){ any=true; if(edit) markUnsaved("pipeline",y); } });
-  if(edit && !localStorage.getItem("hx_pipe_v3")){
+  if(edit && !localStorage.getItem("hx_pipe_v3") && !pipeFinalDone()){
     const L=pipeFor("2027"), names=[["Stearn"+PRO_SFX,"Retail"],["Radius"+PRO_SFX,"Automotive"],["Drax","Automotive"],["ParkRecharge - NIUKS","Automotive"]];
     let ch=false;
     names.forEach(([c,chn])=>{ const d=L.find(x=>x.c===renameTo(c,chn)&&x.ch===chn) || L.find(x=>dealBase(x.c)===dealBase(renameTo(dealBase(c),chn))&&x.ch===chn&&x.c.endsWith(PRO_SFX)===c.endsWith(PRO_SFX));
       if(d && normStage(d.stage)!=="Proposal"){ d.stage="Proposal"; ch=true; } });
     PIPE_V3_PENDING=true; if(ch){ any=true; markUnsaved("pipeline","2027"); } }
   // Simulation_Final (16 Dec): Radius MX Pro 235 → 215 (Feb and Mar 10 each removed)
-  if(edit && !localStorage.getItem("hx_pipe_v4")){
+  if(edit && !localStorage.getItem("hx_pipe_v4") && !pipeFinalDone()){
     const d=pipeFor("2027").find(x=>x.c===renameTo("Radius","Automotive")+PRO_SFX&&x.ch==="Automotive");
     const N=[0,0,0,15,25,25,25,25,25,25,25,25];
     if(d){ const cur=(d.m&&d.m.mxpro)||[]; if(N.some((v,i)=>(+cur[i]||0)!==v)){ d.m.mxpro=N.slice(); any=true; markUnsaved("pipeline","2027"); } }
     PIPE_V4_PENDING=true; }
   if(any) bumpPipe(); }
+// once the BP Final numbers are in the Sheet, the older one-off 2027 updates never run again (in any browser)
+function pipeFinalDone(){ try{ return STAGE_LOG.some(e=>e&&e.text===PIPE_FINAL_MARK); }catch(e){ return false; } }
 function applyPipe2027(){
-  try{ if(!ME || !can("pipeline") || ME.channel) return;
+  try{ if(!ME || !can("pipeline") || ME.channel || pipeFinalDone()) return;
     const L=pipeFor("2027");
     if(L.some(d=>d.c===renameTo("OCS other","Automotive"))){
       // v2 (Simulation_Final, 15 Dec: 13,927 units): numbers only — stages and other deals stay as they are.
@@ -921,6 +930,16 @@ function applyPipe2027(){
       return Object.assign(ex||{isNew:false},{c:x.c,ch:x.ch,stage:normStage(x.stage),prod:x.prod,m:{mx7:x.mx7.slice(),mxpro:x.mxpro.slice()}}); });
     PIPE_BY_YEAR["2027"]=next;
     PIPE_YEARS.forEach(y=>markUnsaved("pipeline",y)); bumpPipe(); }catch(e){ console.warn("pipe 2027",e); } }
+function applyPipe2027Final(){
+  try{ if(!ME || !can("pipeline") || ME.channel) return;
+    if(pipeFinalDone() || ymd(new Date())>"2027-01-31") return; // done once (or too late to re-run)
+    const L=pipeFor("2027"); let n=0;
+    PIPE_2027_FINAL.forEach(x=>{ const c=renameTo(x.c,x.ch), d=L.find(e=>e.c===c&&e.ch===x.ch); if(!d) return;
+      const m7=x.k==="mx7"?x.m.slice():Array(12).fill(0), mp=x.k==="mxpro"?x.m.slice():Array(12).fill(0);
+      const o7=(d.m&&d.m.mx7)||[], op=(d.m&&d.m.mxpro)||[];
+      if(m7.some((v,i)=>(+o7[i]||0)!==v)||mp.some((v,i)=>(+op[i]||0)!==v)){ d.m={mx7:m7,mxpro:mp}; n++; } });
+    PIPE_FINAL_PENDING=true; markUnsaved("pipeline","2027"); bumpPipe();
+    console.info("2027 FCST (BP Final) applied to",n,"deals"); }catch(e){ console.warn("pipe 2027 final",e); } }
 function applyFcLikely(){
   splitRetailDeals();
   Object.entries(FCST_LIKELY_DEALS).forEach(([key,map])=>{ const [yr,mm]=key.split("-"), mi=+mm-1;
@@ -5454,6 +5473,7 @@ async function afterLoad(){
   applyPending();
   try{ splitProducts(); }catch(e){ console.warn("split",e); }
   applyBp2027Final();
+  applyPipe2027Final();
   try{ // customers taken out of the Price book for good
     const PURGE_PRICE=new Set(["Ascent - Novuna||Automotive","Starla Energy||Installer/Reseller"]);
     const before=PRICEBOOK.rows.length; PRICEBOOK.rows=PRICEBOOK.rows.filter(r=>!PURGE_PRICE.has(r.c+"||"+r.ch));

@@ -247,7 +247,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v6.22.1 · 2026-12-22"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.22.2 · 2026-12-22"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","eCommerce","Installer/Reseller","Automotive"]; // display order everywhere: Retail, eCommerce, Installer/Reseller, Automotive
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -2638,6 +2638,12 @@ function FcstTab({user,year}){
   const setVal=(d,mi,v)=>{ if(d.carry){ delete d.carry; pipeFor(fyear).push(d); } d.m[PKEY[prod]][mi]=v===""?0:Math.max(0,Math.round(+v)||0); touchDeal(pkeyOf(d)); markUnsaved("pipeline",fyear); bump(x=>x+1); bumpPipe(); };
   const colTot=(mi)=> rows.reduce((s,d)=>s+val(d,mi),0);
   const yearTot=rows.reduce((s,d)=>s+sum(pm(d.m,prod)),0);
+  // BP for the same year / channel / product (active plan), and FCST ÷ BP
+  const fcBp=Array(12).fill(0); (()=>{ const ab=activeBp(+fyear); if(!ab||!ab.data) return;
+    (chFilter==="all"?CHANNELS:[chFilter]).forEach(c=>{ const dd=ab.data[c]; if(!dd) return;
+      (prod==="All"?["mx7","mxpro"]:[PKEY[prod]]).forEach(k=>(dd[k]||[]).forEach((v,i)=>fcBp[i]+=+v||0)); }); })();
+  const fcHasBp=fcBp.some(v=>v), fcBpTot=fcBp.reduce((a,b)=>a+b,0);
+  const fcPct=(a,b)=> b? Math.round(a/b*100) : null, fcAchC=p=> p==null?"var(--faint)": p>=100?"var(--good)": p>=80?"var(--warn)":"var(--bad)";
   // next month figures come from next month's year store, whatever year is shown
   const nmRows=rowsFor(NEXT_M.yr);
   const nmUnits=nmRows.reduce((s,d)=>s+(pm(d.m,prod)[NEXT_M.mi]||0),0);
@@ -2769,7 +2775,16 @@ function FcstTab({user,year}){
               h("td",null,""),
               h("td",null,""),
               MONTHS.map((_,i)=>h("td",{key:i,className:"tnum",style:{textAlign:"center"}}, colTot(i)||"–")),
-              h("td",{className:"tnum",style:{textAlign:"right"}}, fmt(yearTot))):null
+              h("td",{className:"tnum",style:{textAlign:"right"}}, fmt(yearTot))):null,
+            rows.length&&fcHasBp? h("tr",null,
+              h("td",{style:{position:"sticky",left:0,background:"var(--surface)",zIndex:1,fontWeight:700}},"BP"), h("td"), h("td"),
+              fcBp.map((v,i)=>h("td",{key:i,className:"tnum",style:{textAlign:"center",fontWeight:700}},v||"–")),
+              h("td",{className:"tnum",style:{textAlign:"right",fontWeight:700}},fmt(fcBpTot))) : null,
+            rows.length&&fcHasBp? h("tr",null,
+              h("td",{style:{position:"sticky",left:0,background:"var(--surface)",zIndex:1,fontWeight:700,whiteSpace:"nowrap"}},"Achievement",
+                h("span",{className:"muted",style:{fontWeight:400,fontSize:11,marginLeft:6}},"(FCST ÷ BP)")), h("td"), h("td"),
+              fcBp.map((v,i)=>{ const p=fcPct(colTot(i),v); return h("td",{key:i,className:"tnum",style:{textAlign:"center",fontWeight:700,color:fcAchC(p)}},p==null?"–":p+"%"); }),
+              (()=>{ const p=fcPct(yearTot,fcBpTot); return h("td",{className:"tnum",style:{textAlign:"right",fontWeight:800,color:fcAchC(p)}},p==null?"–":p+"%"); })()) : null
           )))
     ),
     h("div",{className:"muted",style:{fontSize:11.5,marginTop:12,lineHeight:1.6}},

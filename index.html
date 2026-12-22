@@ -247,7 +247,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v6.21.1 · 2026-12-21"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.21.2 · 2026-12-22"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","Automotive","Installer/Reseller","eCommerce"];
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -2584,8 +2584,18 @@ function FcstTab({user,year}){
     const gone=removedFor(yr);
     const carry=String(yr)===String(CUR_YEAR)?[]:pipeFor(CUR_YEAR).filter(d=>inScope(d)&&!seen.has(d.c+"||"+d.ch)&&!gone.has(d.c+"||"+d.ch))
       .map(d=>({c:d.c,ch:d.ch,stage:d.stage,isNew:d.isNew,prod:d.prod||"",m:{mx7:Array(12).fill(0),mxpro:Array(12).fill(0)},carry:true}));
-    return own.concat(carry).sort((a,b)=>FC_STAGES.indexOf(a.stage)-FC_STAGES.indexOf(b.stage)||a.c.localeCompare(b.c)); };
+    return own.concat(carry).sort((a,b)=>CHANNELS.indexOf(a.ch)-CHANNELS.indexOf(b.ch)||FC_STAGES.indexOf(a.stage)-FC_STAGES.indexOf(b.stage)||a.c.localeCompare(b.c)); };
   const rows=rowsFor(fyear);
+  const fcMulti=new Set(rows.map(d=>d.ch)).size>1;
+  // segment header: deal count and monthly subtotal for the product shown
+  const fcSegHead=(d,ri)=>{ if(!fcMulti||(ri>0&&rows[ri-1].ch===d.ch)) return null;
+    const L=rows.filter(x=>x.ch===d.ch), mm=MONTHS.map((_,i)=>L.reduce((a,x)=>a+(+(pm(x.m,prod)[i])||0),0));
+    return h("tr",{key:"seg-"+d.ch,style:{background:"var(--azure-soft)"}},
+      h("td",{style:{position:"sticky",left:0,background:"var(--azure-soft)",zIndex:1,fontWeight:800,whiteSpace:"nowrap"}},d.ch,
+        h("span",{style:{fontWeight:400,fontSize:11,color:"var(--muted)",marginLeft:6}},L.length+" deal"+(L.length>1?"s":"")+(role==="rep"&&d.ch===channel?" · mine":""))),
+      h("td"),h("td"),
+      mm.map((v,i)=>h("td",{key:i,className:"tnum",style:{textAlign:"center",fontWeight:700,fontSize:11.5}},v||"–")),
+      h("td",{className:"tnum",style:{textAlign:"right",fontWeight:800}},fmt(mm.reduce((a,b)=>a+b,0)))); };
   // month status for (year, month index)
   const status=(yr,mi)=>{
     const k=yr*12+mi, cur=CUR_YEAR*12+CUR_MONTH;
@@ -2710,9 +2720,9 @@ function FcstTab({user,year}){
               h("div",{style:{fontSize:9,fontWeight:500,opacity:.8,textTransform:"none",letterSpacing:0,whiteSpace:"nowrap"}}, head(i)))),
             h("th",{style:{textAlign:"right"}},"Annual"))),
           h("tbody",null,
-            rows.length? rows.map((d,ri)=>h("tr",{key:d.c+"|"+d.ch},
-              h("td",{style:{position:"sticky",left:0,background:"var(--surface)",zIndex:1,whiteSpace:"nowrap"}}, CustLink(d.c,d.ch),
-                h("span",{style:{marginLeft:8,fontSize:10,color:"var(--muted)",fontWeight:400}}, d.ch)),
+            rows.length? rows.map((d,ri)=>h(React.Fragment,{key:d.c+"|"+d.ch}, fcSegHead(d,ri), h("tr",null,
+              h("td",{style:{position:"sticky",left:0,background:"var(--surface)",zIndex:1,whiteSpace:"nowrap",paddingLeft:fcMulti?26:undefined}}, CustLink(d.c,d.ch),
+                fcMulti?null:h("span",{style:{marginLeft:8,fontSize:10,color:"var(--muted)",fontWeight:400}}, d.ch)),
               h("td",{style:{whiteSpace:"nowrap"}},
                 h("span",{style:{display:"inline-block",width:8,height:8,borderRadius:"50%",background:STAGE_COLOR[d.stage],marginRight:6}}), d.stage),
               h("td",{style:{whiteSpace:"nowrap"}},h("span",{className:"badge",style:dealProd(d)==="MX Pro"?{color:"var(--blue)",borderColor:"var(--blue)"}:null},dealProd(d))),
@@ -2723,7 +2733,7 @@ function FcstTab({user,year}){
                          style:{width:54,textAlign:"right",padding:"4px 4px",border:"1px solid "+(st==="fixing"?"var(--warn)":"var(--line)"),
                            borderRadius:5,background:"var(--surface)",color:"var(--ink)",font:"inherit",fontSize:11.5,fontWeight:st==="fixing"?700:500,fontVariantNumeric:"tabular-nums"}})); }),
               h("td",{className:"tnum",style:{textAlign:"right",fontWeight:700}}, fmt(sum(pm(d.m,prod))))
-            )) : h("tr",null,h("td",{colSpan:MONTHS.length+4,style:{padding:"18px",textAlign:"center",color:"var(--muted)"}},
+            ))) : h("tr",null,h("td",{colSpan:MONTHS.length+4,style:{padding:"18px",textAlign:"center",color:"var(--muted)"}},
               "No Live, Awarded, Proposal or RFP deals in "+fyear+" for this channel — move a deal to one of these stages in the Pipeline tab.")),
             rows.length? h("tr",{className:"tot"},
               h("td",{style:{position:"sticky",left:0,background:"var(--sun)",zIndex:1}},"Total"),

@@ -247,7 +247,7 @@ const h = React.createElement;
 
 /* ============================== CONFIG ============================== */
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const APP_VERSION="v6.22.2 · 2026-12-22"; // bump on each deploy so you can confirm the live build
+const APP_VERSION="v6.22.3 · 2026-12-25"; // bump on each deploy so you can confirm the live build
 const CHANNELS=["Retail","eCommerce","Installer/Reseller","Automotive"]; // display order everywhere: Retail, eCommerce, Installer/Reseller, Automotive
 const OWNER={Retail:"Retail rep",Automotive:"Automotive rep","Installer/Reseller":"Installer/Reseller rep",eCommerce:"eCommerce rep"};
 const SEGMENTS=["Retail Home","Retail Commercial","Automotive","Installer/Reseller","eCommerce"];
@@ -944,6 +944,21 @@ function applyPipe2027Final(){
       if(m7.some((v,i)=>(+o7[i]||0)!==v)||mp.some((v,i)=>(+op[i]||0)!==v)){ d.m={mx7:m7,mxpro:mp}; n++; } });
     PIPE_FINAL_PENDING=true; markUnsaved("pipeline","2027"); bumpPipe();
     console.info("2027 FCST (BP Final) applied to",n,"deals"); }catch(e){ console.warn("pipe 2027 final",e); } }
+/* 2026 actuals matched to Weekly_Sales_Report_WK52_2026 "Sales by customer unit" (573 units): 50 week rows moved or added
+   (branch kept where the Hub had one; units with no branch in the report are added without a branch). Applied once. */
+const WK52_FIX=[{"c":"ChargedEV","ch":"Automotive","b":"","product":"mx7","we":"2026-02-15","units":2},{"c":"Humax Direct (online)","ch":"eCommerce","b":"","product":"mx7","we":"2026-03-01","units":0},{"c":"BYD Harmony","ch":"Automotive","b":"Bristol South","product":"mx7","we":"2026-04-30","units":0},{"c":"BYD Harmony","ch":"Automotive","b":"Lakeside","product":"mx7","we":"2026-04-30","units":0},{"c":"BYD Harmony","ch":"Automotive","b":"Mayfair","product":"mx7","we":"2026-04-30","units":0},{"c":"BYD Harmony","ch":"Automotive","b":"Warwick","product":"mx7","we":"2026-04-30","units":2},{"c":"Argos","ch":"eCommerce","b":"","product":"mx7","we":"2026-05-24","units":0},{"c":"BYD Harmony","ch":"Automotive","b":"Bristol North","product":"mx7","we":"2026-05-31","units":0},{"c":"BYD Harmony","ch":"Automotive","b":"Bristol South","product":"mx7","we":"2026-05-31","units":0},{"c":"BYD Harmony","ch":"Automotive","b":"Lakeside","product":"mx7","we":"2026-05-31","units":0},{"c":"BYD Harmony","ch":"Automotive","b":"Mayfair","product":"mx7","we":"2026-05-31","units":0},{"c":"BYD Harmony","ch":"Automotive","b":"Warwick","product":"mx7","we":"2026-05-31","units":2},{"c":"BYD Harmony","ch":"Automotive","b":"Bristol North","product":"mx7","we":"2026-07-31","units":3},{"c":"Humax Direct (online)","ch":"eCommerce","b":"","product":"mx7","we":"2026-08-30","units":1},{"c":"BYD Harmony","ch":"Automotive","b":"Warwick","product":"mx7","we":"2026-09-06","units":1},{"c":"BYD Harmony","ch":"Automotive","b":"Bristol North","product":"mx7","we":"2026-09-13","units":0},{"c":"BYD Harmony","ch":"Automotive","b":"Bristol South","product":"mx7","we":"2026-09-13","units":0},{"c":"Yesss","ch":"Retail","b":"Brighton","product":"mx7","we":"2026-09-30","units":0},{"c":"BYD Harmony","ch":"Automotive","b":"Bristol North","product":"mx7","we":"2026-10-18","units":1},{"c":"CEF","ch":"Retail","b":"Wimbledon","product":"mx7","we":"2026-11-29","units":0},{"c":"CEF","ch":"Retail","b":"Wimbledon","product":"mx7","we":"2026-11-22","units":1},{"c":"Yesss","ch":"Retail","b":"Brighton","product":"mx7","we":"2026-10-04","units":4},{"c":"Yesss","ch":"Retail","b":"","product":"mx7","we":"2026-05-17","units":2},{"c":"Yesss","ch":"Retail","b":"","product":"mx7","we":"2026-04-26","units":1},{"c":"Yesss","ch":"Retail","b":"","product":"mx7","we":"2026-03-29","units":5},{"c":"Yesss","ch":"Retail","b":"","product":"mx7","we":"2026-01-25","units":1},{"c":"Yesss","ch":"Retail","b":"","product":"mx7","we":"2026-04-05","units":5},{"c":"Yesss","ch":"Retail","b":"","product":"mx7","we":"2026-04-19","units":1},{"c":"Yesss","ch":"Retail","b":"","product":"mx7","we":"2026-03-15","units":2},{"c":"Argos","ch":"eCommerce","b":"","product":"mx7","we":"2026-05-17","units":1},{"c":"Humax Direct (online)","ch":"eCommerce","b":"","product":"mx7","we":"2026-09-06","units":1},{"c":"Humax Direct (online)","ch":"eCommerce","b":"","product":"mx7","we":"2026-03-29","units":2},{"c":"BYD Harmony","ch":"Automotive","b":"Bristol South","product":"mx7","we":"2026-04-26","units":4},{"c":"BYD Harmony","ch":"Automotive","b":"Bristol North","product":"mx7","we":"2026-07-26","units":1},{"c":"BYD Harmony","ch":"Automotive","b":"Bristol North","product":"mx7","we":"2026-05-24","units":1},{"c":"BYD Harmony","ch":"Automotive","b":"Bristol South","product":"mx7","we":"2026-05-24","units":4},{"c":"BYD Harmony","ch":"Automotive","b":"Lakeside","product":"mx7","we":"2026-05-24","units":1},{"c":"BYD Harmony","ch":"Automotive","b":"Bristol North","product":"mx7","we":"2026-09-20","units":1},{"c":"BYD Harmony","ch":"Automotive","b":"Bristol North","product":"mx7","we":"2026-10-25","units":1},{"c":"BYD Harmony","ch":"Automotive","b":"Bristol South","product":"mx7","we":"2026-05-10","units":5},{"c":"BYD Harmony","ch":"Automotive","b":"Lakeside","product":"mx7","we":"2026-04-19","units":1},{"c":"BYD Harmony","ch":"Automotive","b":"Mayfair","product":"mx7","we":"2026-04-19","units":1},{"c":"BYD Harmony","ch":"Automotive","b":"Warwick","product":"mx7","we":"2026-04-19","units":2},{"c":"BYD Harmony","ch":"Automotive","b":"Lakeside","product":"mx7","we":"2026-05-17","units":2},{"c":"BYD Harmony","ch":"Automotive","b":"Mayfair","product":"mx7","we":"2026-05-17","units":2},{"c":"BYD Harmony","ch":"Automotive","b":"Bristol South","product":"mx7","we":"2026-09-27","units":1},{"c":"BYD Harmony","ch":"Automotive","b":"Warwick","product":"mx7","we":"2026-09-27","units":1},{"c":"BYD Harmony","ch":"Automotive","b":"Warwick","product":"mx7","we":"2026-04-12","units":1},{"c":"BYD Harmony","ch":"Automotive","b":"Warwick","product":"mx7","we":"2026-04-05","units":3},{"c":"ChargedEV","ch":"Automotive","b":"","product":"mx7","we":"2026-02-08","units":1}], WK52_MARK="sales2026:wk52-report";
+async function applyWk52Fix(){
+  try{ if(!ME || !can("sales") || ME.channel) return;
+    if(STAGE_LOG.some(e=>e&&e.text===WK52_MARK) || ymd(new Date())>"2027-01-31") return;
+    const L=WEEKLY["2026"]=WEEKLY["2026"]||[];
+    WK52_FIX.forEach(x=>{ const i=L.findIndex(w=>w.c===x.c&&String(w.b||"")===x.b&&(w.product||"mx7")===x.product&&w.we===x.we);
+      if(x.units){ if(i>=0) L[i].units=x.units; else L.push({c:x.c,ch:x.ch,b:x.b,product:x.product,we:x.we,units:x.units}); }
+      else if(i>=0) L.splice(i,1); });
+    bumpWeekly();
+    const r=await saveToSheet("weekly",{rows:WK52_FIX.map(x=>Object.assign({year:"2026"},x))});
+    if(r&&r.ok){ STAGE_LOG=STAGE_LOG.concat([{d:ymd(new Date()),c:"__import",ch:"",type:"act",text:WK52_MARK,by:(ME&&ME.email)||"",from:"",to:""}]);
+      try{ await saveToSheet("stagelog",{list:STAGE_LOG}); }catch(e){} }
+  }catch(e){ console.warn("wk52 fix",e); } }
 function applyPipe2027Stages(){
   try{ if(!ME || !can("pipeline") || ME.channel) return;
     if(STAGE_LOG.some(e=>e&&e.text===PIPE_STAGE_MARK) || ymd(new Date())>"2027-01-31") return;
@@ -5500,6 +5515,7 @@ async function afterLoad(){
   applyBp2027Final();
   applyPipe2027Final();
   applyPipe2027Stages();
+  applyWk52Fix();
   try{ // customers taken out of the Price book for good
     const PURGE_PRICE=new Set(["Ascent - Novuna||Automotive","Starla Energy||Installer/Reseller"]);
     const before=PRICEBOOK.rows.length; PRICEBOOK.rows=PRICEBOOK.rows.filter(r=>!PURGE_PRICE.has(r.c+"||"+r.ch));
